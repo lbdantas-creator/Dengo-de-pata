@@ -770,6 +770,7 @@ a {
     border-radius: 5px;
     font-size: 12px;
     font-weight: 700;
+    font-family: inherit;
 
     transition: all 0.3s ease;
 }
