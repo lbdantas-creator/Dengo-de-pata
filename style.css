@@ -3946,3 +3946,296 @@ h2 {
         font-size: 40px !important;
     }
 }
+
+/* =========================================================
+   DENGO DE PATA — SEÇÃO DE ATALHOS
+   Identidade visual oficial do site.
+   ========================================================= */
+
+/* Área principal da seção */
+.dengo-atalhos {
+    width: 100%;
+    padding: 90px 5% 85px;
+    background-color: var(--color-cream);
+    color: var(--color-brown);
+}
+
+/* Texto acima do título */
+.dengo-atalhos__rotulo {
+    margin: 0 0 14px;
+
+    font-family: 'DM Sans', sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+
+    color: var(--color-green);
+}
+
+/* Título principal */
+.dengo-atalhos h2 {
+    margin: 0 0 24px;
+
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: clamp(36px, 4vw, 48px);
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: -0.5px;
+
+    color: var(--color-green);
+}
+
+/* Lista dos cards */
+.dengo-atalhos__lista {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+/* Itens da lista */
+.dengo-atalhos__lista li {
+    min-width: 0;
+}
+
+/* Card individual */
+.dengo-atalhos__card {
+    position: relative;
+
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+
+    min-height: 134px;
+    padding: 17px 16px;
+
+    border: 1px solid var(--color-border);
+    border-radius: 15px;
+
+    background-color: var(--color-white);
+    color: var(--color-brown);
+
+    text-decoration: none;
+
+    transition:
+        background-color 0.3s ease,
+        border-color 0.3s ease,
+        transform 0.3s ease,
+        box-shadow 0.3s ease;
+}
+
+/* Numeração do card */
+.dengo-atalhos__numero {
+    margin-bottom: 10px;
+
+    font-family: 'DM Sans', sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 1px;
+
+    color: var(--color-green);
+}
+
+/* Nome da categoria */
+.dengo-atalhos__card strong {
+    margin-bottom: 5px;
+
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 25px;
+    font-weight: 600;
+    line-height: 1.15;
+
+    color: var(--color-green);
+}
+
+/* Descrição da categoria */
+.dengo-atalhos__card > span:not(.dengo-atalhos__numero) {
+    max-width: 95%;
+
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.5;
+
+    color: var(--color-brown);
+}
+
+/* Seta no canto superior direito */
+.dengo-atalhos__card img {
+    position: absolute;
+    top: 17px;
+    right: 16px;
+
+    width: 11px;
+    height: 11px;
+
+    object-fit: contain;
+
+    transition: transform 0.3s ease;
+}
+
+/* Efeito ao passar o mouse */
+@media (hover: hover) {
+    .dengo-atalhos__card:hover {
+        background-color: var(--color-beige);
+        border-color: var(--color-green);
+        transform: translateY(-3px);
+        box-shadow: 0 6px 16px rgba(53, 77, 62, 0.07);
+    }
+
+    .dengo-atalhos__card:hover img {
+        transform: translate(2px, -2px);
+    }
+}
+
+/* Acessibilidade: navegação pelo teclado */
+.dengo-atalhos__card:focus-visible {
+    outline: 2px solid var(--color-green);
+    outline-offset: 4px;
+}
+
+/* =========================================================
+   TABLETS
+   ========================================================= */
+
+@media (max-width: 900px) {
+    .dengo-atalhos {
+        padding: 75px 5%;
+    }
+
+    .dengo-atalhos__lista {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+    }
+
+    .dengo-atalhos__card {
+        min-height: 135px;
+    }
+}
+
+/* =========================================================
+   CELULARES
+   ========================================================= */
+
+@media (max-width: 550px) {
+    .dengo-atalhos {
+        padding: 60px 20px;
+    }
+
+    .dengo-atalhos__rotulo {
+        font-size: 10px;
+        letter-spacing: 1.5px;
+    }
+
+    .dengo-atalhos h2 {
+        margin-bottom: 22px;
+        font-size: 36px;
+    }
+
+    .dengo-atalhos__lista {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+    }
+
+    .dengo-atalhos__card {
+        min-height: 145px;
+        padding: 15px 12px;
+        border-radius: 13px;
+    }
+
+    .dengo-atalhos__card strong {
+        font-size: 21px;
+    }
+
+    .dengo-atalhos__card > span:not(.dengo-atalhos__numero) {
+        font-size: 12px;
+    }
+
+    .dengo-atalhos__card img {
+        top: 15px;
+        right: 12px;
+        width: 10px;
+        height: 10px;
+    }
+}
+
+/* Celulares muito estreitos */
+@media (max-width: 360px) {
+    .dengo-atalhos__lista {
+        grid-template-columns: 1fr;
+    }
+
+    .dengo-atalhos__card {
+        min-height: 125px;
+    }
+}
+
+/* ========================================
+   TÁXI PET — CAMPOS DO PERCURSO
+======================================== */
+
+/* Mantém a seção completamente oculta quando necessário. */
+#campos-taxi-pet[hidden],
+#resultado-taxi[hidden] {
+    display: none !important;
+}
+
+/* Área de resultado do cálculo. */
+#resultado-taxi {
+    margin-top: 20px;
+    padding: 20px;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: var(--color-beige);
+}
+
+/* Textos do resultado. */
+#resultado-taxi p {
+    margin: 0 0 10px;
+    color: var(--color-brown);
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+#resultado-taxi p:last-child {
+    margin-bottom: 0;
+}
+
+/* Destaque para o valor do transporte. */
+#valor-taxi {
+    font-weight: 700;
+}
+
+/* Botão de cálculo. */
+#calcular-taxi {
+    margin-bottom: 5px;
+}
+
+/* Ajustes para telas pequenas. */
+@media (max-width: 600px) {
+    #resultado-taxi {
+        padding: 16px;
+    }
+}
+/* ========================================
+   TÁXI PET — MAPA DO PERCURSO
+======================================== */
+
+#mapa-taxi {
+    width: 100%;
+    height: 320px;
+    margin-bottom: 18px;
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--color-beige);
+}
+
+@media (max-width: 600px) {
+    #mapa-taxi {
+        height: 260px;
+    }
+}

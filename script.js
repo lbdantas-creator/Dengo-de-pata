@@ -877,11 +877,472 @@ const fecharAgendamento = document.querySelector('#fechar-agendamento');
 
 const servicoAgendamento = document.querySelector('#servico-agendamento');
 
+
+/* ========================================
+   TÁXI PET — ELEMENTOS DO FORMULÁRIO
+======================================== */
+
+const camposTaxiPet = document.querySelector('#campos-taxi-pet');
+const origemTaxi = document.querySelector('#origem-taxi');
+const destinoTaxi = document.querySelector('#destino-taxi');
+const botaoCalcularTaxi = document.querySelector('#calcular-taxi');
+const resultadoTaxi = document.querySelector('#resultado-taxi');
+const distanciaTaxi = document.querySelector('#distancia-taxi');
+const valorTaxi = document.querySelector('#valor-taxi');
+const tipoPercursoTaxi = document.querySelector('#tipo-percurso-taxi');
+
+
 const formularioAgendamento = document.querySelector('#formulario-agendamento');
 const resumoAgendamento = document.querySelector('#resumo-agendamento');
 const informacoesResumo = document.querySelector('#informacoes-resumo');
 const botaoEditarAgendamento = document.querySelector('#editar-agendamento');
 const botaoConfirmarAgendamento = document.querySelector('#confirmar-agendamento');
+
+
+/* ========================================
+   TÁXI PET — CONTROLE DOS CAMPOS
+======================================== */
+
+/* Exibe os campos específicos somente para Táxi pet. */
+function atualizarCamposTaxiPet() {
+    const taxiSelecionado = servicoAgendamento.value === 'Táxi pet';
+
+    camposTaxiPet.hidden = !taxiSelecionado;
+
+    /* Origem e destino são obrigatórios somente no Táxi pet. */
+    origemTaxi.required = taxiSelecionado;
+    destinoTaxi.required = taxiSelecionado;
+
+    /* Limpa o resultado anterior quando o serviço muda. */
+    if (!taxiSelecionado) {
+        resultadoTaxi.hidden = true;
+        distanciaTaxi.textContent = '';
+        valorTaxi.textContent = '';
+    }
+}
+
+/* Atualiza os campos sempre que o serviço é alterado. */
+servicoAgendamento.addEventListener('change', atualizarCamposTaxiPet);
+
+
+
+/* ========================================
+   TÁXI PET — MAPBOX E AUTOCOMPLETAR
+======================================== */
+
+// Guarda a instância do mapa para reutilizá-la.
+let mapaTaxi = null;
+
+// Guarda os marcadores de origem e destino.
+let marcadoresTaxi = [];
+
+// Valores comerciais do Táxi Pet.
+const TAXA_INICIAL_TAXI = 7;
+const VALOR_POR_KM_TAXI = 3;
+const VALOR_MINIMO_TAXI = 15;
+
+// Coordenadas de referência de Salvador.
+const PROXIMIDADE_TAXI = '-38.5014,-12.973';
+
+// Guarda os temporizadores das buscas.
+const temporizadoresTaxi = new WeakMap();
+
+/* Cria uma lista de sugestões para cada campo. */
+function prepararCampoEnderecoTaxi(campo) {
+
+    const lista = document.createElement('div');
+
+    lista.className = 'sugestoes-taxi';
+    lista.hidden = true;
+
+    campo.insertAdjacentElement('afterend', lista);
+
+    campo.addEventListener('input', () => {
+
+        // Invalida a seleção anterior quando o cliente digita novamente.
+        delete campo.dataset.coordenadas;
+
+        clearTimeout(temporizadoresTaxi.get(campo));
+
+        const texto = campo.value.trim();
+
+        lista.innerHTML = '';
+        lista.hidden = true;
+
+        if (texto.length < 3) return;
+
+        lista.hidden = false;
+
+        const carregando = document.createElement('div');
+        carregando.className = 'sugestao-taxi-status';
+        carregando.textContent = 'Buscando endereços...';
+
+        lista.appendChild(carregando);
+
+        const temporizador = setTimeout(() => {
+            buscarSugestoesTaxi(campo, lista, texto);
+        }, 350);
+
+        temporizadoresTaxi.set(campo, temporizador);
+    });
+
+    campo.addEventListener('keydown', evento => {
+
+        if (evento.key === 'Escape') {
+            lista.hidden = true;
+        }
+    });
+}
+
+/* Consulta sugestões de endereço no Mapbox. */
+async function buscarSugestoesTaxi(campo, lista, texto) {
+
+    try {
+
+        const parametros = new URLSearchParams({
+            country: 'BR',
+            language: 'pt',
+            limit: '5',
+            autocomplete: 'true',
+            proximity: PROXIMIDADE_TAXI,
+            access_token: MAPBOX_PUBLIC_TOKEN
+        });
+
+        const url =
+            `https://api.mapbox.com/geocoding/v5/mapbox.places/` +
+            `${encodeURIComponent(texto)}.json?${parametros}`;
+
+        const resposta = await fetch(url);
+        const dados = await resposta.json();
+
+        // Evita mostrar sugestões de uma pesquisa anterior.
+        if (campo.value.trim() !== texto) return;
+
+        lista.innerHTML = '';
+
+        if (!resposta.ok) {
+            throw new Error(dados.message || 'Erro na busca de endereços.');
+        }
+
+        if (!dados.features || !dados.features.length) {
+
+            const mensagem = document.createElement('div');
+            mensagem.className = 'sugestao-taxi-status';
+            mensagem.textContent = 'Nenhum endereço encontrado.';
+
+            lista.appendChild(mensagem);
+            lista.hidden = false;
+
+            return;
+        }
+
+        dados.features.forEach(endereco => {
+
+            const opcao = document.createElement('button');
+
+            opcao.type = 'button';
+            opcao.className = 'sugestao-taxi-opcao';
+            opcao.textContent = endereco.place_name;
+
+            opcao.addEventListener('click', () => {
+
+                // Preenche o campo com o endereço selecionado.
+                campo.value = endereco.place_name;
+
+                // Guarda as coordenadas exatas da opção escolhida.
+                campo.dataset.coordenadas =
+                    JSON.stringify(endereco.center);
+
+                lista.hidden = true;
+                lista.innerHTML = '';
+            });
+
+            lista.appendChild(opcao);
+        });
+
+        lista.hidden = false;
+
+    } catch (erro) {
+
+        console.error('Erro ao buscar endereços:', erro);
+
+        lista.innerHTML = '';
+
+        const mensagem = document.createElement('div');
+        mensagem.className = 'sugestao-taxi-status';
+        mensagem.textContent = 'Não foi possível buscar endereços.';
+
+        lista.appendChild(mensagem);
+        lista.hidden = false;
+    }
+}
+
+// Ativa o preenchimento automático nos dois campos.
+prepararCampoEnderecoTaxi(origemTaxi);
+prepararCampoEnderecoTaxi(destinoTaxi);
+
+/* Recupera as coordenadas selecionadas pelo cliente. */
+function obterCoordenadasTaxi(campo) {
+
+    if (!campo.dataset.coordenadas) {
+        throw new Error(
+            'Selecione um endereço na lista de sugestões antes de calcular.'
+        );
+    }
+
+    return JSON.parse(campo.dataset.coordenadas);
+}
+
+/* Consulta o percurso real pelas ruas. */
+async function consultarRotaTaxi(origem, destino) {
+
+    const coordenadas =
+        `${origem[0]},${origem[1]};${destino[0]},${destino[1]}`;
+
+    const parametros = new URLSearchParams({
+        geometries: 'geojson',
+        overview: 'full',
+        steps: 'false',
+        access_token: MAPBOX_PUBLIC_TOKEN
+    });
+
+    const url =
+        `https://api.mapbox.com/directions/v5/mapbox/driving/` +
+        `${coordenadas}?${parametros}`;
+
+    const resposta = await fetch(url);
+    const dados = await resposta.json();
+
+    if (
+        !resposta.ok ||
+        dados.code !== 'Ok' ||
+        !dados.routes ||
+        !dados.routes.length
+    ) {
+        throw new Error(
+            dados.message || 'Não foi possível calcular o percurso.'
+        );
+    }
+
+    return dados.routes[0];
+}
+
+/* Inicializa o mapa ou reutiliza o que já existe. */
+async function prepararMapaTaxi() {
+
+    if (
+        typeof mapboxgl === 'undefined' ||
+        typeof MAPBOX_PUBLIC_TOKEN === 'undefined' ||
+        !MAPBOX_PUBLIC_TOKEN.startsWith('pk.')
+    ) {
+        throw new Error('A configuração do Mapbox não foi encontrada.');
+    }
+
+    mapboxgl.accessToken = MAPBOX_PUBLIC_TOKEN;
+
+    if (!mapaTaxi) {
+
+        mapaTaxi = new mapboxgl.Map({
+            container: 'mapa-taxi',
+            style: 'mapbox://styles/mapbox/streets-v12',
+            center: [-38.5014, -12.973],
+            zoom: 11
+        });
+
+        mapaTaxi.addControl(
+            new mapboxgl.NavigationControl(),
+            'top-right'
+        );
+
+        await new Promise((resolve, reject) => {
+
+            mapaTaxi.once('load', resolve);
+
+            mapaTaxi.once('error', evento => {
+                reject(evento.error || new Error('Erro ao carregar o mapa.'));
+            });
+        });
+
+    } else if (!mapaTaxi.loaded()) {
+
+        await new Promise(resolve => {
+            mapaTaxi.once('load', resolve);
+        });
+    }
+
+    // Ajusta o tamanho depois que o mapa fica visível.
+    mapaTaxi.resize();
+
+    return mapaTaxi;
+}
+
+/* Desenha a ida e, quando necessário, a volta. */
+async function desenharRotasTaxi(rotas, origem, destino) {
+
+    const mapa = await prepararMapaTaxi();
+
+    // Remove os percursos anteriores.
+    ['rota-ida', 'rota-volta'].forEach(id => {
+
+        if (mapa.getLayer(id)) mapa.removeLayer(id);
+        if (mapa.getSource(id)) mapa.removeSource(id);
+    });
+
+    // Remove os marcadores anteriores.
+    marcadoresTaxi.forEach(marcador => marcador.remove());
+    marcadoresTaxi = [];
+
+    const limites = new mapboxgl.LngLatBounds();
+
+    rotas.forEach((rota, indice) => {
+
+        const identificador =
+            indice === 0 ? 'rota-ida' : 'rota-volta';
+
+        mapa.addSource(identificador, {
+            type: 'geojson',
+            data: {
+                type: 'Feature',
+                properties: {},
+                geometry: rota.geometry
+            }
+        });
+
+        mapa.addLayer({
+            id: identificador,
+            type: 'line',
+            source: identificador,
+            layout: {
+                'line-join': 'round',
+                'line-cap': 'round'
+            },
+            paint: {
+                'line-color': indice === 0 ? '#485e4d' : '#a56851',
+                'line-width': 5,
+                'line-dasharray': indice === 0 ? [1, 0] : [2, 2],
+                'line-offset': indice === 0 ? -2 : 2
+            }
+        });
+
+        rota.geometry.coordinates.forEach(coordenada => {
+            limites.extend(coordenada);
+        });
+    });
+
+    // Marcador do endereço de saída.
+    marcadoresTaxi.push(
+        new mapboxgl.Marker({ color: '#485e4d' })
+            .setLngLat(origem)
+            .setPopup(new mapboxgl.Popup().setText('Origem'))
+            .addTo(mapa)
+    );
+
+    // Marcador do endereço de destino.
+    marcadoresTaxi.push(
+        new mapboxgl.Marker({ color: '#a56851' })
+            .setLngLat(destino)
+            .setPopup(new mapboxgl.Popup().setText('Destino'))
+            .addTo(mapa)
+    );
+
+    mapa.fitBounds(limites, {
+        padding: 55,
+        maxZoom: 15,
+        duration: 800
+    });
+
+    setTimeout(() => mapa.resize(), 300);
+}
+
+/* Calcula o preço conforme a distância total. */
+function calcularValorTaxi(distanciaKm) {
+
+    return Math.max(
+        VALOR_MINIMO_TAXI,
+        TAXA_INICIAL_TAXI + VALOR_POR_KM_TAXI * distanciaKm
+    );
+}
+
+/* Executa o cálculo do Táxi Pet. */
+botaoCalcularTaxi.addEventListener('click', async () => {
+
+    try {
+
+        if (!origemTaxi.value.trim() || !destinoTaxi.value.trim()) {
+            throw new Error('Informe a origem e o destino.');
+        }
+
+        // Exige que o cliente selecione as sugestões.
+        const coordenadasOrigem = obterCoordenadasTaxi(origemTaxi);
+        const coordenadasDestino = obterCoordenadasTaxi(destinoTaxi);
+
+        resultadoTaxi.hidden = false;
+
+        botaoCalcularTaxi.disabled = true;
+        botaoCalcularTaxi.textContent = 'Calculando percurso...';
+
+        distanciaTaxi.textContent = 'Calculando distância...';
+        valorTaxi.textContent = '';
+
+        // Aguarda a atualização visual do formulário.
+        await new Promise(resolve => setTimeout(resolve, 150));
+
+        // Calcula primeiro o trecho de ida.
+        const rotaIda = await consultarRotaTaxi(
+            coordenadasOrigem,
+            coordenadasDestino
+        );
+
+        let distanciaTotalMetros = rotaIda.distance;
+        const rotasParaDesenhar = [rotaIda];
+
+        // Só calcula o retorno quando essa opção for selecionada.
+        if (tipoPercursoTaxi.value === 'ida_volta') {
+
+            const rotaVolta = await consultarRotaTaxi(
+                coordenadasDestino,
+                coordenadasOrigem
+            );
+
+            distanciaTotalMetros += rotaVolta.distance;
+            rotasParaDesenhar.push(rotaVolta);
+        }
+
+        const distanciaTotalKm = distanciaTotalMetros / 1000;
+        const valorCalculado = calcularValorTaxi(distanciaTotalKm);
+
+        await desenharRotasTaxi(
+            rotasParaDesenhar,
+            coordenadasOrigem,
+            coordenadasDestino
+        );
+
+        distanciaTaxi.textContent =
+            `Distância total: ${distanciaTotalKm.toFixed(2)} km`;
+
+        valorTaxi.textContent =
+            `Valor estimado: ${valorCalculado.toLocaleString('pt-BR', {
+                style: 'currency',
+                currency: 'BRL'
+            })}`;
+
+    } catch (erro) {
+
+        console.error('Erro no cálculo do Táxi Pet:', erro);
+
+        resultadoTaxi.hidden = false;
+
+        distanciaTaxi.textContent = 'Não foi possível calcular o percurso.';
+        valorTaxi.textContent = erro.message;
+
+    } finally {
+
+        botaoCalcularTaxi.disabled = false;
+        botaoCalcularTaxi.textContent = 'Calcular percurso e valor';
+    }
+});
+
+
 
 
 /* Abre a janela de agendamento */
@@ -893,7 +1354,11 @@ function abrirJanelaAgendamento(servico = '') {
     if (servico) {
         servicoAgendamento.value = servico;
     }
+
+    /* Atualiza os campos específicos do serviço selecionado. */
+    atualizarCamposTaxiPet();
 }
+
 
 /* Botões normais de agendamento */
 botoesAgendamento.forEach(botao => {

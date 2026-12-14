@@ -8,6 +8,11 @@
     <title>Dengo de Pata | Cuidado que abraça</title>
     <link rel="icon" type="image/png" href="img/favicon.png">
     <link rel="stylesheet" href="style.css">
+    <!-- Estilos da biblioteca de mapas Mapbox. -->
+    <link
+        href="https://api.mapbox.com/mapbox-gl-js/v3.16.0/mapbox-gl.css"
+        rel="stylesheet"
+    />
 </head>
 
 <body>
@@ -120,6 +125,87 @@
                         <option>Táxi pet</option>
                     </select>
                 </div>
+
+
+                <!-- =========================================
+                     DADOS ESPECÍFICOS DO TÁXI PET
+                     Esta área será exibida somente quando
+                     o cliente selecionar o serviço Táxi pet.
+                ========================================== -->
+
+                <div id="campos-taxi-pet" hidden>
+
+                    <div class="divisao-agendamento">
+                        <span>PERCURSO DO TÁXI PET</span>
+                    </div>
+
+                                    
+                    <!-- Campo de origem do Táxi Pet -->
+                    <div class="campo-agendamento campo-endereco-taxi">
+                        <label for="origem-taxi">Endereço de origem</label>
+
+                        <input
+                            type="text"
+                            id="origem-taxi"
+                            placeholder="Digite o endereço de saída"
+                            autocomplete="off"
+                        >
+
+                        <!-- Lista de sugestões de origem -->
+                        <div
+                            id="sugestoes-origem-taxi"
+                            class="sugestoes-taxi"
+                            role="listbox"
+                        ></div>
+                    </div>
+
+                    <!-- Campo de destino do Táxi Pet -->
+                    <div class="campo-agendamento campo-endereco-taxi">
+                        <label for="destino-taxi">Endereço de destino</label>
+
+                        <input
+                            type="text"
+                            id="destino-taxi"
+                            placeholder="Digite o endereço de destino"
+                            autocomplete="off"
+                        >
+
+                        <!-- Lista de sugestões de destino -->
+                        <div
+                            id="sugestoes-destino-taxi"
+                            class="sugestoes-taxi"
+                            role="listbox"
+                        ></div>
+                    </div>
+
+
+                    <div class="campo-agendamento">
+                        <label for="tipo-percurso-taxi">Tipo de percurso</label>
+                        <select id="tipo-percurso-taxi">
+                            <option value="ida">Somente ida</option>
+                            <option value="ida_volta">Ida e volta</option>
+                        </select>
+                    </div>
+
+                    <button type="button" id="calcular-taxi" class="botao-revisar-agendamento">
+                        Calcular percurso e valor
+                    </button>
+
+                    <div id="resultado-taxi" hidden aria-live="polite">
+
+                        <!-- Mapa interativo que mostrará o percurso do Táxi Pet. -->
+                        <div id="mapa-taxi" aria-label="Mapa do percurso do Táxi Pet"></div>
+
+                        <!-- Distância calculada entre os endereços. -->
+                        <p id="distancia-taxi"></p>
+
+                        <!-- Valor calculado conforme a tabela de preços da Dengo de Pata. -->
+                        <p id="valor-taxi"></p>
+
+                    </div>
+
+                </div>
+
 
                 <div class="divisao-agendamento">
                     <span>DADOS DO TUTOR E DO PET</span>
@@ -286,6 +372,44 @@
                 </a>
 
             </div>
+        <section class="dengo-atalhos" id="essencia" aria-labelledby="titulo-dengo-atalhos">
+            <p class="dengo-atalhos__rotulo">CUIDADO NA MEDIDA CERTA</p>
+            <h2 id="titulo-dengo-atalhos">O que seu pet precisa hoje?</h2>
+            <ul class="dengo-atalhos__lista" role="list">
+                <li>
+                    <a href="#servicos" class="dengo-atalhos__card">
+                        <span class="dengo-atalhos__numero" aria-hidden="true">01</span>
+                        <strong>Banho e tosa</strong>
+                        <span>Do banho à hidratação.</span>
+                        <img src="img/seta.png" alt="">
+                    </a>
+                </li>
+                <li>
+                    <a href="#loja" class="dengo-atalhos__card">
+                        <span class="dengo-atalhos__numero" aria-hidden="true">02</span>
+                        <strong>Alimentação</strong>
+                        <span>Rações e petiscos para a rotina.</span>
+                        <img src="img/seta.png" alt="">
+                    </a>
+                </li>
+                <li>
+                    <a href="#hospedagem" class="dengo-atalhos__card">
+                        <span class="dengo-atalhos__numero" aria-hidden="true">03</span>
+                        <strong>Hospedagem</strong>
+                        <span>Hospedagem e creche para quando você precisar.</span>
+                        <img src="img/seta.png" alt="">
+                    </a>
+                </li>
+                <li>
+                    <a href="#precos" class="dengo-atalhos__card">
+                        <span class="dengo-atalhos__numero" aria-hidden="true">04</span>
+                        <strong>Saúde</strong>
+                        <span>Conheça as opções de consulta e vacinação.</span>
+                        <img src="img/seta.png" alt="">
+                    </a>
+                </li>
+            </ul>
+        </section>
         <section id="sobre" class="section about">
             <div class="section-index">
                 01 / NOSSA ESSÊNCIA
@@ -1405,6 +1529,11 @@
 
         </div>
     </footer>
+        <!-- Biblioteca do Mapbox GL JS: permite exibir mapas interativos. -->
+    <script src="https://api.mapbox.com/mapbox-gl-js/v3.16.0/mapbox-gl.js"></script>
+
+    <!-- Código principal do site. -->
+    <script src="config.js"></script>
     <script src="script.js"></script>
 </body>
 </html>
