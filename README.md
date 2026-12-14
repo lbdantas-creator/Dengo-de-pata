@@ -97,9 +97,8 @@ Táxi Pet
 
 Adicione um vídeo mostrando a navegação e as funcionalidades do projeto.
 
-<!-- Substitua o endereço abaixo pelo link do vídeo publicado. -->
 
-[Assistir à demonstração do projeto]()
+[▶️ Assistir à apresentação do projeto](videos/apresentacao.mp4)
 
 ## 🛠️ Tecnologias utilizadas
 
