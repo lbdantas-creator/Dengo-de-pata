@@ -78,8 +78,6 @@ O projeto pode ser acessado pelo link:
 
 ### Capturas de tela
 
-Adicione aqui imagens reais das principais telas da plataforma.
-
 Página inicial
 <img width="1349" height="598" alt="{768248F4-3C14-43C9-9D2D-D179FAD8783F}" src="https://github.com/user-attachments/assets/07cf084a-b706-4416-81bc-225d47459a7b" />
 
@@ -94,9 +92,6 @@ Táxi Pet
 
 
 ### Vídeo demonstrativo
-
-Adicione um vídeo mostrando a navegação e as funcionalidades do projeto.
-
 
 [▶️ Assistir à apresentação do projeto](videos/apresentacao.mp4)
 
@@ -149,8 +144,8 @@ O desenvolvimento da Dengo de Pata utiliza tecnologias modernas para construçã
 
 O **Dengo de Pata** foi idealizado e desenvolvido em parceria por:
 
-- [Jildemar Júnior](https://github.com/Jildemarjunior)
 - [Ellen Libório](https://github.com/lbdantas-creator)
+- [Jildemar Júnior](https://github.com/Jildemarjunior)
 
 O projeto é resultado de uma construção colaborativa, unindo conhecimentos, criatividade e desenvolvimento tecnológico para criar uma plataforma digital voltada ao cuidado e bem-estar dos pets.
 
