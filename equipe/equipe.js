@@ -271,6 +271,157 @@
         botao.addEventListener('click', () => irParaSecao(botao.dataset.irSecao));
     });
 
+
+    // ---------- Avatar do pet (foto ou modelo por raça) ----------
+    // Mesma lista de modelos do site: foto real tem prioridade;
+    // sem foto, a ilustração do modelo; sem nenhum, a patinha.
+    const MODELOS_PET_EQUIPE = {
+        'cao-srd': ['SRD (viralata)', '#e8dcc3', '#b77d5b', 'caida'],
+        'cao-poodle': ['Poodle', '#e3e8dd', '#f2ede2', 'longa'],
+        'cao-shih-tzu': ['Shih Tzu', '#efe3d3', '#d9b98c', 'longa'],
+        'cao-lhasa-apso': ['Lhasa Apso', '#e8dcc3', '#c8a165', 'longa'],
+        'cao-yorkshire': ['Yorkshire', '#dfe6ea', '#8a6a4a', 'pontuda'],
+        'cao-maltes': ['Maltês', '#eef0e6', '#faf7ef', 'longa'],
+        'cao-spitz-alemao': ['Spitz Alemão', '#f3e2c7', '#e0a458', 'pontuda'],
+        'cao-pinscher': ['Pinscher', '#e3d5c8', '#6b4a35', 'pontuda'],
+        'cao-dachshund': ['Dachshund', '#e8dcc3', '#9a5b33', 'longa'],
+        'cao-pug': ['Pug', '#efe6d8', '#d8bd93', 'curta'],
+        'cao-bulldog-frances': ['Bulldog Francês', '#dfe6ea', '#a89a8c', 'pontuda'],
+        'cao-golden-retriever': ['Golden Retriever', '#f3e2c7', '#dca95c', 'caida'],
+        'cao-labrador': ['Labrador', '#e3e8dd', '#5d4a36', 'caida'],
+        'cao-border-collie': ['Border Collie', '#dfe6ea', '#3c3a38', 'pontuda'],
+        'cao-husky': ['Husky', '#dde7ee', '#7d8b96', 'pontuda'],
+        'cao-pastor-alemao': ['Pastor Alemão', '#e8dcc3', '#8a5f38', 'pontuda'],
+        'gato-srd': ['SRD', '#e8dcc3', '#c98d54', 'pontuda'],
+        'gato-siames': ['Siamês', '#efe6d8', '#e6d7bd', 'pontuda'],
+        'gato-persa': ['Persa', '#eef0e6', '#e8e2d4', 'curta'],
+        'gato-maine-coon': ['Maine Coon', '#e3d5c8', '#8a6a4a', 'pontuda'],
+        'gato-angora': ['Angorá', '#eef0e6', '#faf7ef', 'pontuda'],
+        'gato-british-shorthair': ['British Shorthair', '#dde7ee', '#8d99a6', 'curta'],
+        'gato-ragdoll': ['Ragdoll', '#efe3d3', '#d9c6a8', 'curta'],
+        'gato-bengal': ['Bengal', '#f3e2c7', '#c98d54', 'pontuda']
+    };
+
+    function elementoSvgEquipe(tag, atributos) {
+        const elemento = document.createElementNS(
+            'http://www.w3.org/2000/svg', tag);
+        Object.entries(atributos || {}).forEach(([nome, valor]) => {
+            elemento.setAttribute(nome, valor);
+        });
+        return elemento;
+    }
+
+    function avatarDoPet(pet) {
+        const caixa = criarElemento('span', 'avatar-pet');
+        const foto = pet && pet.foto_url;
+        if (typeof foto === 'string' &&
+            /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/
+                .test(foto)) {
+            const imagem = document.createElement('img');
+            imagem.src = foto;
+            imagem.alt = 'Foto de ' + ((pet && pet.nome) || 'pet');
+            caixa.appendChild(imagem);
+            return caixa;
+        }
+
+        const modelo = pet && MODELOS_PET_EQUIPE[pet.avatar_modelo];
+        const svg = elementoSvgEquipe('svg', {
+            viewBox: '0 0 100 100', role: 'img',
+            'aria-label': modelo
+                ? 'Modelo ' + modelo[0] : 'Pet sem foto'
+        });
+
+        if (!modelo) {
+            svg.appendChild(elementoSvgEquipe('rect', {
+                width: 100, height: 100, fill: '#eeeade'
+            }));
+            const cor = '#465f4e';
+            svg.append(
+                elementoSvgEquipe('ellipse', {
+                    cx: 50, cy: 64, rx: 17, ry: 13, fill: cor
+                }),
+                elementoSvgEquipe('circle', {
+                    cx: 28, cy: 46, r: 7, fill: cor
+                }),
+                elementoSvgEquipe('circle', {
+                    cx: 42, cy: 36, r: 7.5, fill: cor
+                }),
+                elementoSvgEquipe('circle', {
+                    cx: 58, cy: 36, r: 7.5, fill: cor
+                }),
+                elementoSvgEquipe('circle', {
+                    cx: 72, cy: 46, r: 7, fill: cor
+                })
+            );
+            caixa.appendChild(svg);
+            return caixa;
+        }
+
+        const [, fundo, pelo, orelha] = modelo;
+        const gato = String(pet.avatar_modelo).startsWith('gato-');
+        const escuro = '#493e35';
+        svg.appendChild(elementoSvgEquipe('rect', {
+            width: 100, height: 100, fill: fundo
+        }));
+        if (orelha === 'pontuda') {
+            svg.append(
+                elementoSvgEquipe('path', {
+                    d: 'M28 38 L22 12 L46 26 Z', fill: pelo
+                }),
+                elementoSvgEquipe('path', {
+                    d: 'M72 38 L78 12 L54 26 Z', fill: pelo
+                })
+            );
+        } else if (orelha === 'longa' || orelha === 'caida') {
+            const altura = orelha === 'longa' ? 52 : 40;
+            svg.append(
+                elementoSvgEquipe('ellipse', {
+                    cx: 24, cy: 30 + altura / 2, rx: 11,
+                    ry: altura / 2, fill: pelo
+                }),
+                elementoSvgEquipe('ellipse', {
+                    cx: 76, cy: 30 + altura / 2, rx: 11,
+                    ry: altura / 2, fill: pelo
+                })
+            );
+        } else {
+            svg.append(
+                elementoSvgEquipe('circle', {
+                    cx: 28, cy: 28, r: 10, fill: pelo
+                }),
+                elementoSvgEquipe('circle', {
+                    cx: 72, cy: 28, r: 10, fill: pelo
+                })
+            );
+        }
+        svg.append(
+            elementoSvgEquipe('circle', {
+                cx: 50, cy: 54, r: 30, fill: pelo
+            }),
+            elementoSvgEquipe('ellipse', {
+                cx: 50, cy: 68, rx: 15, ry: 11,
+                fill: '#ffffff', opacity: 0.55
+            }),
+            elementoSvgEquipe('circle', {
+                cx: 39, cy: 50, r: 3.4, fill: escuro
+            }),
+            elementoSvgEquipe('circle', {
+                cx: 61, cy: 50, r: 3.4, fill: escuro
+            }),
+            elementoSvgEquipe('ellipse', {
+                cx: 50, cy: 64, rx: 5, ry: 3.6,
+                fill: gato ? '#c47f7f' : escuro
+            }),
+            elementoSvgEquipe('path', {
+                d: 'M50 68 Q50 74 43 74 M50 68 Q50 74 57 74',
+                fill: 'none', stroke: escuro, 'stroke-width': 2,
+                'stroke-linecap': 'round'
+            })
+        );
+        caixa.appendChild(svg);
+        return caixa;
+    }
+
     // ---------- Agenda ----------
 
     async function alterarStatusAgendamento(id, status) {
@@ -294,8 +445,11 @@
         const pet = agendamento.pet || {};
         const cliente = agendamento.cliente || {};
 
-        cartao.appendChild(criarElemento('h3', null,
+        const tituloCartao = criarElemento('div', 'titulo-com-avatar');
+        tituloCartao.appendChild(avatarDoPet(pet));
+        tituloCartao.appendChild(criarElemento('h3', null,
             (agendamento.servico || 'Serviço') + ' — ' + (pet.nome || 'Pet')));
+        cartao.appendChild(tituloCartao);
 
         const linhaStatus = criarElemento('p');
         const selo = criarElemento('span',

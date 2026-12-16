@@ -4850,3 +4850,102 @@ h2 {
 .ajuda-horario-agendamento:empty { display: none; }
 
 .campo-agendamento select option:disabled { color: #a39a8d; }
+
+/* Agendamento real: erro da API e confirmação */
+.erro-agendamento {
+    margin-top: 15px;
+    padding: 12px;
+    border-radius: 6px;
+    background: #f5e6df;
+    color: #8f5743;
+    font-size: 13px;
+    line-height: 1.5;
+    text-align: center;
+}
+
+#whatsapp-agendamento {
+    padding: 15px;
+    border-radius: 4px;
+    background: var(--color-green);
+    color: var(--color-white);
+    font-size: 13px;
+    text-align: center;
+    text-decoration: none;
+    transition: background 0.3s ease;
+}
+
+#whatsapp-agendamento:hover { background: var(--color-dark-green); }
+
+#concluir-agendamento {
+    padding: 12px;
+    border: 1px solid var(--color-border);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--color-green);
+    cursor: pointer;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+}
+
+#concluir-agendamento:hover { background: var(--color-beige); }
+#confirmar-agendamento:disabled { opacity: 0.65; cursor: wait; }
+
+/* Foto e modelos de avatar do pet */
+.foto-pet-agendamento {
+    display: flex;
+    gap: 16px;
+    align-items: flex-start;
+    margin: 18px 0 6px;
+}
+.previa-pet {
+    flex-shrink: 0;
+    width: 84px;
+    height: 84px;
+    border-radius: 50%;
+    overflow: hidden;
+    background: var(--color-beige);
+    border: 2px solid var(--color-border);
+    display: grid;
+    place-items: center;
+    color: var(--color-green);
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 28px;
+}
+.previa-pet img, .previa-pet svg { width: 100%; height: 100%; object-fit: cover; display: block; }
+.titulo-foto-pet { margin: 0 0 4px; color: var(--color-brown); font-size: 13px; font-weight: 600; }
+.botoes-foto-pet { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.botoes-foto-pet button {
+    padding: 9px 14px;
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--color-green);
+    cursor: pointer;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+}
+.botoes-foto-pet button:hover { background: var(--color-beige); }
+.erro-foto-pet { margin-top: 8px; color: #8f5743; font-size: 12px; }
+.rotulo-modelos-pet { display: block; margin-bottom: 10px; color: var(--color-brown); font-size: 13px; font-weight: 600; }
+.grade-modelos-pet {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+    gap: 10px;
+}
+.modelo-pet {
+    padding: 8px 4px 6px;
+    border: 2px solid var(--color-border);
+    border-radius: 12px;
+    background: var(--color-white);
+    cursor: pointer;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 11px;
+    color: var(--color-brown);
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+}
+.modelo-pet svg { width: 52px; height: 52px; border-radius: 50%; }
+.modelo-pet:hover { border-color: var(--color-accent); }
+.modelo-pet.selecionado { border-color: var(--color-green); background: var(--color-beige); }

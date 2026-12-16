@@ -859,16 +859,6 @@ renderizarTabelaPrecos();
 carregarServicosApi();
 
 
-/* Consulta demonstrativa de hospedagem */
-const botaoHospedagem = document.querySelector('#consultar-hospedagem');
-const mensagemHospedagem = document.querySelector('#mensagem-hospedagem');
-
-if (botaoHospedagem && mensagemHospedagem) {
-    botaoHospedagem.addEventListener('click', () => {
-        mensagemHospedagem.textContent =
-            'Esta é uma consulta demonstrativa. Entre em contato para informações sobre hospedagem.';
-    });
-}
 
 
 /* Ampliação das imagens da galeria */
@@ -1817,6 +1807,535 @@ botaoCalcularTaxi.addEventListener('click', async () => {
 
 
 
+/* ========================================
+   FOTO E MODELOS DE AVATAR DO PET
+
+   Sem foto, o cliente escolhe um modelo ilustrado pela raça
+   (SVG próprio, no estilo da loja, sem imagem externa).
+   Foto real tem prioridade na exibição; sem foto nem modelo,
+   aparece a patinha. A foto é redimensionada/comprimida no
+   navegador (lado maior ~512px, JPEG) antes de enviar.
+======================================== */
+
+const MODELOS_PET = [
+    // Cachorros: [id, raça, fundo, pelo, orelha]
+    ['cao-srd', 'SRD (viralata)', '#e8dcc3', '#b77d5b', 'caida'],
+    ['cao-poodle', 'Poodle', '#e3e8dd', '#f2ede2', 'longa'],
+    ['cao-shih-tzu', 'Shih Tzu', '#efe3d3', '#d9b98c', 'longa'],
+    ['cao-lhasa-apso', 'Lhasa Apso', '#e8dcc3', '#c8a165', 'longa'],
+    ['cao-yorkshire', 'Yorkshire', '#dfe6ea', '#8a6a4a', 'pontuda'],
+    ['cao-maltes', 'Maltês', '#eef0e6', '#faf7ef', 'longa'],
+    ['cao-spitz-alemao', 'Spitz Alemão', '#f3e2c7', '#e0a458', 'pontuda'],
+    ['cao-pinscher', 'Pinscher', '#e3d5c8', '#6b4a35', 'pontuda'],
+    ['cao-dachshund', 'Dachshund', '#e8dcc3', '#9a5b33', 'longa'],
+    ['cao-pug', 'Pug', '#efe6d8', '#d8bd93', 'curta'],
+    ['cao-bulldog-frances', 'Bulldog Francês', '#dfe6ea', '#a89a8c', 'pontuda'],
+    ['cao-golden-retriever', 'Golden Retriever', '#f3e2c7', '#dca95c', 'caida'],
+    ['cao-labrador', 'Labrador', '#e3e8dd', '#5d4a36', 'caida'],
+    ['cao-border-collie', 'Border Collie', '#dfe6ea', '#3c3a38', 'pontuda'],
+    ['cao-husky', 'Husky', '#dde7ee', '#7d8b96', 'pontuda'],
+    ['cao-pastor-alemao', 'Pastor Alemão', '#e8dcc3', '#8a5f38', 'pontuda'],
+    // Gatos
+    ['gato-srd', 'SRD', '#e8dcc3', '#c98d54', 'pontuda'],
+    ['gato-siames', 'Siamês', '#efe6d8', '#e6d7bd', 'pontuda'],
+    ['gato-persa', 'Persa', '#eef0e6', '#e8e2d4', 'curta'],
+    ['gato-maine-coon', 'Maine Coon', '#e3d5c8', '#8a6a4a', 'pontuda'],
+    ['gato-angora', 'Angorá', '#eef0e6', '#faf7ef', 'pontuda'],
+    ['gato-british-shorthair', 'British Shorthair', '#dde7ee', '#8d99a6', 'curta'],
+    ['gato-ragdoll', 'Ragdoll', '#efe3d3', '#d9c6a8', 'curta'],
+    ['gato-bengal', 'Bengal', '#f3e2c7', '#c98d54', 'pontuda']
+].map(([id, raca, fundo, pelo, orelha]) => ({
+    id,
+    raca,
+    especie: id.startsWith('gato-') ? 'Gato' : 'Cachorro',
+    fundo,
+    pelo,
+    orelha
+}));
+
+let fotoPetAtual = null;      // data URL da foto real, ou null
+let avatarModeloAtual = null; // id do modelo escolhido, ou null
+let fotoOuModeloAlterado = false;
+
+function modeloPetPorId(id) {
+    return MODELOS_PET.find(modelo => modelo.id === id) || null;
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function elementoSvg(tag, atributos) {
+    const elemento = document.createElementNS(SVG_NS, tag);
+    Object.entries(atributos || {}).forEach(([nome, valor]) => {
+        elemento.setAttribute(nome, valor);
+    });
+    return elemento;
+}
+
+/* Rostinho ilustrado do modelo: orelhas conforme a raça,
+   focinho, olhos e nariz. Gato ganha bigodes. */
+function svgModeloPet(modelo) {
+    const svg = elementoSvg('svg', {
+        viewBox: '0 0 100 100', role: 'img',
+        'aria-label': 'Modelo ' + modelo.raca
+    });
+    svg.appendChild(elementoSvg('rect', {
+        width: 100, height: 100, fill: modelo.fundo
+    }));
+    const pelo = modelo.pelo;
+    const escuro = '#493e35';
+
+    if (modelo.orelha === 'pontuda') {
+        svg.append(
+            elementoSvg('path', {
+                d: 'M28 38 L22 12 L46 26 Z', fill: pelo
+            }),
+            elementoSvg('path', {
+                d: 'M72 38 L78 12 L54 26 Z', fill: pelo
+            })
+        );
+    } else if (modelo.orelha === 'longa' || modelo.orelha === 'caida') {
+        const altura = modelo.orelha === 'longa' ? 52 : 40;
+        svg.append(
+            elementoSvg('ellipse', {
+                cx: 24, cy: 30 + altura / 2, rx: 11, ry: altura / 2,
+                fill: pelo
+            }),
+            elementoSvg('ellipse', {
+                cx: 76, cy: 30 + altura / 2, rx: 11, ry: altura / 2,
+                fill: pelo
+            })
+        );
+    } else {
+        svg.append(
+            elementoSvg('circle', { cx: 28, cy: 28, r: 10, fill: pelo }),
+            elementoSvg('circle', { cx: 72, cy: 28, r: 10, fill: pelo })
+        );
+    }
+
+    svg.appendChild(elementoSvg('circle', {
+        cx: 50, cy: 54, r: 30, fill: pelo
+    }));
+    // Focinho mais claro
+    svg.appendChild(elementoSvg('ellipse', {
+        cx: 50, cy: 68, rx: 15, ry: 11, fill: '#ffffff', opacity: 0.55
+    }));
+    // Olhos
+    svg.append(
+        elementoSvg('circle', { cx: 39, cy: 50, r: 3.4, fill: escuro }),
+        elementoSvg('circle', { cx: 61, cy: 50, r: 3.4, fill: escuro })
+    );
+    // Nariz e boca
+    svg.appendChild(elementoSvg('ellipse', {
+        cx: 50, cy: 64, rx: 5, ry: 3.6,
+        fill: modelo.especie === 'Gato' ? '#c47f7f' : escuro
+    }));
+    svg.appendChild(elementoSvg('path', {
+        d: 'M50 68 Q50 74 43 74 M50 68 Q50 74 57 74',
+        fill: 'none', stroke: escuro, 'stroke-width': 2,
+        'stroke-linecap': 'round'
+    }));
+
+    if (modelo.especie === 'Gato') {
+        // Bigodes
+        [[18, 62, 34, 66], [18, 72, 34, 70],
+         [82, 62, 66, 66], [82, 72, 66, 70]].forEach(
+            ([x1, y1, x2, y2]) => {
+                svg.appendChild(elementoSvg('line', {
+                    x1, y1, x2, y2, stroke: escuro,
+                    'stroke-width': 1.4, opacity: 0.55,
+                    'stroke-linecap': 'round'
+                }));
+            });
+    } else {
+        // Linguinha de cachorro feliz
+        svg.appendChild(elementoSvg('path', {
+            d: 'M45 76 Q50 88 55 76 Z', fill: '#d98c8c'
+        }));
+    }
+    return svg;
+}
+
+function svgPatinhaPet() {
+    const svg = elementoSvg('svg', {
+        viewBox: '0 0 100 100', role: 'img', 'aria-label': 'Sem foto'
+    });
+    svg.appendChild(elementoSvg('rect', {
+        width: 100, height: 100, fill: '#eeeade'
+    }));
+    const cor = '#465f4e';
+    svg.append(
+        elementoSvg('ellipse', { cx: 50, cy: 64, rx: 17, ry: 13, fill: cor }),
+        elementoSvg('circle', { cx: 28, cy: 46, r: 7, fill: cor }),
+        elementoSvg('circle', { cx: 42, cy: 36, r: 7.5, fill: cor }),
+        elementoSvg('circle', { cx: 58, cy: 36, r: 7.5, fill: cor }),
+        elementoSvg('circle', { cx: 72, cy: 46, r: 7, fill: cor })
+    );
+    return svg;
+}
+
+function fotoPetValida(valor) {
+    return typeof valor === 'string' &&
+        /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(valor);
+}
+
+/* Prévia: foto real > modelo da raça > patinha. */
+function atualizarPreviaPet() {
+    const previa = document.querySelector('#previa-pet');
+    if (!previa) return;
+    previa.replaceChildren();
+
+    if (fotoPetValida(fotoPetAtual)) {
+        const imagem = document.createElement('img');
+        imagem.src = fotoPetAtual;
+        imagem.alt = 'Foto do pet';
+        previa.appendChild(imagem);
+    } else if (modeloPetPorId(avatarModeloAtual)) {
+        previa.appendChild(svgModeloPet(modeloPetPorId(avatarModeloAtual)));
+    } else {
+        previa.appendChild(svgPatinhaPet());
+    }
+
+    const remover = document.querySelector('#remover-foto-pet');
+    if (remover) remover.hidden = !fotoPetAtual;
+    const semModelo = document.querySelector('#sem-modelo-pet');
+    if (semModelo) semModelo.hidden = !avatarModeloAtual;
+    const carregar = document.querySelector('#carregar-foto-pet');
+    if (carregar) {
+        carregar.textContent = fotoPetAtual
+            ? 'Trocar foto' : 'Carregar foto';
+    }
+}
+
+function especieAtualAgendamento() {
+    const pet = typeof petSelecionadoAgendamento === 'function'
+        ? petSelecionadoAgendamento() : null;
+    if (pet) return pet.especie;
+    const campo = document.querySelector('#especie-pet');
+    return campo ? campo.value : '';
+}
+
+/* Grade de modelos da espécie atual (Outro/sem espécie: todos). */
+function renderizarModelosPet() {
+    const grade = document.querySelector('#grade-modelos-pet');
+    if (!grade) return;
+    const especie = especieAtualAgendamento();
+    const modelos = MODELOS_PET.filter(modelo =>
+        !especie || especie === 'Outro' || modelo.especie === especie);
+
+    grade.replaceChildren();
+    modelos.forEach(modelo => {
+        const botao = document.createElement('button');
+        botao.type = 'button';
+        botao.className = 'modelo-pet' +
+            (avatarModeloAtual === modelo.id ? ' selecionado' : '');
+        botao.setAttribute('role', 'option');
+        botao.setAttribute('aria-selected',
+            String(avatarModeloAtual === modelo.id));
+        botao.appendChild(svgModeloPet(modelo));
+        const rotulo = document.createElement('span');
+        rotulo.textContent = modelo.raca;
+        botao.appendChild(rotulo);
+        botao.addEventListener('click', () => {
+            avatarModeloAtual = modelo.id;
+            fotoOuModeloAlterado = true;
+            // Sugere a raça correspondente (editável).
+            const campoRaca = document.querySelector('#raca-pet');
+            const cadastro = document.querySelector(
+                '#cadastro-pet-agendamento');
+            if (campoRaca && cadastro && !cadastro.hidden) {
+                campoRaca.value = modelo.raca;
+            }
+            renderizarModelosPet();
+            atualizarPreviaPet();
+        });
+        grade.appendChild(botao);
+    });
+}
+
+/* Redimensiona/comprime a foto no navegador antes de enviar. */
+async function comprimirFotoPet(arquivo) {
+    const bitmap = await createImageBitmap(arquivo);
+    let lado = 512;
+    let qualidade = 0.82;
+    let dataUrl = '';
+
+    for (let tentativa = 0; tentativa < 6; tentativa++) {
+        const escala = Math.min(1, lado / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(bitmap.width * escala));
+        canvas.height = Math.max(1, Math.round(bitmap.height * escala));
+        canvas.getContext('2d').drawImage(
+            bitmap, 0, 0, canvas.width, canvas.height);
+        dataUrl = canvas.toDataURL('image/jpeg', qualidade);
+        if (dataUrl.length <= 380 * 1024) break;
+        lado = Math.round(lado * 0.75);
+        qualidade = Math.max(0.5, qualidade - 0.12);
+    }
+    if (bitmap.close) bitmap.close();
+    if (dataUrl.length > 400 * 1024) {
+        throw new Error('foto grande demais');
+    }
+    return dataUrl;
+}
+
+function mostrarErroFotoPet(mensagem) {
+    const erro = document.querySelector('#erro-foto-pet');
+    if (!erro) return;
+    erro.textContent = mensagem || '';
+    erro.hidden = !mensagem;
+}
+
+(function ligarControlesFotoPet() {
+    const arquivo = document.querySelector('#arquivo-foto-pet');
+    const carregar = document.querySelector('#carregar-foto-pet');
+    const remover = document.querySelector('#remover-foto-pet');
+    const semModelo = document.querySelector('#sem-modelo-pet');
+    const especie = document.querySelector('#especie-pet');
+
+    if (carregar && arquivo) {
+        carregar.addEventListener('click', () => arquivo.click());
+        arquivo.addEventListener('change', async () => {
+            const escolhido = arquivo.files && arquivo.files[0];
+            arquivo.value = '';
+            if (!escolhido) return;
+            mostrarErroFotoPet('');
+            try {
+                fotoPetAtual = await comprimirFotoPet(escolhido);
+                fotoOuModeloAlterado = true;
+                atualizarPreviaPet();
+            } catch (erro) {
+                console.error('Erro ao preparar foto do pet:', erro);
+                mostrarErroFotoPet(
+                    'Não foi possível usar esta foto. Tente outra ' +
+                    'imagem JPEG, PNG ou WebP — o restante do ' +
+                    'formulário continua preenchido.');
+            }
+        });
+    }
+    if (remover) {
+        remover.addEventListener('click', () => {
+            fotoPetAtual = null;
+            fotoOuModeloAlterado = true;
+            atualizarPreviaPet();
+        });
+    }
+    if (semModelo) {
+        semModelo.addEventListener('click', () => {
+            avatarModeloAtual = null;
+            fotoOuModeloAlterado = true;
+            renderizarModelosPet();
+            atualizarPreviaPet();
+        });
+    }
+    if (especie) {
+        especie.addEventListener('change', renderizarModelosPet);
+    }
+    renderizarModelosPet();
+    atualizarPreviaPet();
+})();
+
+
+/* ========================================
+   AGENDAMENTO REAL
+
+   Serviços de agenda: o cliente logado escolhe um pet já
+   cadastrado (GET /api/pets) ou cadastra um novo no próprio
+   fluxo (POST /api/pets) e confirma com POST /api/agendamentos.
+   O horário nasce aguardando a confirmação da loja; horário
+   ocupado aparece na disponibilidade e, se ocupar no meio do
+   caminho, a API responde 409 e recarregamos os horários.
+
+   Hospedagem e Táxi pet não têm agenda de horário: são
+   combinados direto com a loja pelo WhatsApp, sem fingir
+   reserva. Deslogado, o login é pedido no fluxo existente e
+   o formulário volta com serviço/data/horário preservados.
+======================================== */
+
+const campoPetAgendamento = document.querySelector('#pet-agendamento');
+const avisoPetAgendamento = document.querySelector('#aviso-pet-agendamento');
+const cadastroPetAgendamento =
+    document.querySelector('#cadastro-pet-agendamento');
+const sucessoAgendamento = document.querySelector('#sucesso-agendamento');
+const erroAgendamento = document.querySelector('#erro-agendamento');
+
+let sessaoAgendamento = null; // { cliente, papel } ou null deslogado
+let petsAgendamento = [];
+let petCriadoNoFluxo = null; // evita cadastrar o mesmo pet 2x num retry
+
+function servicoDiretoAgendamento() {
+    return servicoAgendamento.value === 'Hospedagem' ||
+        servicoAgendamento.value === 'Táxi pet';
+}
+
+function mostrarErroAgendamento(mensagem) {
+    if (!erroAgendamento) return;
+    erroAgendamento.textContent = mensagem || '';
+    erroAgendamento.hidden = !mensagem;
+}
+
+function atualizarModoAgendamento() {
+    const direto = servicoDiretoAgendamento();
+    const novoPet = campoPetAgendamento &&
+        campoPetAgendamento.value === '__novo__';
+
+    if (cadastroPetAgendamento) {
+        cadastroPetAgendamento.hidden = direto || !novoPet;
+    }
+    const nomePet = document.querySelector('#nome-pet');
+    const especiePet = document.querySelector('#especie-pet');
+    if (nomePet) nomePet.required = !direto && novoPet;
+    if (especiePet) especiePet.required = !direto && novoPet;
+    if (campoPetAgendamento) campoPetAgendamento.required = !direto;
+    if (campoDataAgendamento) campoDataAgendamento.required = !direto;
+    if (campoHorarioAgendamento) {
+        campoHorarioAgendamento.required = !direto;
+    }
+}
+
+function preencherPetsAgendamento() {
+    if (!campoPetAgendamento) return;
+    const selecionado = campoPetAgendamento.value;
+    campoPetAgendamento.replaceChildren();
+
+    if (!sessaoAgendamento) {
+        const opcao = document.createElement('option');
+        opcao.value = '';
+        opcao.textContent = 'Entre na sua conta para ver seus pets';
+        campoPetAgendamento.appendChild(opcao);
+        if (avisoPetAgendamento) {
+            avisoPetAgendamento.textContent =
+                'Para agendar, entre ou crie sua conta: o pet fica ' +
+                'cadastrado nela. Suas escolhas acima não se perdem.';
+        }
+        atualizarModoAgendamento();
+        return;
+    }
+
+    if (sessaoAgendamento.papel !== 'cliente') {
+        const opcao = document.createElement('option');
+        opcao.value = '';
+        opcao.textContent = 'Conta da equipe não agenda como cliente';
+        campoPetAgendamento.appendChild(opcao);
+        if (avisoPetAgendamento) {
+            avisoPetAgendamento.textContent =
+                'Você está numa conta da loja. Para agendar como ' +
+                'cliente, saia e entre com uma conta de cliente; ' +
+                'para gerenciar a agenda, use o Painel da loja.';
+        }
+        atualizarModoAgendamento();
+        return;
+    }
+
+    petsAgendamento.forEach(pet => {
+        const opcao = document.createElement('option');
+        opcao.value = String(pet.id);
+        opcao.textContent = pet.nome +
+            (pet.especie ? ' (' + pet.especie + ')' : '');
+        campoPetAgendamento.appendChild(opcao);
+    });
+
+    const novo = document.createElement('option');
+    novo.value = '__novo__';
+    novo.textContent = petsAgendamento.length
+        ? 'Cadastrar um novo pet'
+        : 'Cadastrar meu pet';
+    campoPetAgendamento.appendChild(novo);
+
+    const aindaExiste = Array.from(campoPetAgendamento.options)
+        .some(opcao => opcao.value === selecionado);
+    campoPetAgendamento.value = aindaExiste
+        ? selecionado
+        : (petsAgendamento.length ? String(petsAgendamento[0].id) : '__novo__');
+
+    if (avisoPetAgendamento) {
+        avisoPetAgendamento.textContent = petsAgendamento.length
+            ? ''
+            : 'Você ainda não tem pet cadastrado. Cadastre aqui ' +
+              'mesmo, rapidinho, e já agenda.';
+    }
+    sincronizarPesoDoPetSelecionado();
+    sincronizarFotoDoPetSelecionado();
+    atualizarModoAgendamento();
+}
+
+function petSelecionadoAgendamento() {
+    if (!campoPetAgendamento) return null;
+    return petsAgendamento.find(pet =>
+        String(pet.id) === campoPetAgendamento.value) || null;
+}
+
+function sincronizarPesoDoPetSelecionado() {
+    const pet = petSelecionadoAgendamento();
+    if (pet && pet.peso_kg && campoPesoPet) {
+        campoPesoPet.value = pet.peso_kg;
+        const porte = porteDoPeso(pet.peso_kg);
+        if (porte && campoPortePet) {
+            campoPortePet.value = ROTULOS_PORTE[porte];
+        }
+    }
+    atualizarPrecoServicoAgendamento();
+}
+
+async function carregarSessaoEPetsAgendamento() {
+    try {
+        const resposta = await fetch(API_BASE_URL + '/api/auth/me', {
+            credentials: 'include'
+        });
+        if (!resposta.ok) {
+            sessaoAgendamento = null;
+            petsAgendamento = [];
+            preencherPetsAgendamento();
+            return;
+        }
+        const resultado = await resposta.json();
+        const cliente = resultado.cliente || {};
+        sessaoAgendamento = {
+            cliente,
+            papel: cliente.role || 'cliente'
+        };
+
+        if (sessaoAgendamento.papel === 'cliente') {
+            const respostaPets = await fetch(API_BASE_URL + '/api/pets', {
+                credentials: 'include'
+            });
+            if (!respostaPets.ok) throw new Error('pets');
+            const corpo = await respostaPets.json();
+            petsAgendamento = Array.isArray(corpo.pets) ? corpo.pets : [];
+        } else {
+            petsAgendamento = [];
+        }
+    } catch (erro) {
+        console.error('Erro ao carregar sessão/pets:', erro);
+        if (avisoPetAgendamento) {
+            avisoPetAgendamento.textContent =
+                'Não foi possível carregar seus pets agora. ' +
+                'Feche e abra o agendamento para tentar de novo.';
+        }
+        return;
+    }
+    preencherPetsAgendamento();
+}
+
+function sincronizarFotoDoPetSelecionado() {
+    const pet = petSelecionadoAgendamento();
+    fotoPetAtual = pet && fotoPetValida(pet.foto_url)
+        ? pet.foto_url : null;
+    avatarModeloAtual = pet ? (pet.avatar_modelo || null) : null;
+    fotoOuModeloAlterado = false;
+    renderizarModelosPet();
+    atualizarPreviaPet();
+}
+
+if (campoPetAgendamento) {
+    campoPetAgendamento.addEventListener('change', () => {
+        sincronizarPesoDoPetSelecionado();
+        sincronizarFotoDoPetSelecionado();
+        atualizarModoAgendamento();
+    });
+}
+if (servicoAgendamento) {
+    servicoAgendamento.addEventListener('change', atualizarModoAgendamento);
+}
+
 /* Abre a janela de agendamento */
 function abrirJanelaAgendamento(servico = '') {
     janelaAgendamento.classList.add('aberta');
@@ -1829,10 +2348,11 @@ function abrirJanelaAgendamento(servico = '') {
 
     /* Atualiza os campos específicos do serviço selecionado. */
     atualizarCamposTaxiPet();
+    atualizarModoAgendamento();
     atualizarPrecoServicoAgendamento();
     atualizarDisponibilidadeAgendamento();
+    carregarSessaoEPetsAgendamento();
 }
-
 
 /* Botões normais de agendamento */
 botoesAgendamento.forEach(botao => {
@@ -1842,10 +2362,12 @@ botoesAgendamento.forEach(botao => {
     });
 });
 
-/* Botão de hospedagem */
-botaoConsultarHospedagem.addEventListener('click', () => {
-    abrirJanelaAgendamento('Hospedagem');
-});
+/* Botão de hospedagem: combinação direta com a loja */
+if (botaoConsultarHospedagem) {
+    botaoConsultarHospedagem.addEventListener('click', () => {
+        abrirJanelaAgendamento('Hospedagem');
+    });
+}
 
 /* Fecha a janela de agendamento */
 function fecharJanelaAgendamento() {
@@ -1864,74 +2386,131 @@ janelaAgendamento.addEventListener('click', event => {
     }
 });
 
+/* Pede login sem perder o que já foi escolhido: os valores
+   ficam no formulário e a janela reabre após entrar. */
+function pedirLoginAgendamento() {
+    fecharJanelaAgendamento();
+    document.dispatchEvent(
+        new CustomEvent('dengo:abrir-login-agendamento'));
+}
+
+document.addEventListener('dengo:login-agendamento-concluido', () => {
+    abrirJanelaAgendamento();
+});
+
 /* Obtém os dados preenchidos */
 function obterDadosAgendamento() {
     const data = document.querySelector('#data-agendamento').value;
-
     const dataFormatada = data
         ? data.split('-').reverse().join('/')
-        : 'Não informada';
-
+        : 'A combinar com a loja';
+    const pet = petSelecionadoAgendamento();
     const pesoPet = document.querySelector('#peso-pet').value;
+    const nomePet = pet
+        ? pet.nome
+        : document.querySelector('#nome-pet').value;
+    const especiePet = pet
+        ? pet.especie
+        : document.querySelector('#especie-pet').value;
 
     return [
         ['Serviço', document.querySelector('#servico-agendamento').value],
         ['Preço do serviço', textoPrecoResumoAgendamento()],
-        ['Tutor', document.querySelector('#nome-tutor').value],
-        ['Pet', document.querySelector('#nome-pet').value],
-        ['Raça', document.querySelector('#raca-pet').value || 'Não informada'],
-        ['Espécie', document.querySelector('#especie-pet').value],
-        ['Porte', document.querySelector('#porte-pet').value],
+        ['Pet', nomePet],
+        ['Espécie', especiePet || 'Não informada'],
+        ['Porte', document.querySelector('#porte-pet').value ||
+            'Não informado'],
         ...(pesoPet ? [['Peso do pet', pesoPet + ' kg']] : []),
-        ['Idade', `${document.querySelector('#idade-pet').value} anos`],
         ['Data', dataFormatada],
-        ['Horário', document.querySelector('#horario-agendamento').value],
-        ['Observações', document.querySelector('#observacoes-agendamento').value || 'Nenhuma']
+        ['Horário', document.querySelector('#horario-agendamento').value ||
+            'A combinar com a loja'],
+        ['Observações',
+            document.querySelector('#observacoes-agendamento').value ||
+            'Nenhuma']
     ];
 }
 
-/* Exibe o resumo da solicitação */
-function mostrarResumoAgendamento() {
-    const dados = obterDadosAgendamento();
-
-    informacoesResumo.innerHTML = '';
-
+function preencherLinhasResumo(elemento, dados) {
+    elemento.replaceChildren();
     dados.forEach(([titulo, valor]) => {
         const linha = document.createElement('div');
         linha.className = 'linha-resumo';
-
         const nomeCampo = document.createElement('strong');
         nomeCampo.textContent = titulo;
-
         const valorCampo = document.createElement('span');
         valorCampo.textContent = valor;
-
         linha.append(nomeCampo, valorCampo);
-        informacoesResumo.appendChild(linha);
+        elemento.appendChild(linha);
     });
+}
 
-    /* Esconde os campos e mostra o resumo */
+/* Exibe o resumo para revisão */
+function mostrarResumoAgendamento() {
+    mostrarErroAgendamento('');
+    preencherLinhasResumo(informacoesResumo, obterDadosAgendamento());
+
+    const direto = servicoDiretoAgendamento();
+    botaoConfirmarAgendamento.textContent = direto
+        ? 'Enviar para a loja no WhatsApp →'
+        : 'Confirmar agendamento →';
+    const avisoResumo =
+        document.querySelector('#aviso-resumo-agendamento');
+    if (avisoResumo) {
+        avisoResumo.textContent = direto
+            ? 'Hospedagem e Táxi pet são combinados direto com a ' +
+              'loja: ao enviar, o resumo abre no WhatsApp da loja ' +
+              'e a confirmação é feita por lá.'
+            : 'Ao confirmar, o horário fica reservado para o seu ' +
+              'pet e a solicitação aguarda a confirmação da loja.';
+    }
+
     Array.from(formularioAgendamento.children).forEach(elemento => {
-        if (elemento !== resumoAgendamento) {
-            elemento.hidden = true;
-        }
+        if (elemento !== resumoAgendamento) elemento.hidden = true;
     });
-
     resumoAgendamento.hidden = false;
 }
 
 /* Volta para o formulário sem apagar os dados */
 function editarAgendamento() {
     resumoAgendamento.hidden = true;
-
+    if (sucessoAgendamento) sucessoAgendamento.hidden = true;
     Array.from(formularioAgendamento.children).forEach(elemento => {
-        elemento.hidden = false;
+        if (elemento !== resumoAgendamento &&
+            elemento !== sucessoAgendamento) {
+            elemento.hidden = false;
+        }
     });
+    atualizarCamposTaxiPet();
+    atualizarModoAgendamento();
 }
 
-/* Abre a etapa de revisão */
+/* Revisar: valida login/pet antes do resumo nos serviços de agenda */
 formularioAgendamento.addEventListener('submit', event => {
     event.preventDefault();
+    mostrarErroAgendamento('');
+
+    if (!servicoDiretoAgendamento()) {
+        if (!sessaoAgendamento) {
+            pedirLoginAgendamento();
+            return;
+        }
+        if (sessaoAgendamento.papel !== 'cliente') {
+            if (avisoPetAgendamento) {
+                avisoPetAgendamento.textContent =
+                    'Conta da loja não agenda como cliente. Saia e ' +
+                    'entre com uma conta de cliente para agendar.';
+            }
+            return;
+        }
+        if (!campoPetAgendamento.value) {
+            if (avisoPetAgendamento) {
+                avisoPetAgendamento.textContent =
+                    'Escolha ou cadastre o pet que será atendido.';
+            }
+            campoPetAgendamento.focus();
+            return;
+        }
+    }
 
     mostrarResumoAgendamento();
 });
@@ -1939,23 +2518,222 @@ formularioAgendamento.addEventListener('submit', event => {
 /* Volta para a edição */
 botaoEditarAgendamento.addEventListener('click', editarAgendamento);
 
-/* Compartilha a solicitação pelo WhatsApp */
-botaoConfirmarAgendamento.addEventListener('click', () => {
+async function lerCorpoResposta(resposta) {
+    try {
+        return await resposta.json();
+    } catch (erro) {
+        return null;
+    }
+}
+
+/* Confirma: agenda de verdade ou combina direto no WhatsApp */
+botaoConfirmarAgendamento.addEventListener('click', async () => {
     const dados = obterDadosAgendamento();
+    mostrarErroAgendamento('');
 
-    const mensagem = [
-        '*Dengo de Pata - solicitação demonstrativa*',
-        '',
-        '*Revise sua solicitação:*',
-        ...dados.map(([titulo, valor]) => `*${titulo}:* ${valor}`),
-        '',
-        'Esta é uma demonstração. Nenhuma reserva foi realizada.'
-    ].join('\n');
+    if (servicoDiretoAgendamento()) {
+        const mensagem = [
+            '*Dengo de Pata - quero combinar um atendimento*',
+            '',
+            ...dados.map(([titulo, valor]) => `*${titulo}:* ${valor}`),
+            '',
+            'Podem me confirmar a disponibilidade, por favor?'
+        ].join('\n');
+        window.open(
+            `https://wa.me/${WHATSAPP_LOJA}?text=` +
+                encodeURIComponent(mensagem),
+            '_blank', 'noopener,noreferrer');
+        return;
+    }
 
-    const linkWhatsApp = `https://wa.me/${WHATSAPP_LOJA}?text=${encodeURIComponent(mensagem)}`;
+    botaoConfirmarAgendamento.disabled = true;
+    const textoOriginal = botaoConfirmarAgendamento.textContent;
+    botaoConfirmarAgendamento.textContent = 'Confirmando…';
 
-    window.open(linkWhatsApp, '_blank', 'noopener,noreferrer');
+    try {
+        let petId = campoPetAgendamento.value;
+
+        // Pet novo: cadastra primeiro e guarda o id para um
+        // eventual retry não cadastrar o mesmo pet de novo.
+        if (petId === '__novo__') {
+            if (petCriadoNoFluxo) {
+                petId = String(petCriadoNoFluxo.id);
+            } else {
+                const peso = document.querySelector('#peso-pet').value;
+                const respostaPet = await fetch(API_BASE_URL + '/api/pets', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'include',
+                    body: JSON.stringify({
+                        nome: document.querySelector('#nome-pet')
+                            .value.trim(),
+                        especie: document.querySelector('#especie-pet').value,
+                        raca: document.querySelector('#raca-pet')
+                            .value.trim() || null,
+                        peso_kg: peso ? Number(peso) : null,
+                        foto_url: fotoPetAtual,
+                        avatar_modelo: avatarModeloAtual
+                    })
+                });
+                const corpoPet = await lerCorpoResposta(respostaPet);
+                if (!respostaPet.ok || !corpoPet || !corpoPet.pet) {
+                    throw {
+                        status: respostaPet.status,
+                        mensagem: (corpoPet && corpoPet.mensagem) ||
+                            'Não foi possível cadastrar o pet.'
+                    };
+                }
+                petCriadoNoFluxo = corpoPet.pet;
+                petsAgendamento.push(corpoPet.pet);
+                petId = String(corpoPet.pet.id);
+            }
+        }
+
+        // Pet já cadastrado com foto/modelo trocado neste fluxo:
+        // salva a troca antes de agendar.
+        if (campoPetAgendamento.value !== '__novo__' &&
+            fotoOuModeloAlterado) {
+            const respostaFoto = await fetch(
+                API_BASE_URL + '/api/pets/' +
+                    encodeURIComponent(petId),
+                {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'include',
+                    body: JSON.stringify({
+                        foto_url: fotoPetAtual,
+                        avatar_modelo: avatarModeloAtual
+                    })
+                });
+            const corpoFoto = await lerCorpoResposta(respostaFoto);
+            if (!respostaFoto.ok) {
+                throw {
+                    status: respostaFoto.status,
+                    mensagem: (corpoFoto && corpoFoto.mensagem) ||
+                        'Não foi possível salvar a foto do pet.'
+                };
+            }
+            const petLocal = petSelecionadoAgendamento();
+            if (petLocal && corpoFoto && corpoFoto.pet) {
+                petLocal.foto_url = corpoFoto.pet.foto_url;
+                petLocal.avatar_modelo = corpoFoto.pet.avatar_modelo;
+            }
+            fotoOuModeloAlterado = false;
+        }
+
+        const servico =
+            SERVICO_CANONICO_AGENDAMENTO[servicoAgendamento.value];
+        const data = campoDataAgendamento.value;
+        const horario = campoHorarioAgendamento.value;
+        const observacoes =
+            document.querySelector('#observacoes-agendamento')
+                .value.trim();
+
+        const resposta = await fetch(API_BASE_URL + '/api/agendamentos', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({
+                pet_id: Number(petId),
+                servico,
+                // Sem fuso: o backend interpreta no horário de Salvador.
+                data_hora: data + 'T' + horario + ':00',
+                observacoes: observacoes || null
+            })
+        });
+        const corpo = await lerCorpoResposta(resposta);
+
+        if (!resposta.ok) {
+            throw {
+                status: resposta.status,
+                mensagem: (corpo && corpo.mensagem) ||
+                    'Não foi possível criar o agendamento.'
+            };
+        }
+
+        // Sucesso: resumo com status e WhatsApp opcional por clique.
+        const agendamento = corpo.agendamento || {};
+        preencherLinhasResumo(
+            document.querySelector('#informacoes-sucesso-agendamento'),
+            [
+                ...dados,
+                ['Situação', 'Aguardando confirmação da loja']
+            ]
+        );
+        document.querySelector('#texto-sucesso-agendamento').textContent =
+            (corpo.mensagem ||
+                'Agendamento solicitado! Aguarde a confirmação da ' +
+                'Dengo de Pata.') +
+            ' O horário já está reservado para o seu pet.';
+
+        const mensagemWhats = [
+            '*Dengo de Pata - agendamento pelo site*',
+            '',
+            ...dados.map(([titulo, valor]) => `*${titulo}:* ${valor}`),
+            '*Situação:* aguardando confirmação da loja'
+        ].join('\n');
+        document.querySelector('#whatsapp-agendamento').href =
+            `https://wa.me/${WHATSAPP_LOJA}?text=` +
+            encodeURIComponent(mensagemWhats);
+
+        Array.from(formularioAgendamento.children).forEach(elemento => {
+            if (elemento !== sucessoAgendamento) elemento.hidden = true;
+        });
+        sucessoAgendamento.hidden = false;
+        petCriadoNoFluxo = null;
+        atualizarDisponibilidadeAgendamento();
+    } catch (erro) {
+        console.error('Erro ao confirmar agendamento:', erro);
+
+        if (erro && erro.status === 401) {
+            sessaoAgendamento = null;
+            preencherPetsAgendamento();
+            pedirLoginAgendamento();
+            return;
+        }
+
+        if (erro && erro.status === 409) {
+            // O horário ocupou no meio do caminho: volta ao
+            // formulário, recarrega a disponibilidade e avisa.
+            editarAgendamento();
+            atualizarDisponibilidadeAgendamento();
+            if (avisoHorarioAgendamento) {
+                avisoHorarioAgendamento.textContent =
+                    (erro.mensagem ||
+                        'Este horário acabou de ser ocupado.') +
+                    ' Escolha outro horário livre acima.';
+            }
+            campoHorarioAgendamento.focus();
+            return;
+        }
+
+        mostrarErroAgendamento(
+            (erro && erro.mensagem) ||
+            'Não foi possível concluir agora. Confira os dados e ' +
+            'tente de novo — nada do que você preencheu se perdeu.');
+    } finally {
+        botaoConfirmarAgendamento.disabled = false;
+        botaoConfirmarAgendamento.textContent = textoOriginal;
+    }
 });
+
+/* Concluir: fecha e limpa para um próximo agendamento */
+const botaoConcluirAgendamento =
+    document.querySelector('#concluir-agendamento');
+if (botaoConcluirAgendamento) {
+    botaoConcluirAgendamento.addEventListener('click', () => {
+        fecharJanelaAgendamento();
+        formularioAgendamento.reset();
+        petCriadoNoFluxo = null;
+        fotoPetAtual = null;
+        avatarModeloAtual = null;
+        fotoOuModeloAlterado = false;
+        editarAgendamento();
+        preencherPetsAgendamento();
+        atualizarPrecoServicoAgendamento();
+        atualizarDisponibilidadeAgendamento();
+    });
+}
 
 
 
@@ -2008,6 +2786,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Quando o checkout pede login, voltamos para ele em vez de
     // redirecionar para a área do cliente.
     let retornoCheckout = false;
+    let retornoAgendamento = false;
 
     // Guarda o papel da conta: cliente, funcionario ou dono.
     // Backend sem papel é tratado como cliente, como antes.
@@ -2298,6 +3077,14 @@ document.addEventListener('DOMContentLoaded', () => {
         mostrarLogin();
     });
 
+    // Agendamento pede login e volta para a janela de
+    // agendamento com as escolhas preservadas.
+    document.addEventListener('dengo:abrir-login-agendamento', () => {
+        retornoAgendamento = true;
+        abrirModalClube();
+        mostrarLogin();
+    });
+
     // Configura os botões de abertura e fechamento.
     botaoAbrir.addEventListener('click', abrirModalClube);
     botaoFechar.addEventListener('click', fecharModalClube);
@@ -2411,6 +3198,15 @@ document.addEventListener('DOMContentLoaded', () => {
             // Voltando para o checkout: fecha o login e avisa a
             // lojinha, sem sair da página. Só cliente compra;
             // dono/funcionário seguem para a Central do lojista.
+            if (retornoAgendamento) {
+                retornoAgendamento = false;
+                fecharModalClube();
+                verificarSessaoCliente();
+                document.dispatchEvent(
+                    new CustomEvent('dengo:login-agendamento-concluido'));
+                return;
+            }
+
             if (retornoCheckout && papelCliente === 'cliente') {
                 retornoCheckout = false;
                 fecharModalClube();

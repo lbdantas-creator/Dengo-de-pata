@@ -220,6 +220,25 @@
                         <small>Ao enviar, o pedido entra como aguardando confirmação da loja.</small>
                     </aside>
                 </div>
+
+                <div class="resumo-agendamento" id="sucesso-agendamento" hidden>
+                    <div class="cabecalho-resumo">
+                        <span class="eyebrow">Solicitação enviada</span>
+                        <h3>Agendamento aguardando confirmação</h3>
+                        <p id="texto-sucesso-agendamento"></p>
+                    </div>
+                    <div class="informacoes-resumo" id="informacoes-sucesso-agendamento"></div>
+                    <div class="acoes-resumo">
+                        <a id="whatsapp-agendamento" href="#" target="_blank" rel="noopener noreferrer">
+                            Enviar resumo no WhatsApp da loja
+                        </a>
+                        <button type="button" id="concluir-agendamento">Concluir</button>
+                    </div>
+                    <p class="aviso-resumo">
+                        Enviar o resumo no WhatsApp é opcional: seu horário já
+                        está registrado e a loja confirma a solicitação.
+                    </p>
+                </div>
             </form>
         </div>
     </div>
@@ -250,8 +269,9 @@
                     <span class="eyebrow">Um cuidado especial</span>
                     <h2 id="titulo-agendamento">Agende um momento de cuidado</h2>
                     <p>
-                        Demonstração • dados temporários, não armazenados.
-                        Use informações fictícias. Nenhuma reserva será feita.
+                        Escolha o serviço, seu pet, o dia e um horário livre.
+                        Horário ocupado já aparece marcado. A loja confirma
+                        sua solicitação depois do envio.
                     </p>
                 </div>
 
@@ -365,48 +385,74 @@
 
 
                 <div class="divisao-agendamento">
-                    <span>Dados do tutor e do pet</span>
+                    <span>Seu pet</span>
+                </div>
+
+                <div class="campo-agendamento">
+                    <label for="pet-agendamento">Pet que será atendido</label>
+                    <select id="pet-agendamento">
+                        <option value="">Entre na sua conta para ver seus pets</option>
+                    </select>
+                    <small class="ajuda-horario-agendamento" id="aviso-pet-agendamento" aria-live="polite"></small>
+                </div>
+
+                <div id="cadastro-pet-agendamento" hidden>
+                    <div class="grade-agendamento">
+                        <div class="campo-agendamento">
+                            <label for="nome-pet">Nome do pet</label>
+                            <input type="text" id="nome-pet" placeholder="Nome do pet" maxlength="80">
+                        </div>
+
+                        <div class="campo-agendamento">
+                            <label for="especie-pet">Espécie</label>
+                            <select id="especie-pet">
+                                <option value="">Selecione</option>
+                                <option value="Cachorro">Cachorro</option>
+                                <option value="Gato">Gato</option>
+                                <option value="Outro">Outro</option>
+                            </select>
+                        </div>
+
+                        <div class="campo-agendamento">
+                            <label for="raca-pet">Raça (opcional)</label>
+                            <input type="text" id="raca-pet" placeholder="Ex.: Shih-tzu" maxlength="80">
+                        </div>
+                    </div>
+                    <p class="ajuda-peso-pet">Ao confirmar, este pet fica cadastrado na sua conta para os próximos agendamentos.</p>
+                </div>
+
+                <div class="foto-pet-agendamento" id="foto-pet-agendamento">
+                    <div class="previa-pet" id="previa-pet" aria-hidden="true"></div>
+                    <div class="acoes-foto-pet">
+                        <p class="titulo-foto-pet">Foto do pet (opcional)</p>
+                        <p class="ajuda-peso-pet" id="ajuda-foto-pet">
+                            Carregue uma foto ou escolha um modelo pela raça.
+                            A foto real aparece no lugar do modelo.
+                        </p>
+                        <div class="botoes-foto-pet">
+                            <button type="button" id="carregar-foto-pet">Carregar foto</button>
+                            <button type="button" id="remover-foto-pet" hidden>Remover foto</button>
+                            <button type="button" id="sem-modelo-pet" hidden>Sem modelo</button>
+                        </div>
+                        <input type="file" id="arquivo-foto-pet" accept="image/jpeg,image/png,image/webp" hidden>
+                        <p class="erro-foto-pet" id="erro-foto-pet" role="alert" hidden></p>
+                    </div>
+                </div>
+
+                <div class="campo-agendamento">
+                    <span class="rotulo-modelos-pet" id="rotulo-modelos-pet">Modelos por raça</span>
+                    <div class="grade-modelos-pet" id="grade-modelos-pet" role="listbox" aria-labelledby="rotulo-modelos-pet"></div>
                 </div>
 
                 <div class="grade-agendamento">
                     <div class="campo-agendamento">
-                        <label for="nome-tutor">Tutor</label>
-                        <input type="text" id="nome-tutor" placeholder="Nome do tutor" required>
-                    </div>
-
-                    <div class="campo-agendamento">
-                        <label for="nome-pet">Pet</label>
-                        <input type="text" id="nome-pet" placeholder="Nome do pet" required>
-                    </div>
-
-                    <div class="campo-agendamento">
-                        <label for="raca-pet">Raça</label>
-                        <input type="text" id="raca-pet" placeholder="Ex.: Shih-tzu">
-                    </div>
-
-                    <div class="campo-agendamento">
-                        <label for="especie-pet">Espécie</label>
-                        <select id="especie-pet" required>
-                            <option value="">Selecione</option>
-                            <option>Cão</option>
-                            <option>Gato</option>
-                            <option>Outro (avaliação prévia)</option>
-                        </select>
-                    </div>
-
-                    <div class="campo-agendamento">
                         <label for="porte-pet">Porte</label>
-                        <select id="porte-pet" required>
+                        <select id="porte-pet">
                             <option value="">Selecione</option>
                             <option>Pequeno</option>
                             <option>Médio</option>
                             <option>Grande</option>
                         </select>
-                    </div>
-
-                    <div class="campo-agendamento">
-                        <label for="idade-pet">Idade (anos)</label>
-                        <input type="number" id="idade-pet" min="0" max="100" placeholder="Ex.: 3" required>
                     </div>
 
                     <div class="campo-agendamento">
@@ -443,20 +489,20 @@
                 <label class="autorizacao-agendamento">
                     <input type="checkbox" id="autorizacao-agendamento" required>
                     <span>
-                        Entendo que é uma simulação e que, ao compartilhar,
-                        enviarei o resumo ao destinatário escolhido no WhatsApp.
+                        Confirmo os dados acima. Sei que o agendamento fica
+                        aguardando a confirmação da loja.
                     </span>
                 </label>
 
                 <button type="submit" class="botao-revisar-agendamento">
-                    Revisar solicitação →
+                    Revisar agendamento →
                 </button>
                 <!-- Resumo da solicitação -->
                 <div class="resumo-agendamento" id="resumo-agendamento" hidden>
 
                     <div class="cabecalho-resumo">
                         <span class="eyebrow">Quase lá!</span>
-                        <h3>Revise sua solicitação</h3>
+                        <h3>Revise seu agendamento</h3>
                         <p>Confira se todas as informações estão corretas.</p>
                     </div>
 
@@ -464,17 +510,19 @@
 
                     <div class="acoes-resumo">
                         <button type="button" id="confirmar-agendamento">
-                            Confirmar solicitação→
+                            Confirmar agendamento →
                         </button>
 
                         <button type="button" id="editar-agendamento">
-                            ← Editar solicitação
+                            ← Editar agendamento
                         </button>
                     </div>
 
-                    <p class="aviso-resumo">
-                        A reserva será confirmada pelo WhatsApp.
+                    <p class="aviso-resumo" id="aviso-resumo-agendamento">
+                        Ao confirmar, o horário fica reservado para o seu pet
+                        e a solicitação aguarda a confirmação da loja.
                     </p>
+                    <p class="erro-agendamento" id="erro-agendamento" role="alert" hidden></p>
 
                 </div>
             </form>
@@ -1217,10 +1265,9 @@
                 </button>
 
                 <small>
-                    Consultar disponibilidade.
+                    Hospedagem é combinada direto com a loja pelo WhatsApp.
                 </small>
 
-                <p class="mensagem-hospedagem" id="mensagem-hospedagem" aria-live="polite"></p>
 
             </div>
 
@@ -1447,9 +1494,9 @@
                             <span>+</span>
                         </summary>
                         <p>
-                           Você pode simular uma solicitação com origem, destino e dados do animal. 
-                           O resumo pode ser compartilhado no WhatsApp, a confirmação do transporte 
-                           só é feita pelo WhatsApp, após ser aprovada.
+                           Você informa origem, destino e dados do animal e envia o
+                           resumo para a loja no WhatsApp. A confirmação do transporte
+                           é feita pela loja por lá, após a aprovação.
                         </p>
                     </details>
 
