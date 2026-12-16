@@ -325,7 +325,8 @@ button:disabled {
     letter-spacing: 1px;
 }
 
-.points-card h2 #homePoints {
+.points-card h2 #homePoints,
+.points-card h2 #pointsBalance {
     display: inline-block;
     font-size: 34px;
     line-height: 1;
@@ -1951,7 +1952,8 @@ body.modal-open {
 }
 
 .points-card h2,
-.points-card h2 #homePoints {
+.points-card h2 #homePoints,
+.points-card h2 #pointsBalance {
     font-size: 40px;
     font-weight: 600;
 }
@@ -2467,7 +2469,8 @@ input[type="checkbox"] {
     }
 
     .points-card h2,
-    .points-card h2 #homePoints {
+    .points-card h2 #homePoints,
+.points-card h2 #pointsBalance {
         font-size: 34px;
     }
 

@@ -61,6 +61,7 @@
                         <small id="papel-perfil-header"></small>
                     </div>
                     <a id="link-painel-loja" role="menuitem" href="#" hidden>Painel da loja</a>
+                    <button type="button" id="link-meus-pets-perfil" role="menuitem" hidden>Meus pets</button>
                     <button type="button" id="link-meus-pedidos-perfil" role="menuitem" hidden>Meus pedidos</button>
                     <button type="button" class="sair-conta" id="botao-sair-conta" role="menuitem">Sair da conta</button>
                 </div>
@@ -271,6 +272,105 @@
             <div class="lista-meus-pedidos" id="lista-meus-pedidos" aria-live="polite">
                 <p>Carregando seus pedidos…</p>
             </div>
+        </div>
+    </div>
+
+    <!-- Meus pets do cliente logado -->
+    <div class="fundo-checkout" id="fundo-meus-pets" aria-hidden="true">
+        <div class="conteudo-checkout conteudo-meus-pets" role="dialog" aria-modal="true" aria-labelledby="titulo-meus-pets">
+            <div class="cabecalho-checkout">
+                <div>
+                    <span class="eyebrow">Clube Dengo</span>
+                    <h2 id="titulo-meus-pets">Meus pets</h2>
+                </div>
+                <button type="button" id="fechar-meus-pets" aria-label="Fechar meus pets">×</button>
+            </div>
+            <p class="mensagem-checkout" id="mensagem-meus-pets" role="status" aria-live="polite" hidden></p>
+
+            <div id="vista-lista-meus-pets">
+                <div class="lista-meus-pets" id="lista-meus-pets" aria-live="polite">
+                    <p>Carregando seus pets…</p>
+                </div>
+                <button type="button" class="botao-adicionar-pet" id="adicionar-pet">
+                    Adicionar pet
+                </button>
+            </div>
+
+            <form id="formulario-meu-pet" hidden novalidate>
+                <h3 class="titulo-formulario-pet" id="titulo-formulario-pet">Adicionar pet</h3>
+
+                <div class="foto-pet-agendamento foto-meu-pet">
+                    <div class="previa-pet" id="previa-meu-pet" aria-hidden="true"></div>
+                    <div class="acoes-foto-pet">
+                        <p class="titulo-foto-pet">Imagem do pet</p>
+                        <p class="ajuda-peso-pet">
+                            Carregue a foto do seu pet ou escolha um modelo
+                            ilustrado pela raça. A foto real aparece no lugar
+                            do modelo.
+                        </p>
+                        <div class="botoes-foto-pet">
+                            <button type="button" id="carregar-foto-meu-pet">Carregar foto do pet</button>
+                            <button type="button" id="remover-foto-meu-pet" hidden>Remover foto</button>
+                            <button type="button" id="sem-modelo-meu-pet" hidden>Sem modelo</button>
+                        </div>
+                        <input type="file" id="arquivo-foto-meu-pet" accept="image/jpeg,image/png,image/webp" hidden>
+                        <p class="erro-foto-pet" id="erro-foto-meu-pet" role="alert" hidden></p>
+                    </div>
+                </div>
+
+                <div class="campo-agendamento">
+                    <span class="rotulo-modelos-pet" id="rotulo-modelos-meu-pet">Ou escolha um modelo por raça</span>
+                    <div class="grade-modelos-pet" id="grade-modelos-meu-pet" role="listbox" aria-labelledby="rotulo-modelos-meu-pet"></div>
+                </div>
+
+                <div class="grade-agendamento grade-meu-pet">
+                    <div class="campo-agendamento">
+                        <label for="nome-meu-pet">Nome do pet *</label>
+                        <input type="text" id="nome-meu-pet" placeholder="Nome do pet" maxlength="80" required>
+                    </div>
+                    <div class="campo-agendamento">
+                        <label for="especie-meu-pet">Espécie *</label>
+                        <select id="especie-meu-pet" required>
+                            <option value="">Selecione</option>
+                            <option value="Cachorro">Cachorro</option>
+                            <option value="Gato">Gato</option>
+                            <option value="Outro">Outro</option>
+                        </select>
+                    </div>
+                    <div class="campo-agendamento">
+                        <label for="raca-meu-pet">Raça (opcional)</label>
+                        <input type="text" id="raca-meu-pet" placeholder="Ex.: Shih-tzu" maxlength="80">
+                    </div>
+                    <div class="campo-agendamento">
+                        <label for="sexo-meu-pet">Sexo (opcional)</label>
+                        <select id="sexo-meu-pet">
+                            <option value="">Selecione</option>
+                            <option value="Macho">Macho</option>
+                            <option value="Fêmea">Fêmea</option>
+                        </select>
+                    </div>
+                    <div class="campo-agendamento">
+                        <label for="nascimento-meu-pet">Nascimento (opcional)</label>
+                        <input type="date" id="nascimento-meu-pet">
+                    </div>
+                    <div class="campo-agendamento">
+                        <label for="peso-meu-pet">Peso (kg, opcional)</label>
+                        <input type="number" id="peso-meu-pet" min="0" step="0.1" placeholder="Ex.: 8,5">
+                    </div>
+                </div>
+
+                <div class="campo-agendamento">
+                    <label for="saude-meu-pet">Informações de saúde (opcional)</label>
+                    <textarea id="saude-meu-pet" rows="3" maxlength="1000" placeholder="Alergias, remédios, cuidados especiais…"></textarea>
+                </div>
+
+                <p class="erro-foto-pet erro-formulario-pet" id="erro-formulario-meu-pet" role="alert" hidden></p>
+
+                <div class="acoes-formulario-pet">
+                    <button type="submit" class="botao-salvar-pet" id="salvar-meu-pet">Salvar pet</button>
+                    <button type="button" class="botao-cancelar-pet" id="cancelar-meu-pet">Cancelar</button>
+                </div>
+            </form>
         </div>
     </div>
 
@@ -849,6 +949,10 @@
                     Compare os benefícios sem precisar criar conta.
                     Escolha como deseja cuidar ainda mais do seu melhor amigo.
                 </p>
+
+                <button type="button" class="botao-meus-pets-clube" id="abrir-meus-pets-clube">
+                    Meus pets: cadastre com foto ou modelo por raça
+                </button>
 
             </div>
 
