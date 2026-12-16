@@ -1,28 +1,17 @@
-// Migra os CPFs guardados em texto para a forma protegida (LGPD).
+// Migra manualmente os CPFs guardados em texto para a forma protegida.
 //
-// Para cada conta que ainda tem CPF em texto (customers.cpf), calcula o
-// HMAC-SHA256 (cpf_hash) e os 4 últimos dígitos (cpf_ultimos_digitos) e
-// depois anula o texto. Tudo numa transação só: ou migra todo mundo, ou
-// não migra ninguém. É idempotente: rodar de novo não encontra CPF em
-// texto e não muda nada. Nenhum CPF é impresso; a saída mostra só a
-// quantidade de contas migradas.
+// Normalmente não é preciso rodar isto: o servidor faz a mesma migração
+// sozinho na subida quando CPF_HMAC_KEY está definida (veja
+// utils/migrar-cpfs.js). O script fica como alternativa para rodar
+// fora do Render, com o .env apontando para o banco e a mesma chave.
 //
-// Pré-requisitos, nesta ordem:
-//   1. migração 005 aplicada no banco (colunas cpf_hash e
-//      cpf_ultimos_digitos);
-//   2. CPF_HMAC_KEY definida no ambiente (a mesma chave que o backend
-//      usa no Render — se a chave mudar depois, os hashes já gravados
-//      não batem mais e a duplicidade deixa de ser detectada).
-//
-// Uso (a partir da pasta backend, com o .env apontando para o banco):
+// Uso (a partir da pasta backend):
 //   npm run migrar-cpf
 //   # ou: node scripts/migrar-cpf.js
 //
-// Sem CPF_HMAC_KEY, o script sai com erro claro e não toca no banco.
+// Sem CPF_HMAC_KEY, sai com erro claro e não toca no banco. Nenhum CPF
+// é impresso; a saída mostra só as quantidades.
 
-// Carrega o .env (mesmos caminhos do database.js) antes de conferir a
-// chave, para rodar localmente com a chave no backend/.env também
-// funcionar. No Render, as variáveis já vêm do ambiente.
 const path = require('path');
 require('dotenv').config({
     path: path.resolve(__dirname, '../../.env.local'),
@@ -33,7 +22,8 @@ require('dotenv').config({
     quiet: true
 });
 
-const { protegerCpf, protecaoCpfAtiva } = require('../utils/cpf-protegido');
+const { protecaoCpfAtiva } = require('../utils/cpf-protegido');
+const { migrarCpfsAntigos } = require('../utils/migrar-cpfs');
 
 async function migrarCpf() {
     if (!protecaoCpfAtiva()) {
@@ -46,94 +36,18 @@ async function migrarCpf() {
         return;
     }
 
-    // O pool só é carregado depois da checagem da chave, para o erro
-    // acima sair limpo mesmo sem configuração de banco.
     const pool = require('../database');
-    let client;
-    let transacaoIniciada = false;
-
     try {
-        client = await pool.connect();
-        await client.query('BEGIN');
-        transacaoIniciada = true;
-
-        // Trava as linhas que ainda têm CPF em texto, para nenhum
-        // cadastro novo mexer nelas no meio da migração.
-        const resultado = await client.query(
-            `SELECT id, cpf
-             FROM customers
-             WHERE cpf IS NOT NULL
-             FOR UPDATE`
-        );
-
-        let migradas = 0;
-        let ignoradas = 0;
-
-        for (const conta of resultado.rows) {
-            const cpfLimpo = String(conta.cpf).replace(/\D/g, '');
-            const protegido = protegerCpf(cpfLimpo);
-
-            // CPF fora do formato de 11 dígitos não deveria existir
-            // (a API valida), mas se existir, não apagamos o dado:
-            // a conta fica como está para conferência manual.
-            if (!protegido) {
-                ignoradas += 1;
-                continue;
-            }
-
-            await client.query(
-                `UPDATE customers
-                 SET cpf_hash = $2,
-                     cpf_ultimos_digitos = $3,
-                     cpf = NULL
-                 WHERE id = $1`,
-                [
-                    conta.id,
-                    protegido.cpfHash,
-                    protegido.cpfUltimosDigitos
-                ]
-            );
-            migradas += 1;
+        const resultado = await migrarCpfsAntigos(pool);
+        if (resultado.erro) {
+            process.exitCode = 1;
+            return;
         }
-
-        await client.query('COMMIT');
-        transacaoIniciada = false;
-
         console.log(
-            `Migração de CPF concluída: ${migradas} conta(s) migrada(s)` +
-            (ignoradas > 0
-                ? `, ${ignoradas} ignorada(s) por CPF fora do formato ` +
-                    '(conferir manualmente, sem apagar o dado).'
-                : '.')
+            `Migração de CPF concluída: ${resultado.migradas} ` +
+            'conta(s) migrada(s).'
         );
-        console.log(
-            'Os CPFs migrados não estão mais em texto no banco; ' +
-            'restam o HMAC e os 4 últimos dígitos.'
-        );
-
-    } catch (erro) {
-        if (client && transacaoIniciada) {
-            try {
-                await client.query('ROLLBACK');
-            } catch (erroRollback) {
-                console.error(
-                    'Erro ao desfazer a migração de CPF:',
-                    erroRollback.message
-                );
-            }
-        }
-
-        console.error('Erro ao migrar os CPFs:', erro.message);
-        console.error(
-            'Nada foi alterado (a transação foi desfeita). Confira se ' +
-            'a migração 005 já foi aplicada e tente de novo.'
-        );
-        process.exitCode = 1;
-
     } finally {
-        if (client) {
-            client.release();
-        }
         await pool.end();
     }
 }

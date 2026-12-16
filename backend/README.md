@@ -134,20 +134,14 @@ Nesta ordem:
    log (só os nomes). Sem `CPF_HMAC_KEY`, cadastros novos ainda guardam
    o CPF em texto; sem as variáveis de e-mail, o "esqueci minha senha"
    responde a mensagem genérica sem enviar nada.
-4. **Proteja os CPFs já cadastrados, uma única vez**, com o `.env`
-   apontando para o banco de produção e a **mesma** `CPF_HMAC_KEY` do
-   Render:
-
-   ```bash
-   npm run migrar-cpf
-   # ou: node scripts/migrar-cpf.js
-   ```
-
-   O script preenche `cpf_hash`/`cpf_ultimos_digitos` de quem ainda
-   tem CPF em texto e anula o texto, tudo numa transação. É
-   idempotente (rodar de novo não muda nada) e não imprime nenhum CPF,
-   só a quantidade migrada. Sem `CPF_HMAC_KEY`, ele sai com erro claro
-   sem tocar no banco.
+4. **Os CPFs já cadastrados são protegidos sozinhos**: na subida, com
+   `CPF_HMAC_KEY` definida, o servidor migra quem ainda tem CPF em
+   texto (preenche `cpf_hash`/`cpf_ultimos_digitos` e anula o texto),
+   de forma idempotente e sem imprimir nenhum CPF — o log mostra só a
+   quantidade. Isso dispensa shell no Render. Conta com CPF já
+   presente em outra conta fica para conferência manual, sem travar as
+   demais. O script `npm run migrar-cpf` continua existindo como
+   alternativa manual, reaproveitando a mesma lógica.
 5. **Teste o fluxo**: peça a recuperação em
    `POST /api/auth/esqueci-senha`, abra o link do e-mail (vale por
    1 hora, uso único) e confira que a senha nova entra e as sessões

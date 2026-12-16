@@ -95,7 +95,38 @@ class PoolFake {
             return { rows: [{ '?column?': 1 }] };
         }
 
-        if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(consulta)) {
+        if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(consulta) ||
+            consulta.startsWith('SAVEPOINT ') ||
+            consulta.startsWith('RELEASE SAVEPOINT ') ||
+            consulta.startsWith('ROLLBACK TO SAVEPOINT ')) {
+            return { rows: [] };
+        }
+
+        // Migração automática de CPF: contas com CPF em texto e sem
+        // hash ainda.
+        if (consulta.startsWith('SELECT id, cpf FROM customers')) {
+            return {
+                rows: this.clientes
+                    .filter(cliente => cliente.cpf && !cliente.cpf_hash)
+                    .map(cliente => ({ id: cliente.id, cpf: cliente.cpf }))
+            };
+        }
+
+        if (consulta.startsWith('UPDATE customers') &&
+            consulta.includes('cpf_hash = $2')) {
+            const [id, cpf_hash, cpf_ultimos_digitos] = params;
+            if (this.clientes.some(cliente =>
+                !mesmoId(cliente.id, id) &&
+                cliente.cpf_hash === cpf_hash)) {
+                throw this.erroDuplicado('customers_cpf_hash_unique');
+            }
+            const cliente = this.clientes.find(item =>
+                mesmoId(item.id, id));
+            if (cliente) {
+                cliente.cpf_hash = cpf_hash;
+                cliente.cpf_ultimos_digitos = cpf_ultimos_digitos;
+                cliente.cpf = null;
+            }
             return { rows: [] };
         }
 

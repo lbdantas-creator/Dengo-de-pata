@@ -6,7 +6,7 @@
 const { criarApp } = require('./app');
 const { porta } = require('./config');
 const pool = require('./database');
-const { protecaoCpfAtiva } = require('./utils/cpf-protegido');
+const { migrarCpfsAntigos } = require('./utils/migrar-cpfs');
 const { configuracaoEmail } = require('./utils/email');
 
 // Avisos de configuração da segurança (só nomes de variáveis, nunca
@@ -14,13 +14,6 @@ const { configuracaoEmail } = require('./utils/email');
 // segue guardando o CPF em texto, e sem as variáveis de e-mail a
 // recuperação de senha responde genérico sem enviar nada. Os avisos
 // existem para a falta não passar despercebida no log do Render.
-if (!protecaoCpfAtiva()) {
-    console.warn(
-        'Aviso: CPF_HMAC_KEY não configurada; cadastros novos ainda ' +
-        'guardam o CPF em texto. Configure a chave e rode ' +
-        'scripts/migrar-cpf.js (veja o README).'
-    );
-}
 
 const emailFaltantes = configuracaoEmail().faltantes;
 if (emailFaltantes.length > 0) {
@@ -31,6 +24,12 @@ if (emailFaltantes.length > 0) {
 }
 
 const app = criarApp({ pool });
+
+// Migra os CPFs antigos em texto para a forma protegida, se a chave
+// estiver configurada. Roda em segundo plano, sem segurar a subida nem
+// derrubar o servidor em caso de falha (a função registra o erro e a
+// próxima subida tenta de novo). Sem a chave, só avisa no log.
+migrarCpfsAntigos(pool).catch(() => {});
 
 // Inicia o servidor e permite que ele receba solicitações
 const servidor = app.listen(porta, () => {
