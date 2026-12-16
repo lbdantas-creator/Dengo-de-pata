@@ -3097,7 +3097,10 @@ input[type="checkbox"] {
 .schedule-summary{font-weight:600;color:var(--sage)}
 .schedule-summary:empty,.schedule-result:empty{display:none}
 .schedule-result{color:var(--brown);font-size:14px;line-height:1.6}
-.schedule-actions{display:flex;flex-wrap:wrap;gap:10px}
+.schedule-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch}
+.schedule-actions .primary-button,.schedule-actions .secondary-button{min-height:48px}
+.comprar-lojinha-button{display:inline-flex;text-decoration:none;margin:0 0 18px}
+#compras>label{display:block;font-weight:700;font-size:14px;color:var(--brown);margin-bottom:8px}
 .schedule-note{font-size:13px;color:var(--brown-light)}
 .whatsapp-agendamento-clube{display:block;margin-top:12px}
 .whatsapp-button-clube{display:inline-flex;margin-top:10px;background:#1f7a4d;color:#fff;text-decoration:none}

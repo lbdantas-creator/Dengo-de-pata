@@ -3387,6 +3387,19 @@ botoesAgendamento.forEach(botao => {
     });
 });
 
+/* Vindo do Clube (?servico=taxi-pet#agendamento): abre direto
+   o fluxo do Táxi Pet, com endereços, mapa, rota e valor. */
+(function abrirTaxiPetPorParametro() {
+    try {
+        const parametros = new URLSearchParams(window.location.search);
+        if (parametros.get('servico') === 'taxi-pet') {
+            abrirJanelaAgendamento('Táxi pet');
+        }
+    } catch (erro) {
+        /* Sem parâmetro válido, a página abre normal. */
+    }
+})();
+
 /* Botão de hospedagem: combinação direta com a loja */
 if (botaoConsultarHospedagem) {
     botaoConsultarHospedagem.addEventListener('click', () => {

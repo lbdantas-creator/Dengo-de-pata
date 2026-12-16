@@ -105,13 +105,13 @@
                         <span>Seus pontos</span>
 
                         <h2>
-                            <span id="homePoints">0</span>
+                            <span id="homePoints">—</span>
                             pontos
                         </h2>
 
                         <p>
                             Equivalentes a
-                            <strong id="homePointsValue">R$ 0,00</strong>
+                            <strong id="homePointsValue">—</strong>
                             em descontos.
                         </p>
 
@@ -643,6 +643,7 @@
                         </button>
                         <button
                             type="button"
+                            class="secondary-button"
                             id="scheduleCancel"
                         >
                             Fechar
@@ -973,13 +974,13 @@
                     <span>Seu saldo disponível</span>
 
                     <h2>
-                        <span id="pointsBalance">0</span>
+                        <span id="pointsBalance">—</span>
                         pontos
                     </h2>
 
                     <p>
                         Equivalentes a
-                        <strong id="pointsDiscountValue">R$ 0,00</strong>
+                        <strong id="pointsDiscountValue">—</strong>
                         em descontos.
                     </p>
 
@@ -993,7 +994,7 @@
 
                     <div class="rule-item">
                         <span>1</span>
-                        <p>Você ganha 1 ponto a cada R$ 1 do total da compra, arredondando para baixo (R$ 377,44 = 377 pontos). Os pontos só somam depois que a loja confirma a compra; compra pendente ainda não soma.</p>
+                        <p>Você ganha 1 ponto a cada R$ 1 do total da compra, arredondando para baixo (R$ 377,44 = 377 pontos). Os pontos só somam depois que a loja confirma a compra; compra pendente ainda não soma. A consulta veterinária finalizada também soma 1 ponto por R$ 1 do valor da consulta.</p>
                     </div>
 
                     <div class="rule-item">
@@ -1020,7 +1021,7 @@
                         é aprovada.
                     </p>
 
-                    <strong id="pendingPoints">0 pontos</strong>
+                    <strong id="pendingPoints">— pontos</strong>
 
                 </section>
 
@@ -1392,6 +1393,12 @@
 
                 </div>
 
+                <a
+                    class="primary-button comprar-lojinha-button"
+                    href="../index.html#loja"
+                >
+                    Comprar na lojinha
+                </a>
 
                 <label for="purchaseStatusFilter">
                     Filtrar pedidos

@@ -47,6 +47,11 @@ const clubeConfig = {
     pendingPoints: 0
 };
 
+/* Estado da leitura de GET /api/pontos: enquanto não for
+   "ok" (carregando, erro ou deslogado), o saldo exibido é
+   "—", nunca o zero inicial fingindo saldo zerado. */
+let estadoPontosClube = "carregando";
+
 
 /* =========================================================
    2. REFERÊNCIAS AOS ELEMENTOS DO HTML
@@ -266,6 +271,21 @@ function updateMembershipDisplay() {
 ========================================================= */
 
 function updatePointsDisplay() {
+
+    // Sem saldo confirmado pela API, mostra "—" no saldo e
+    // nos equivalentes: erro/carregando/deslogado não é zero.
+    if (estadoPontosClube !== "ok") {
+        if (homePoints) homePoints.textContent = "—";
+        if (homePointsValue) homePointsValue.textContent = "—";
+        if (pointsBalance) pointsBalance.textContent = "—";
+        if (pointsDiscountValue) {
+            pointsDiscountValue.textContent = "—";
+        }
+        if (pendingPoints) {
+            pendingPoints.textContent = "— pontos";
+        }
+        return;
+    }
 
     // Converte o saldo em número para evitar problemas de cálculo.
     const availablePoints = Number(clubeConfig.points) || 0;
@@ -3517,7 +3537,6 @@ const STATUS_COMPRA_APROVADA_CLUBE = [
 
 let comprasClube = [];
 let estadoComprasClube = "carregando";
-let estadoPontosClube = "carregando";
 let historicoPontosClube = [];
 
 function formatarReaisClube(centavos) {
@@ -3747,6 +3766,7 @@ function renderizarHistoricoPontosClube() {
 
 async function carregarPontosClube() {
     estadoPontosClube = "carregando";
+    updatePointsDisplay();
     renderizarHistoricoPontosClube();
     try {
         const resposta = await fetch(
@@ -3755,6 +3775,7 @@ async function carregarPontosClube() {
         if (resposta.status === 401) {
             estadoPontosClube = "deslogado";
             historicoPontosClube = [];
+            updatePointsDisplay();
         } else {
             if (!resposta.ok) throw new Error("pontos");
             const dados = await resposta.json();
@@ -3769,6 +3790,7 @@ async function carregarPontosClube() {
     } catch (erro) {
         console.error("Erro ao carregar pontos do clube:", erro);
         estadoPontosClube = "erro";
+        updatePointsDisplay();
     }
     renderizarHistoricoPontosClube();
 }
@@ -3851,6 +3873,57 @@ function servicoAgendarSelecionado() {
         item.nome === servico.value) || null;
 }
 
+/* Táxi Pet é por trajeto, sem reserva de horário na Agenda:
+   ele entra na lista de serviços para agendar e, ao ser
+   escolhido, leva ao fluxo da página principal (endereços,
+   mapa, rota e valor), que abre já com o Táxi Pet. */
+const VALOR_TAXI_AGENDAR_CLUBE = "__taxi_pet__";
+const URL_TAXI_PET_CLUBE =
+    "../index.html?servico=taxi-pet#agendamento";
+
+function ehTaxiAgendarClube(valor) {
+    return valor === VALOR_TAXI_AGENDAR_CLUBE ||
+        /t[aá]xi/i.test(valor || "");
+}
+
+function garantirOpcaoTaxiAgendarClube(servico) {
+    if (!servico) return;
+    const existente = [...servico.options].find(opcao =>
+        ehTaxiAgendarClube(opcao.value));
+    if (existente) {
+        existente.textContent = "Táxi Pet (por trajeto)";
+        return;
+    }
+    const opcao = document.createElement("option");
+    opcao.value = VALOR_TAXI_AGENDAR_CLUBE;
+    opcao.textContent = "Táxi Pet (por trajeto)";
+    servico.appendChild(opcao);
+}
+
+function levarAoTaxiPetClube() {
+    const { resultado } = elementosAgendarClube();
+    horarioAgendarClube = null;
+    preencherHorariosAgendarClube([],
+        "Táxi Pet é por trajeto: informe os endereços na " +
+        "página principal para ver a rota e o valor. " +
+        "Não é reserva de horário.");
+    if (resultado) {
+        resultado.replaceChildren();
+        const texto = document.createElement("span");
+        texto.textContent = "Abrindo o Táxi Pet na página " +
+            "principal… Se não abrir, toque aqui: ";
+        const link = document.createElement("a");
+        link.href = URL_TAXI_PET_CLUBE;
+        link.textContent = "Abrir o Táxi Pet (por trajeto)";
+        resultado.append(texto, link);
+    }
+    try {
+        window.location.href = URL_TAXI_PET_CLUBE;
+    } catch (erro) {
+        /* O link acima continua valendo. */
+    }
+}
+
 function textoValorServicoClube(servico) {
     if (!servico) return null;
     const fixo = formatarValorClube(servico.preco_fixo_centavos);
@@ -3874,6 +3947,11 @@ function atualizarResumoAgendarClube() {
     const { servico, pet, data, resumo } = elementosAgendarClube();
     if (!resumo) return;
     const partes = [];
+    if (servico && ehTaxiAgendarClube(servico.value)) {
+        resumo.textContent = "Resumo: Táxi Pet (por trajeto) — " +
+            "o valor sai pela rota, na página principal.";
+        return;
+    }
     if (servico && servico.value) partes.push(servico.value);
     if (pet && pet.value && pet.selectedOptions[0]) {
         partes.push("para " +
@@ -3927,6 +4005,11 @@ async function atualizarHorariosAgendarClube() {
     const { servico, data } = elementosAgendarClube();
     if (!servico || !data) return;
     const consulta = ++consultaDisponibilidadeAgendar;
+    if (ehTaxiAgendarClube(servico.value)) {
+        levarAoTaxiPetClube();
+        atualizarResumoAgendarClube();
+        return;
+    }
     if (!servico.value || !data.value) {
         preencherHorariosAgendarClube([],
             "Escolha o serviço e a data para ver os horários livres.");
@@ -4011,14 +4094,21 @@ async function prepararAgendarClube() {
                 opcao.textContent = item.nome;
                 servico.appendChild(opcao);
             });
+            garantirOpcaoTaxiAgendarClube(servico);
             servico.value = escolhido;
         } catch (erro) {
             console.error("Erro ao carregar serviços:", erro);
+            /* Mesmo sem a lista da API, o Táxi Pet continua
+               na lista: o fluxo dele é o da página principal. */
+            garantirOpcaoTaxiAgendarClube(servico);
             if (resultado) {
                 resultado.textContent = "Não foi possível carregar " +
                     "os serviços agora. Feche e tente de novo.";
             }
         }
+    }
+    if (servico && servicosAgendarClube) {
+        garantirOpcaoTaxiAgendarClube(servico);
     }
     atualizarResumoAgendarClube();
 }
@@ -4068,6 +4158,10 @@ async function prepararAgendarClube() {
         if (!servico || !servico.value) {
             avisar("Escolha o serviço.");
             servico?.focus();
+            return;
+        }
+        if (ehTaxiAgendarClube(servico.value)) {
+            levarAoTaxiPetClube();
             return;
         }
         if (!pet || !pet.value) {
