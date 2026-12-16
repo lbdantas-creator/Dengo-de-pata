@@ -1,9 +1,17 @@
 // Define o endereço da API conforme o ambiente utilizado.
+// Produção: a API é chamada pela mesma origem do site
+// (proxy /api do vercel.json para o Render), para o
+// cookie de sessão ser de primeira parte e não ser
+// bloqueado como cookie de terceiros — era isso que
+// fazia o login não fixar em alguns navegadores.
+// No GitHub Pages não há proxy: lá vai direto ao Render.
 const API_BASE_URL =
     window.location.hostname === 'localhost' ||
     window.location.hostname === '127.0.0.1'
         ? 'http://localhost:3000'
-        : 'https://landing-pet.onrender.com';
+        : window.location.hostname.endsWith('.github.io')
+            ? 'https://landing-pet.onrender.com'
+            : '';
 
 // WhatsApp oficial da loja (74 98111-9595), em formato internacional.
 // Se GET /api/entregas/config devolver whatsapp_loja, o checkout
@@ -3949,6 +3957,21 @@ document.addEventListener('DOMContentLoaded', () => {
         abrirModalClube(mostrarRedefinirSenha);
     }
 
+    // A Central devolve para cá quando a sessão não é
+    // reconhecida: abre o login já explicando o motivo.
+    const sessaoNaoReconhecida = new URLSearchParams(
+        window.location.search).get('sessao') === 'nao-reconhecida';
+
+    if (sessaoNaoReconhecida && !tokenDaUrl) {
+        abrirModalClube();
+        mostrarLogin();
+        mostrarMensagem(
+            'Sua sessão não foi reconhecida neste navegador. ' +
+            'Entre novamente; se continuar acontecendo, permita ' +
+            'os cookies deste site.'
+        );
+    }
+
     // Configura o botão de login da tela inicial.
     const botaoLoginInicial = document.getElementById('abrir-login-clube');
 
@@ -4155,6 +4178,23 @@ document.addEventListener('DOMContentLoaded', () => {
             clienteAutenticado = true;
             clienteSessao = resultado.cliente || null;
             papelCliente = resultado.cliente?.role || 'cliente';
+
+            // Confirma que o navegador guardou a sessão antes
+            // de redirecionar. Se o cookie tiver sido bloqueado
+            // (cookie de terceiros), avisa em vez de fechar a
+            // janela e voltar sem login e sem explicação.
+            const sessaoConfirmada = await verificarSessaoCliente();
+            if (!sessaoConfirmada) {
+                clienteAutenticado = false;
+                clienteSessao = null;
+                mostrarMensagem(
+                    'Seu login foi aceito, mas o navegador não ' +
+                    'guardou a sessão. Tente pelo endereço oficial ' +
+                    'da loja ou permita os cookies deste site e ' +
+                    'entre novamente.'
+                );
+                return;
+            }
 
             // Voltando para o checkout: fecha o login e avisa a
             // lojinha, sem sair da página. Só cliente compra;

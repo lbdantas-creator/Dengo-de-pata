@@ -1,0 +1,1 @@
+{"rewrites":[{"destination":"https://landing-pet.onrender.com/api/:path*","source":"/api/:path*"}]}

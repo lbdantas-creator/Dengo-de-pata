@@ -28,11 +28,16 @@
    Não coloque senhas, tokens ou dados pessoais reais aqui.
 ========================================================= */
 // Define o endereço da API conforme o ambiente utilizado.
+// Mesma origem em produção (proxy /api do vercel.json)
+// para o cookie de sessão não ser de terceiros; no
+// GitHub Pages, sem proxy, vai direto ao Render.
 const API_BASE_URL_CLUBE =
     window.location.hostname === 'localhost' ||
     window.location.hostname === '127.0.0.1'
         ? 'http://localhost:3000'
-        : 'https://landing-pet.onrender.com';
+        : window.location.hostname.endsWith('.github.io')
+            ? 'https://landing-pet.onrender.com'
+            : '';
 
 const clubeConfig = {
     customerName: "Cliente",

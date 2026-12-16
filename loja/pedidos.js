@@ -34,11 +34,16 @@
 (function () {
     'use strict';
 
+    // Mesma origem em produção (proxy /api do vercel.json)
+    // para o cookie de sessão não ser de terceiros; no
+    // GitHub Pages, sem proxy, vai direto ao Render.
     const API_BASE_URL =
         window.location.hostname === 'localhost' ||
         window.location.hostname === '127.0.0.1'
             ? 'http://localhost:3000'
-            : 'https://landing-pet.onrender.com';
+            : window.location.hostname.endsWith('.github.io')
+                ? 'https://landing-pet.onrender.com'
+                : '';
 
     // Número atual do WhatsApp da loja. Começa na constante do
     // script.js e é substituído se a configuração da API
