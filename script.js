@@ -273,7 +273,7 @@ function mostrarProdutos(lista) {
         };
         cartao.appendChild(criarElementoLoja('small', 'categoria-produto',
             [produto.categoria, rotulosPara[produto.para] || produto.para]
-                .filter(Boolean).join(' · ') || 'CURADORIA DENGO'));
+                .filter(Boolean).join(' · ') || 'Curadoria Dengo'));
         cartao.appendChild(criarElementoLoja('h3', null, produto.nome || 'Produto'));
 
         const detalhes = [produto.marca, produto.tamanho_volume].filter(Boolean).join(' · ');
@@ -1807,7 +1807,7 @@ botaoConfirmarAgendamento.addEventListener('click', () => {
     const dados = obterDadosAgendamento();
 
     const mensagem = [
-        '*DENGO DE PATA - SOLICITAÇÃO DEMONSTRATIVA*',
+        '*Dengo de Pata - solicitação demonstrativa*',
         '',
         '*Revise sua solicitação:*',
         ...dados.map(([titulo, valor]) => `*${titulo}:* ${valor}`),

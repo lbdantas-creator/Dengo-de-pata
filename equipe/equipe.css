@@ -92,7 +92,6 @@ a { color: var(--color-green); font-weight: 700; }
     font-size: 1.7rem;
     font-weight: 700;
     line-height: 1.05;
-    text-transform: uppercase;
 }
 
 .marca small {
@@ -102,7 +101,6 @@ a { color: var(--color-green); font-weight: 700; }
     font-size: .72rem;
     font-weight: 700;
     letter-spacing: .1em;
-    text-transform: uppercase;
 }
 
 .sidebar-rotulo {
@@ -179,7 +177,6 @@ a { color: var(--color-green); font-weight: 700; }
     font-size: .72rem;
     font-weight: 700;
     letter-spacing: .12em;
-    text-transform: uppercase;
 }
 
 .acoes-topo {
@@ -194,7 +191,6 @@ a { color: var(--color-green); font-weight: 700; }
     font-size: clamp(2.2rem, 4.2vw, 3.6rem);
     font-weight: 700;
     line-height: 1.05;
-    text-transform: uppercase;
 }
 
 .subtitulo { margin: 6px 0 22px; font-size: 1rem; color: var(--color-brown); }
@@ -268,10 +264,9 @@ a { color: var(--color-green); font-weight: 700; }
 .cartao h3 {
     font-size: 1.65rem;
     font-weight: 700;
-    text-transform: uppercase;
 }
 
-.cartao h4 { font-size: 1.3rem; text-transform: uppercase; }
+.cartao h4 { font-size: 1.3rem; }
 .cartao p { margin: .35rem 0 .8rem; color: var(--color-brown); }
 
 .titulo-linha {
@@ -292,7 +287,6 @@ a { color: var(--color-green); font-weight: 700; }
 .dica strong {
     font-family: "Barlow Condensed", Arial, sans-serif;
     font-size: 1.35rem;
-    text-transform: uppercase;
 }
 .dica p { color: var(--color-beige); margin: 5px 0 0; font-size: .92rem; }
 
@@ -585,7 +579,6 @@ legend { padding: 0 5px; font-weight: 700; font-size: .9rem; }
     font-size: .8rem;
     font-weight: 700;
     letter-spacing: .04em;
-    text-transform: uppercase;
 }
 
 /* Proprietário: acento cheio. Funcionário: bege com borda. */

@@ -701,7 +701,6 @@ a {
 .linha-resumo strong {
     color: var(--color-green);
     font-size: 11px;
-    text-transform: uppercase;
 }
 
 .acoes-resumo {
@@ -3969,7 +3968,6 @@ h2 {
     font-size: 11px;
     font-weight: 600;
     letter-spacing: 2px;
-    text-transform: uppercase;
 
     color: var(--color-green);
 }
@@ -4265,7 +4263,6 @@ h2 {
     font-family: 'Barlow Condensed', sans-serif;
     font-size: 20px;
     letter-spacing: .04em;
-    text-transform: uppercase;
     text-align: center;
 }
 
@@ -4282,7 +4279,6 @@ h2 {
     font-size: 10px;
     font-weight: 700;
     letter-spacing: .08em;
-    text-transform: uppercase;
 }
 
 .produto-esgotado .imagem-produto img { filter: grayscale(.65); opacity: .72; }
@@ -4305,7 +4301,6 @@ h2 {
     color: #98766b;
     font-size: 12px;
     font-weight: 700;
-    text-transform: uppercase;
 }
 
 .botao-meus-pedidos {
@@ -4362,7 +4357,6 @@ h2 {
     font-size: clamp(36px, 5vw, 54px);
     font-weight: 600;
     line-height: 1;
-    text-transform: uppercase;
     color: var(--color-dark-green);
 }
 
@@ -4408,7 +4402,6 @@ h2 {
     font-family: 'Barlow Condensed', sans-serif;
     font-size: 25px;
     font-weight: 600;
-    text-transform: uppercase;
     color: var(--color-dark-green);
 }
 
@@ -4500,7 +4493,6 @@ h2 {
     font-family: 'Barlow Condensed', sans-serif;
     font-size: 30px;
     font-weight: 600;
-    text-transform: uppercase;
     color: var(--color-dark-green);
 }
 
@@ -4587,7 +4579,6 @@ h2 {
     font-family: 'Barlow Condensed', sans-serif;
     font-size: 36px;
     font-weight: 600;
-    text-transform: uppercase;
     color: var(--color-dark-green);
 }
 
@@ -4617,7 +4608,6 @@ h2 {
     font-family: 'Barlow Condensed', sans-serif;
     font-size: 28px;
     font-weight: 600;
-    text-transform: uppercase;
     color: var(--color-dark-green);
 }
 
@@ -4668,7 +4658,6 @@ h2 {
     font-size: 20px;
     font-weight: 600;
     letter-spacing: .02em;
-    text-transform: uppercase;
 }
 
 .preco-servico-descricao { margin-top: 2px; }
@@ -4820,7 +4809,6 @@ h2 {
     font-size: 11px;
     font-weight: 700;
     letter-spacing: .08em;
-    text-transform: uppercase;
 }
 
 .menu-perfil-header a,

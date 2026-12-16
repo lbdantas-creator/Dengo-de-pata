@@ -220,8 +220,8 @@ function updateMembershipDisplay() {
     // Atualiza a identificação do plano atual.
     if (membershipStatus) {
         membershipStatus.textContent = clubeConfig.isPremium
-            ? "CLUBE DENGO PREMIUM"
-            : "CLUBE DENGO GRATUITO";
+            ? "Clube Dengo Premium"
+            : "Clube Dengo Gratuito";
     }
 
     // Atualiza a mensagem principal.

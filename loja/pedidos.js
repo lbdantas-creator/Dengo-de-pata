@@ -134,7 +134,7 @@
 
     function linkWhatsappPedido(pedido, itens, cliente) {
         const linhas = [
-            '*DENGO DE PATA — NOVO PEDIDO*',
+            '*Dengo de Pata — novo pedido*',
             '',
             '*Pedido:* #' + pedido.id,
             '*Cliente:* ' + (cliente.full_name || cliente.nome || cliente.email || ''),
