@@ -768,10 +768,15 @@ const SUFIXO_COBRADO_POR = { diaria: '/diária', sessao: '/sessão' };
 
 /* Preço de serviço em centavos, com "a partir de" e o sufixo
    de cobrado_por ('/diária', '/sessão' ou nada no atendimento).
-   Preço null (porte não atendido) vira null. */
+   Preço null (porte não atendido) vira null. Zero ou negativo
+   também é "sem preço" — era isso que fazia a consulta aparecer
+   como R$ 0,00 no agendamento quando o valor gravado era 0 em
+   vez de null: o front formatava o zero como preço válido. */
 function formatarPrecoServico(centavos, servico) {
     if (centavos === null || centavos === undefined) return null;
-    const valor = formatarPreco(Number(centavos) / 100);
+    const numero = Number(centavos);
+    if (!Number.isFinite(numero) || numero <= 0) return null;
+    const valor = formatarPreco(numero / 100);
     const sufixo = servico ? (SUFIXO_COBRADO_POR[servico.cobrado_por] || '') : '';
     const comSufixo = valor + sufixo;
     return servico && servico.a_partir_de
@@ -781,7 +786,7 @@ function formatarPrecoServico(centavos, servico) {
 
 function servicoTemPrecoPorPorte(servico) {
     return Object.values(CAMPOS_PRECO_PORTE).some(campo =>
-        servico[campo] !== null && servico[campo] !== undefined);
+        Number(servico[campo]) > 0);
 }
 
 /* Texto de preço para resumo/WhatsApp. Com porte conhecido,
@@ -802,7 +807,8 @@ function textoPrecoServico(servico, porte) {
             return preco ? ROTULOS_PORTE[chave] + ' ' + preco : null;
         })
         .filter(Boolean);
-    return (fixo ? 'Fixo ' + fixo + ' · ' : '') + partes.join(' · ');
+    const texto = (fixo ? 'Fixo ' + fixo + ' · ' : '') + partes.join(' · ');
+    return texto || 'A confirmar pela loja';
 }
 
 /* Casa o nome escolhido no formulário com o nome da API,
@@ -1148,6 +1154,291 @@ const caixaPrecoServico = document.querySelector('#preco-servico-agendamento');
 const campoPortePet = document.querySelector('#porte-pet');
 const campoPesoPet = document.querySelector('#peso-pet');
 
+/* ========================================
+   VETERINÁRIOS DA CONSULTA
+
+   Ao escolher "Atendimento veterinário" (Consulta
+   veterinária), carrega GET /api/veterinarios e mostra os
+   veterinários ativos com nome, especialidade e o valor da
+   consulta de cada um. O preço exibido passa a ser o do
+   veterinário escolhido — nunca zero. Sem veterinários
+   cadastrados ou com a API fora, mostra o preço do serviço
+   (a partir de R$ 100) com aviso honesto, sem inventar
+   veterinário e sem travar o agendamento.
+   Veterinário: { id, nome, especialidade,
+     valor_consulta_centavos, ativo, ordem }
+======================================== */
+
+const camposVeterinario = document.querySelector('#campos-veterinario');
+const listaVeterinarios = document.querySelector('#lista-veterinarios');
+const avisoVeterinario = document.querySelector('#aviso-veterinario');
+
+let veterinariosApi = null; // null = ainda não carregou
+let veterinariosApiErro = false;
+let veterinariosCarregando = false;
+let veterinarioSelecionadoId = null;
+
+function ehConsultaVeterinaria(nome) {
+    const normalizado = normalizarNomeServico(nome);
+    return normalizado === 'atendimento veterinario' ||
+        normalizado === 'consulta veterinaria';
+}
+
+/* Nome do veterinário para exibição: primeira letra maiúscula
+   em cada parte, preposições minúsculas no meio. Só exibição;
+   o dado guardado não muda. */
+function nomeVeterinarioExibicao(nome) {
+    const minusculas = ['de', 'da', 'do', 'das', 'dos', 'e'];
+    return String(nome || '').trim().split(/\s+/).filter(Boolean)
+        .map((parte, indice) => {
+            const baixa = parte.toLocaleLowerCase('pt-BR');
+            if (indice > 0 && minusculas.includes(baixa)) return baixa;
+            return baixa.charAt(0).toLocaleUpperCase('pt-BR') +
+                baixa.slice(1);
+        }).join(' ');
+}
+
+function veterinarioSelecionadoAgendamento() {
+    if (!Array.isArray(veterinariosApi) ||
+        veterinarioSelecionadoId === null) return null;
+    return veterinariosApi.find(veterinario =>
+        String(veterinario.id) === String(veterinarioSelecionadoId)) || null;
+}
+
+/* Valor da consulta do veterinário, ou null se não houver
+   valor válido — zero nunca é exibido como preço. */
+function textoValorConsultaVeterinario(veterinario) {
+    const centavos = Number(
+        veterinario && veterinario.valor_consulta_centavos);
+    if (!Number.isFinite(centavos) || centavos <= 0) return null;
+    return formatarPreco(centavos / 100);
+}
+
+/* Preço da consulta sem veterinário escolhido/cadastrado:
+   o preço do serviço vindo da API (a partir de R$ 100);
+   sem ele, o valor base conhecido, sempre com o aviso de
+   que a loja confirma o valor final. */
+function textoPrecoConsultaSemVeterinario() {
+    const servico = encontrarServicoApi(
+        servicoAgendamento ? servicoAgendamento.value : '');
+    if (servico) {
+        const fixo = formatarPrecoServico(
+            servico.preco_fixo_centavos, servico);
+        if (fixo) return fixo;
+        const texto = textoPrecoServico(servico, null);
+        if (texto && texto !== 'A confirmar pela loja') return texto;
+    }
+    return 'a partir de ' + formatarPreco(100);
+}
+
+async function carregarVeterinariosAgendamento() {
+    if (veterinariosCarregando) return;
+    veterinariosCarregando = true;
+    try {
+        const resposta = await fetch(API_BASE_URL + '/api/veterinarios', {
+            credentials: 'include'
+        });
+        const resultado = await resposta.json().catch(() => null);
+        if (!resposta.ok) {
+            throw new Error(
+                (resultado && resultado.mensagem) ||
+                'Erro ao carregar veterinários.');
+        }
+        const lista = (resultado && resultado.veterinarios) || [];
+        veterinariosApi = lista
+            .filter(veterinario => veterinario.ativo !== false)
+            .sort((a, b) =>
+                (Number(a.ordem) || 0) - (Number(b.ordem) || 0));
+        veterinariosApiErro = false;
+        if (veterinarioSelecionadoId !== null &&
+            !veterinarioSelecionadoAgendamento()) {
+            veterinarioSelecionadoId = null;
+        }
+    } catch (erro) {
+        console.error('Veterinários indisponíveis:', erro.message);
+        veterinariosApi = [];
+        veterinariosApiErro = true;
+        veterinarioSelecionadoId = null;
+    } finally {
+        veterinariosCarregando = false;
+    }
+    renderizarVeterinariosAgendamento();
+}
+
+/* Caixa de preço da consulta: valor do veterinário escolhido,
+   "a partir de" o menor valor enquanto ninguém foi escolhido,
+   ou o preço do serviço com aviso quando não há veterinários. */
+function atualizarCaixaPrecoConsulta() {
+    if (!caixaPrecoServico || !servicoAgendamento) return;
+    caixaPrecoServico.hidden = false;
+    caixaPrecoServico.replaceChildren();
+
+    const servico = encontrarServicoApi(servicoAgendamento.value);
+    const titulo = document.createElement('p');
+    titulo.className = 'preco-servico-titulo';
+    titulo.textContent = 'Preço da consulta' +
+        (servico && servico.duracao_min
+            ? ' · cerca de ' + servico.duracao_min + ' min' : '');
+    caixaPrecoServico.appendChild(titulo);
+
+    const aviso = texto => {
+        const paragrafo = document.createElement('p');
+        paragrafo.className = 'preco-servico-aviso';
+        paragrafo.textContent = texto;
+        caixaPrecoServico.appendChild(paragrafo);
+    };
+    const valorGrande = texto => {
+        const valor = document.createElement('p');
+        valor.className = 'preco-servico-valor';
+        valor.textContent = texto;
+        caixaPrecoServico.appendChild(valor);
+    };
+
+    if (veterinariosApi === null) {
+        aviso('Carregando os veterinários da loja…');
+        return;
+    }
+
+    if (veterinariosApi.length) {
+        const escolhido = veterinarioSelecionadoAgendamento();
+        if (escolhido) {
+            const valor = textoValorConsultaVeterinario(escolhido);
+            if (valor) valorGrande(valor);
+            const resumo = document.createElement('p');
+            resumo.className = 'preco-servico-resumo';
+            resumo.textContent = 'Consulta com ' +
+                nomeVeterinarioExibicao(escolhido.nome) +
+                (escolhido.especialidade
+                    ? ' — ' + escolhido.especialidade : '') +
+                (valor ? '.' : ': valor a confirmar pela loja.');
+            caixaPrecoServico.appendChild(resumo);
+            return;
+        }
+        const valores = veterinariosApi
+            .map(veterinario => Number(veterinario.valor_consulta_centavos))
+            .filter(centavos => Number.isFinite(centavos) && centavos > 0);
+        if (valores.length) {
+            valorGrande('a partir de ' +
+                formatarPreco(Math.min(...valores) / 100));
+        }
+        aviso('Escolha o veterinário logo abaixo para ver o valor ' +
+            'da consulta dele.');
+        return;
+    }
+
+    valorGrande(textoPrecoConsultaSemVeterinario());
+    aviso(veterinariosApiErro
+        ? 'Não foi possível carregar os veterinários agora. Você pode ' +
+          'continuar o agendamento: a loja confirma quem vai atender ' +
+          'e o valor final da consulta.'
+        : 'Ainda não há veterinários cadastrados para escolha aqui. ' +
+          'Você pode continuar o agendamento: a loja confirma quem ' +
+          'vai atender e o valor final da consulta.');
+}
+
+function renderizarVeterinariosAgendamento() {
+    if (!camposVeterinario || !listaVeterinarios) return;
+    const consulta = servicoAgendamento &&
+        ehConsultaVeterinaria(servicoAgendamento.value);
+    camposVeterinario.hidden = !consulta;
+    if (!consulta) return;
+
+    if (veterinariosApi === null && !veterinariosCarregando) {
+        carregarVeterinariosAgendamento();
+    }
+
+    listaVeterinarios.replaceChildren();
+    if (avisoVeterinario) avisoVeterinario.textContent = '';
+
+    if (veterinariosApi === null) {
+        const estado = document.createElement('p');
+        estado.className = 'estado-veterinarios';
+        estado.textContent = 'Carregando veterinários…';
+        listaVeterinarios.appendChild(estado);
+    } else if (veterinariosApiErro) {
+        const estado = document.createElement('p');
+        estado.className = 'estado-veterinarios';
+        estado.textContent = 'Não foi possível carregar os veterinários agora.';
+        const tentar = document.createElement('button');
+        tentar.type = 'button';
+        tentar.className = 'botao-tentar-veterinarios';
+        tentar.textContent = 'Tentar de novo';
+        tentar.addEventListener('click', () => {
+            veterinariosApi = null;
+            veterinariosApiErro = false;
+            renderizarVeterinariosAgendamento();
+        });
+        listaVeterinarios.append(estado, tentar);
+    } else if (!veterinariosApi.length) {
+        const estado = document.createElement('p');
+        estado.className = 'estado-veterinarios';
+        estado.textContent =
+            'Nenhum veterinário cadastrado para escolha no momento. ' +
+            'A loja confirma quem vai atender seu pet.';
+        listaVeterinarios.appendChild(estado);
+    } else {
+        veterinariosApi.forEach(veterinario => {
+            const selecionado = veterinarioSelecionadoId !== null &&
+                String(veterinario.id) ===
+                    String(veterinarioSelecionadoId);
+            const opcao = document.createElement('label');
+            opcao.className = 'veterinario-opcao' +
+                (selecionado ? ' selecionado' : '');
+
+            const radio = document.createElement('input');
+            radio.type = 'radio';
+            radio.name = 'veterinario-agendamento';
+            radio.value = String(veterinario.id);
+            radio.checked = selecionado;
+            radio.addEventListener('change', () => {
+                veterinarioSelecionadoId = veterinario.id;
+                listaVeterinarios
+                    .querySelectorAll('.veterinario-opcao')
+                    .forEach(item => item.classList.toggle(
+                        'selecionado',
+                        item.querySelector('input').checked));
+                if (avisoVeterinario) avisoVeterinario.textContent = '';
+                atualizarCaixaPrecoConsulta();
+            });
+
+            const icone = document.createElement('span');
+            icone.className = 'veterinario-icone';
+            icone.setAttribute('aria-hidden', 'true');
+            icone.innerHTML = '<svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 8v8"/><path d="M8 12h8"/></svg>';
+
+            const dados = document.createElement('span');
+            dados.className = 'veterinario-dados';
+            const nome = document.createElement('strong');
+            nome.textContent = nomeVeterinarioExibicao(veterinario.nome) ||
+                'Veterinário';
+            dados.appendChild(nome);
+            if (veterinario.especialidade) {
+                const especialidade = document.createElement('small');
+                especialidade.textContent = veterinario.especialidade;
+                dados.appendChild(especialidade);
+            }
+
+            const preco = document.createElement('span');
+            preco.className = 'veterinario-preco';
+            const valor = textoValorConsultaVeterinario(veterinario);
+            const valorTexto = document.createElement('strong');
+            valorTexto.textContent = valor || 'Valor a confirmar';
+            const rotulo = document.createElement('small');
+            rotulo.textContent = valor ? 'a consulta' : 'pela loja';
+            preco.append(valorTexto, rotulo);
+
+            opcao.append(radio, icone, dados, preco);
+            listaVeterinarios.appendChild(opcao);
+        });
+        if (avisoVeterinario && !veterinarioSelecionadoAgendamento()) {
+            avisoVeterinario.textContent =
+                'Escolha o veterinário que vai atender seu pet.';
+        }
+    }
+
+    atualizarCaixaPrecoConsulta();
+}
+
 function porteSelecionadoAgendamento() {
     const peloPeso = campoPesoPet ? porteDoPeso(campoPesoPet.value) : null;
     if (peloPeso) return peloPeso;
@@ -1160,6 +1451,14 @@ function porteSelecionadoAgendamento() {
 function textoPrecoResumoAgendamento() {
     const nome = servicoAgendamento ? servicoAgendamento.value : '';
     if (!nome || nome === 'Táxi pet') return 'A confirmar pela loja';
+    if (ehConsultaVeterinaria(nome)) {
+        const escolhido = veterinarioSelecionadoAgendamento();
+        if (escolhido) {
+            return textoValorConsultaVeterinario(escolhido) ||
+                'A confirmar pela loja';
+        }
+        return textoPrecoConsultaSemVeterinario();
+    }
     const servico = encontrarServicoApi(nome);
     if (!servico) return 'A confirmar pela loja';
     return textoPrecoServico(servico, porteSelecionadoAgendamento());
@@ -1173,8 +1472,16 @@ function atualizarPrecoServicoAgendamento() {
     if (!nome || nome === 'Táxi pet') {
         caixaPrecoServico.hidden = true;
         caixaPrecoServico.replaceChildren();
+        if (camposVeterinario) camposVeterinario.hidden = true;
         return;
     }
+
+    // Consulta: o preço é o do veterinário escolhido.
+    if (ehConsultaVeterinaria(nome)) {
+        renderizarVeterinariosAgendamento();
+        return;
+    }
+    if (camposVeterinario) camposVeterinario.hidden = true;
 
     caixaPrecoServico.hidden = false;
     caixaPrecoServico.replaceChildren();
@@ -1222,6 +1529,13 @@ function atualizarPrecoServicoAgendamento() {
         return;
     }
 
+    // Sem preço válido (null ou zero gravado): nada de R$ 0,00.
+    if (!fixo && !servicoTemPrecoPorPorte(servico)) {
+        aviso('O valor deste serviço será confirmado pela loja — ' +
+            'você pode continuar o agendamento normalmente.');
+        return;
+    }
+
     const lista = document.createElement('ul');
     lista.className = 'precos-por-porte';
     // Porte null = loja não atende aquele porte: sem chip dele.
@@ -1241,8 +1555,7 @@ function atualizarPrecoServicoAgendamento() {
 
     if (fixo) aviso('Preço fixo: ' + fixo);
 
-    if (porte && servico[CAMPOS_PRECO_PORTE[porte]] !== null &&
-        servico[CAMPOS_PRECO_PORTE[porte]] !== undefined) {
+    if (porte && Number(servico[CAMPOS_PRECO_PORTE[porte]]) > 0) {
         const resumo = document.createElement('p');
         resumo.className = 'preco-servico-resumo';
         resumo.textContent = textoPrecoServico(servico, porte) +
@@ -2590,9 +2903,22 @@ function obterDadosAgendamento() {
         ? pet.especie
         : document.querySelector('#especie-pet').value;
 
+    const servicoEscolhido =
+        document.querySelector('#servico-agendamento').value;
+    const consulta = ehConsultaVeterinaria(servicoEscolhido);
+    const veterinario = consulta
+        ? veterinarioSelecionadoAgendamento() : null;
+
     return [
-        ['Serviço', document.querySelector('#servico-agendamento').value],
-        ['Preço do serviço', textoPrecoResumoAgendamento()],
+        ['Serviço', servicoEscolhido],
+        ...(veterinario ? [[
+            'Veterinário',
+            nomeVeterinarioExibicao(veterinario.nome) +
+                (veterinario.especialidade
+                    ? ' — ' + veterinario.especialidade : '')
+        ]] : []),
+        [consulta ? 'Valor da consulta' : 'Preço do serviço',
+            textoPrecoResumoAgendamento()],
         ['Pet', nomePet],
         ['Espécie', especiePet || 'Não informada'],
         ['Porte', document.querySelector('#porte-pet').value ||
@@ -2659,12 +2985,40 @@ function editarAgendamento() {
     });
     atualizarCamposTaxiPet();
     atualizarModoAgendamento();
+    atualizarPrecoServicoAgendamento();
 }
 
 /* Revisar: valida login/pet antes do resumo nos serviços de agenda */
-formularioAgendamento.addEventListener('submit', event => {
+formularioAgendamento.addEventListener('submit', async event => {
     event.preventDefault();
     mostrarErroAgendamento('');
+
+    // Consulta com veterinários ativos exige a escolha de quem
+    // atende (o servidor também exige o veterinario_id).
+    if (ehConsultaVeterinaria(servicoAgendamento.value)) {
+        if (veterinariosApi === null) {
+            await carregarVeterinariosAgendamento();
+        }
+        if (Array.isArray(veterinariosApi) && veterinariosApi.length &&
+            !veterinarioSelecionadoAgendamento()) {
+            renderizarVeterinariosAgendamento();
+            if (avisoVeterinario) {
+                avisoVeterinario.textContent =
+                    'Escolha o veterinário que vai atender seu pet ' +
+                    'antes de continuar.';
+            }
+            const primeiro = listaVeterinarios
+                ? listaVeterinarios.querySelector('input[type="radio"]')
+                : null;
+            if (camposVeterinario) {
+                camposVeterinario.scrollIntoView({
+                    behavior: 'smooth', block: 'center'
+                });
+            }
+            if (primeiro) primeiro.focus();
+            return;
+        }
+    }
 
     if (!servicoDiretoAgendamento()) {
         if (!sessaoAgendamento) {
@@ -2805,6 +3159,9 @@ botaoConfirmarAgendamento.addEventListener('click', async () => {
         const observacoes =
             document.querySelector('#observacoes-agendamento')
                 .value.trim();
+        const veterinario = ehConsultaVeterinaria(
+            servicoAgendamento.value)
+            ? veterinarioSelecionadoAgendamento() : null;
 
         const resposta = await fetch(API_BASE_URL + '/api/agendamentos', {
             method: 'POST',
@@ -2813,6 +3170,10 @@ botaoConfirmarAgendamento.addEventListener('click', async () => {
             body: JSON.stringify({
                 pet_id: Number(petId),
                 servico,
+                // Consulta com veterinário escolhido: o servidor
+                // grava o valor da consulta dele.
+                ...(veterinario
+                    ? { veterinario_id: Number(veterinario.id) } : {}),
                 // Sem fuso: o backend interpreta no horário de Salvador.
                 data_hora: data + 'T' + horario + ':00',
                 observacoes: observacoes || null
@@ -2829,11 +3190,29 @@ botaoConfirmarAgendamento.addEventListener('click', async () => {
         }
 
         // Sucesso: resumo com status e WhatsApp opcional por clique.
+        // Veterinário e valor valem os que o servidor gravou.
         const agendamento = corpo.agendamento || {};
+        const dadosSucesso = dados.map(([titulo, valor]) => {
+            if (titulo === 'Veterinário' && agendamento.veterinario_nome) {
+                return [titulo,
+                    nomeVeterinarioExibicao(agendamento.veterinario_nome)];
+            }
+            if (titulo === 'Valor da consulta' &&
+                Number(agendamento.valor_consulta_centavos) > 0) {
+                return [titulo, formatarPreco(
+                    Number(agendamento.valor_consulta_centavos) / 100)];
+            }
+            return [titulo, valor];
+        });
+        if (agendamento.veterinario_nome &&
+            !dadosSucesso.some(([titulo]) => titulo === 'Veterinário')) {
+            dadosSucesso.splice(1, 0, ['Veterinário',
+                nomeVeterinarioExibicao(agendamento.veterinario_nome)]);
+        }
         preencherLinhasResumo(
             document.querySelector('#informacoes-sucesso-agendamento'),
             [
-                ...dados,
+                ...dadosSucesso,
                 ['Situação', 'Aguardando confirmação da loja']
             ]
         );
@@ -2846,7 +3225,7 @@ botaoConfirmarAgendamento.addEventListener('click', async () => {
         const mensagemWhats = [
             '*Dengo de Pata - agendamento pelo site*',
             '',
-            ...dados.map(([titulo, valor]) => `*${titulo}:* ${valor}`),
+            ...dadosSucesso.map(([titulo, valor]) => `*${titulo}:* ${valor}`),
             '*Situação:* aguardando confirmação da loja'
         ].join('\n');
         document.querySelector('#whatsapp-agendamento').href =
@@ -2901,6 +3280,7 @@ if (botaoConcluirAgendamento) {
     botaoConcluirAgendamento.addEventListener('click', () => {
         fecharJanelaAgendamento();
         formularioAgendamento.reset();
+        veterinarioSelecionadoId = null;
         petCriadoNoFluxo = null;
         fotoPetAtual = null;
         avatarModeloAtual = null;

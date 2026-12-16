@@ -419,6 +419,21 @@
                 <!-- Preço do serviço escolhido, vindo de GET /api/servicos -->
                 <div class="preco-servico-agendamento" id="preco-servico-agendamento" aria-live="polite" hidden></div>
 
+                <!-- Veterinários da consulta, vindos de GET /api/veterinarios:
+                     aparece só no Atendimento veterinário, com nome,
+                     especialidade e valor da consulta de cada um. -->
+                <div id="campos-veterinario" hidden>
+                    <div class="divisao-agendamento">
+                        <span>Veterinário da consulta</span>
+                    </div>
+                    <p class="ajuda-veterinario">
+                        Escolha quem vai atender seu pet. O valor da
+                        consulta é o do veterinário escolhido.
+                    </p>
+                    <div class="lista-veterinarios" id="lista-veterinarios" role="radiogroup" aria-label="Veterinários disponíveis"></div>
+                    <small class="ajuda-horario-agendamento" id="aviso-veterinario" aria-live="polite"></small>
+                </div>
+
 
                 <!-- =========================================
                      DADOS ESPECÍFICOS DO TÁXI PET
