@@ -32,13 +32,15 @@
             </div>
             <footer class="sidebar-rodape">
                 <strong id="nome-usuario">Carregando…</strong>
-                <small id="papel-usuario">Atendimento e Estoque</small>
+                <span class="selo-perfil" id="papel-usuario">Funcionário</span>
+                <small id="email-usuario"></small>
             </footer>
         </nav>
 
         <main class="conteudo">
             <header class="topo">
                 <span class="kicker">Dengo de Pata / Administração</span>
+                <span class="selo-perfil selo-perfil-topo" id="selo-perfil-topo">Funcionário</span>
                 <div class="acoes-topo">
                     <a class="botao secundario" href="../index.html">Ver vitrine ↗</a>
                     <button class="botao secundario" id="botao-trocar-perfil" type="button" title="Encerra a sessão e volta para entrar com outra conta">Trocar perfil</button>
@@ -47,7 +49,7 @@
             </header>
 
             <h1 class="saudacao" id="saudacao">Bom dia, equipe Dengo!</h1>
-            <p class="subtitulo">Acompanhe o que precisa de atenção na sua loja.</p>
+            <p class="subtitulo">Operação do dia: agenda, pedidos pendentes e estoque.</p>
 
             <p class="mensagem" id="mensagem" role="status" aria-live="polite" hidden></p>
 
@@ -62,11 +64,9 @@
             <!-- 01 · Visão geral -->
             <section data-secao="visao">
                 <div class="indicadores">
+                    <article><span>Agendamentos de hoje</span><strong id="indicador-agendamentos-hoje">—</strong><small>Agenda do dia</small></article>
                     <article><span>Pedidos pendentes</span><strong id="indicador-pedidos">—</strong><small>Aguardando confirmação</small></article>
                     <article><span>Produtos na vitrine</span><strong id="indicador-produtos-vitrine">—</strong><small>Produtos publicados</small></article>
-                    <article><span>Clientes ativos</span><strong id="indicador-clientes">—</strong><small>Visível para a gestão</small></article>
-                    <article><span>Clube Grátis</span><strong id="indicador-clube-gratis">—</strong><small>Planos ainda em breve</small></article>
-                    <article><span>Premium</span><strong id="indicador-premium">—</strong><small>Planos ainda em breve</small></article>
                     <article><span>Produtos esgotados</span><strong id="indicador-esgotados">—</strong><small>Estoque monitorado</small></article>
                 </div>
 
@@ -127,7 +127,7 @@
                     <div class="titulo-linha">
                         <div>
                             <h3>Catálogo e disponibilidade</h3>
-                            <p>Cadastre produtos e marque se tem ou não tem. O preço é definido pelo dono antes de o produto aparecer na vitrine.</p>
+                            <p>Cadastre produtos e marque se tem ou não tem. Somente o proprietário pode alterar o preço e a publicação na vitrine.</p>
                         </div>
                         <button type="button" class="botao" id="botao-novo-produto">＋ Novo produto</button>
                     </div>
@@ -161,7 +161,7 @@
                             <input id="produto-tamanho" maxlength="40" placeholder="Ex.: 1 kg, 20 cm, 500 ml">
                         </label>
                         <div>
-                            <p class="ajuda"><strong>Preço:</strong> definido pelo dono. Produto novo nasce aguardando preço e só aparece na vitrine depois que o dono precificar e publicar.</p>
+                            <p class="ajuda"><strong>Preço (modo leitura):</strong> Somente o proprietário pode alterar. Produto novo nasce aguardando preço e só aparece na vitrine depois que o proprietário precificar e publicar.</p>
                         </div>
                         <label for="produto-estoque">Estoque
                             <input id="produto-estoque" type="number" min="0" step="1" value="0">
@@ -239,62 +239,19 @@
                     </div>
                 </div>
             </section>
-            <!-- 04 · Serviços (consulta; edição aguardando backend) -->
+            <!-- 04 · Serviços (preços por porte; edição só do dono) -->
             <section data-secao="servicos" hidden>
                 <div class="cartao">
                     <div class="titulo-linha">
                         <div>
                             <h3>Serviços da loja</h3>
-                            <p>Serviços que podem ser agendados hoje, de segunda a sábado, das 8h às 18h, de hora em hora.</p>
+                            <p>Preços por porte: pequeno até 10 kg, médio até 25 kg e grande acima de 25 kg. Serviços com preço fixo, &ldquo;a partir de&rdquo; ou cobrança por diária/sessão aparecem como cadastrados.</p>
                         </div>
-                        <button type="button" class="botao" disabled title="Aguardando backend de serviços">＋ Novo serviço</button>
                     </div>
-                    <p><span class="selo-em-breve">Preços por espécie e porte · em breve</span></p>
-                    <div class="lista" id="lista-servicos">
-                        <article class="item"><h4>Banho e tosa</h4><p>Preço por espécie e porte a definir.</p></article>
-                        <article class="item"><h4>Tosa higiênica</h4><p>Preço por espécie e porte a definir.</p></article>
-                        <article class="item"><h4>Hidratação e estética</h4><p>Preço por espécie e porte a definir.</p></article>
-                        <article class="item"><h4>Consulta veterinária</h4><p>Preço por espécie e porte a definir.</p></article>
-                        <article class="item"><h4>Vacinação</h4><p>Preço por espécie e porte a definir.</p></article>
-                        <article class="item"><h4>Creche / Day Care</h4><p>Preço por espécie e porte a definir.</p></article>
-                        <article class="item"><h4>Adestramento</h4><p>Preço por espécie e porte a definir.</p></article>
+                    <div class="lista" id="lista-servicos" aria-live="polite">
+                        <p class="estado">Carregando serviços…</p>
                     </div>
-
-                    <form class="grade-form caixa-form" aria-describedby="nota-servicos">
-                        <h4 class="inteiro">Novo serviço (visual)</h4>
-                        <label>Nome do serviço
-                            <input maxlength="64" placeholder="Ex.: Banho e tosa" disabled>
-                        </label>
-                        <label>Preço cobrado por
-                            <select disabled><option>Atendimento</option><option>Diária</option></select>
-                        </label>
-                        <label>Espécie
-                            <select disabled><option>Cães</option><option>Gatos</option><option>Cães e gatos</option></select>
-                        </label>
-                        <label>Duração (min, opcional)
-                            <input type="number" min="5" max="720" step="5" placeholder="Ex.: 60" disabled>
-                        </label>
-                        <fieldset class="inteiro">
-                            <legend>Preços por porte (R$)</legend>
-                            <p class="ajuda">Deixe em branco os portes que a loja não atende.</p>
-                            <div class="precos-grade">
-                                <strong>Cães</strong>
-                                <label>Pequeno <input type="number" min="0" step="0.01" disabled></label>
-                                <label>Médio <input type="number" min="0" step="0.01" disabled></label>
-                                <label>Grande <input type="number" min="0" step="0.01" disabled></label>
-                            </div>
-                            <div class="precos-grade">
-                                <strong>Gatos</strong>
-                                <label>Pequeno <input type="number" min="0" step="0.01" disabled></label>
-                                <label>Médio <input type="number" min="0" step="0.01" disabled></label>
-                                <label>Grande <input type="number" min="0" step="0.01" disabled></label>
-                            </div>
-                        </fieldset>
-                        <div class="inteiro acoes-form">
-                            <button type="button" class="botao" disabled>Salvar serviço</button>
-                        </div>
-                    </form>
-                    <p class="nota" id="nota-servicos">Consulta apenas: a edição de serviços e preços é da gestão, quando o backend de serviços estiver pronto. Táxi Pet e Hospedagem entram depois, porque precisam de endereços e período.</p>
+                    <p class="nota" id="nota-servicos">Modo leitura: Somente o proprietário pode alterar preços, duração, cobrança e espécie, e criar serviços. Táxi Pet e Hospedagem entram depois, porque precisam de endereços e período.</p>
                 </div>
             </section>
             <!-- 05 · Entregas (consulta para a equipe) -->
@@ -305,6 +262,7 @@
                         <div id="retirada-consulta" aria-live="polite">
                             <p class="estado">Carregando configuração de retirada…</p>
                         </div>
+                        <p class="ajuda">Retirada em modo leitura. Somente o proprietário pode alterar.</p>
                         <h3>Simular por CEP</h3>
                         <form id="formulario-simular-cep" class="grade-form">
                             <label for="simular-cep">CEP
@@ -318,13 +276,13 @@
                     </div>
                     <div class="cartao">
                         <h3>Áreas de entrega</h3>
-                        <p>Consulta das faixas por prefixo de CEP. Quem altera áreas e retirada é a gestão.</p>
+                        <p>Consulta das faixas por prefixo de CEP, em modo leitura. Somente o proprietário pode alterar áreas, frete e retirada.</p>
                         <div class="lista" id="lista-areas-entrega" aria-live="polite">
                             <p class="estado">Carregando áreas de entrega…</p>
                         </div>
                     </div>
                 </div>
-                <p class="nota">Você pode consultar e simular o frete para atender o cliente; alterações são feitas pela área do dono.</p>
+                <p class="nota">Você pode consultar e simular o frete para atender o cliente. Somente o proprietário pode alterar as regras de entrega e retirada.</p>
             </section>
             </div>
         </main>

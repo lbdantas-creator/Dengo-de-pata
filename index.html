@@ -42,6 +42,25 @@
                 Entrar
             </button>
 
+            <!-- Logado: iniciais + nome, com menu da conta -->
+            <div class="perfil-header" id="perfil-header" hidden>
+                <button type="button" class="botao-perfil-header" id="botao-perfil-header"
+                        aria-haspopup="menu" aria-expanded="false" aria-controls="menu-perfil-header">
+                    <span class="avatar-iniciais" id="iniciais-perfil-header" aria-hidden="true"></span>
+                    <span class="nome-perfil-header" id="nome-perfil-header"></span>
+                    <span class="seta-perfil" aria-hidden="true">▾</span>
+                </button>
+                <div class="menu-perfil-header" id="menu-perfil-header" role="menu" hidden>
+                    <div class="menu-perfil-cabecalho">
+                        <strong id="nome-completo-perfil"></strong>
+                        <small id="papel-perfil-header"></small>
+                    </div>
+                    <a id="link-painel-loja" role="menuitem" href="#" hidden>Painel da loja</a>
+                    <button type="button" id="link-meus-pedidos-perfil" role="menuitem" hidden>Meus pedidos</button>
+                    <button type="button" class="sair-conta" id="botao-sair-conta" role="menuitem">Sair da conta</button>
+                </div>
+            </div>
+
             <a href="#agendamento" class="botao-principal" id="abrir-agendamento">
                         Agendar um cuidado
                         <img src="img/seta-off.png" alt="">
@@ -247,6 +266,8 @@
                     <label for="servico-agendamento">Serviço</label>
                     <select id="servico-agendamento" required>
                         <option value="">Selecione um serviço</option>
+                        <option>Banho</option>
+                        <option>Tosa</option>
                         <option>Banho e tosa</option>
                         <option>Tosa higiênica</option>
                         <option>Hidratação e estética</option>
@@ -258,6 +279,9 @@
                         <option>Táxi pet</option>
                     </select>
                 </div>
+
+                <!-- Preço do serviço escolhido, vindo de GET /api/servicos -->
+                <div class="preco-servico-agendamento" id="preco-servico-agendamento" aria-live="polite" hidden></div>
 
 
                 <!-- =========================================
@@ -383,6 +407,12 @@
                     <div class="campo-agendamento">
                         <label for="idade-pet">Idade (anos)</label>
                         <input type="number" id="idade-pet" min="0" max="100" placeholder="Ex.: 3" required>
+                    </div>
+
+                    <div class="campo-agendamento">
+                        <label for="peso-pet">Peso do pet (kg, opcional)</label>
+                        <input type="number" id="peso-pet" min="0" step="0.1" placeholder="Ex.: 8,5">
+                        <small class="ajuda-peso-pet">Com o peso, calculamos o porte: pequeno até 10 kg, médio até 25 kg e grande acima de 25 kg.</small>
                     </div>
                 </div>
 
@@ -1130,8 +1160,8 @@
                 </h2>
 
                 <p>
-                    Valores ilustrativos por porte.
-                    <small>Não constituem uma oferta comercial.</small>
+                    Preços por porte, direto da loja.
+                    <small>Pequeno até 10 kg · médio até 25 kg · grande acima de 25 kg.</small>
                 </p>
             </div>
 
@@ -1147,14 +1177,15 @@
                     </thead>
 
                     <tbody id="lista-precos">
-                        <!-- Linhas inseridas pelo JavaScript -->
+                        <!-- Linhas inseridas pelo JavaScript a partir de GET /api/servicos -->
+                        <tr><td colspan="4">Carregando preços…</td></tr>
                     </tbody>
                 </table>
             </div>
 
             <p class="observacao-precos">
-                Vacinas e consultas: valores ilustrativos, não são orientação médica.
-                Táxi: valor base sem distância.
+                Cobrança por diária ou sessão e &ldquo;a partir de&rdquo; aparecem junto ao valor.
+                O preço do seu pet é confirmado pela loja no agendamento.
             </p>
 
         </section>

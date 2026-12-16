@@ -653,20 +653,51 @@ window.DengoLoja = {
 atualizarCarrinho();
 carregarProdutosLoja();
 
-/* Valores demonstrativos dos serviços */
-const precosServicos = [
-    { nome: 'Banho e tosa', preco: 60 },
-    { nome: 'Tosa higiênica', preco: 35 },
-    { nome: 'Hidratação e estética', preco: 50 },
-    { nome: 'Atendimento veterinário', preco: 100 },
-    { nome: 'Vacinação', preco: 80 },
-    { nome: 'Hospedagem / diária', preco: 90 },
-    { nome: 'Creche / dia', preco: 55 },
-    { nome: 'Adestramento', preco: 120 },
-    { nome: 'Táxi pet', preco: 25 }
-];
+/* ==========================================================
+   SERVIÇOS E PREÇOS POR PORTE — GET /api/servicos
 
-/* Formata os valores em reais */
+   Os valores vêm da loja (centavos inteiros). Sem resposta da
+   API, mostramos o aviso honesto de que o preço será
+   confirmado pela loja: nenhum valor é inventado aqui.
+   Serviço: { id, nome, descricao, preco_pequeno_centavos,
+     preco_medio_centavos, preco_grande_centavos,
+     preco_fixo_centavos, a_partir_de, cobrado_por
+     ('atendimento'|'diaria'|'sessao'), especie
+     ('caes'|'gatos'|'caes_e_gatos'), duracao_min, ativo, ordem }
+   ========================================================== */
+
+let servicosApi = null; // null = ainda carregando
+let servicosApiErro = false;
+
+const ROTULOS_PORTE = {
+    pequeno: 'Pequeno',
+    medio: 'Médio',
+    grande: 'Grande'
+};
+
+const FAIXAS_PORTE = {
+    pequeno: 'até 10 kg',
+    medio: 'até 25 kg',
+    grande: 'acima de 25 kg'
+};
+
+const CAMPOS_PRECO_PORTE = {
+    pequeno: 'preco_pequeno_centavos',
+    medio: 'preco_medio_centavos',
+    grande: 'preco_grande_centavos'
+};
+
+/* Porte pelo peso do pet: pequeno até 10 kg, médio até 25 kg,
+   grande acima de 25 kg. Sem peso válido, devolve null. */
+function porteDoPeso(pesoKg) {
+    const peso = Number(pesoKg);
+    if (!Number.isFinite(peso) || peso <= 0) return null;
+    if (peso <= 10) return 'pequeno';
+    if (peso <= 25) return 'medio';
+    return 'grande';
+}
+
+/* Formata valores em reais (usado no Táxi Pet). */
 function formatarPreco(valor) {
     return valor.toLocaleString('pt-BR', {
         style: 'currency',
@@ -674,23 +705,158 @@ function formatarPreco(valor) {
     });
 }
 
-/* Preenche a tabela de preços */
+const SUFIXO_COBRADO_POR = { diaria: '/diária', sessao: '/sessão' };
+
+/* Preço de serviço em centavos, com "a partir de" e o sufixo
+   de cobrado_por ('/diária', '/sessão' ou nada no atendimento).
+   Preço null (porte não atendido) vira null. */
+function formatarPrecoServico(centavos, servico) {
+    if (centavos === null || centavos === undefined) return null;
+    const valor = formatarPreco(Number(centavos) / 100);
+    const sufixo = servico ? (SUFIXO_COBRADO_POR[servico.cobrado_por] || '') : '';
+    const comSufixo = valor + sufixo;
+    return servico && servico.a_partir_de
+        ? 'a partir de ' + comSufixo
+        : comSufixo;
+}
+
+function servicoTemPrecoPorPorte(servico) {
+    return Object.values(CAMPOS_PRECO_PORTE).some(campo =>
+        servico[campo] !== null && servico[campo] !== undefined);
+}
+
+/* Texto de preço para resumo/WhatsApp. Com porte conhecido,
+   mostra o valor daquele porte; sem porte, os três. */
+function textoPrecoServico(servico, porte) {
+    const fixo = formatarPrecoServico(servico.preco_fixo_centavos, servico);
+    if (fixo && !servicoTemPrecoPorPorte(servico)) return fixo;
+    if (porte) {
+        const doPorte = formatarPrecoServico(servico[CAMPOS_PRECO_PORTE[porte]], servico);
+        if (doPorte) return 'Porte ' + ROTULOS_PORTE[porte].toLowerCase() + ': ' + doPorte;
+        if (fixo) return fixo;
+        return 'A confirmar pela loja';
+    }
+    // Porte null = loja não atende aquele porte: não exibe valor.
+    const partes = Object.keys(CAMPOS_PRECO_PORTE)
+        .map(chave => {
+            const preco = formatarPrecoServico(servico[CAMPOS_PRECO_PORTE[chave]], servico);
+            return preco ? ROTULOS_PORTE[chave] + ' ' + preco : null;
+        })
+        .filter(Boolean);
+    return (fixo ? 'Fixo ' + fixo + ' · ' : '') + partes.join(' · ');
+}
+
+/* Casa o nome escolhido no formulário com o nome da API,
+   ignorando acento/caixa/barra e os apelidos já usados no site
+   ("Atendimento veterinário" = "Consulta veterinária"). */
+function normalizarNomeServico(nome) {
+    return String(nome || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/\//g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+const APELIDOS_SERVICO = {
+    'atendimento veterinario': 'consulta veterinaria'
+};
+
+function encontrarServicoApi(nomeSelecionado) {
+    if (!servicosApi) return null;
+    let alvo = normalizarNomeServico(nomeSelecionado);
+    alvo = APELIDOS_SERVICO[alvo] || alvo;
+    return servicosApi.find(servico =>
+        normalizarNomeServico(servico.nome) === alvo) || null;
+}
+
+/* Tabela de preços da seção 05, com os valores reais da API. */
 const listaPrecos = document.querySelector('#lista-precos');
 
-if (listaPrecos) {
-    precosServicos.forEach(servico => {
+function linhaAvisoPrecos(texto) {
+    const linha = document.createElement('tr');
+    const celula = document.createElement('td');
+    celula.colSpan = 4;
+    celula.textContent = texto;
+    linha.appendChild(celula);
+    return linha;
+}
+
+function renderizarTabelaPrecos() {
+    if (!listaPrecos) return;
+    listaPrecos.replaceChildren();
+
+    if (servicosApiErro) {
+        listaPrecos.appendChild(linhaAvisoPrecos(
+            'Não foi possível carregar os preços agora. ' +
+            'Os valores são confirmados pela loja no agendamento.'));
+        return;
+    }
+    if (servicosApi === null) {
+        listaPrecos.appendChild(linhaAvisoPrecos('Carregando preços…'));
+        return;
+    }
+    if (!servicosApi.length) {
+        listaPrecos.appendChild(linhaAvisoPrecos(
+            'Nenhum serviço com preço cadastrado ainda. ' +
+            'Consulte os valores com a loja.'));
+        return;
+    }
+
+    servicosApi.forEach(servico => {
         const linha = document.createElement('tr');
+        const nome = document.createElement('th');
+        nome.scope = 'row';
+        nome.textContent = servico.nome || 'Serviço';
+        linha.appendChild(nome);
 
-        linha.innerHTML = `
-            <th scope="row">${servico.nome}</th>
-            <td>${formatarPreco(servico.preco)}</td>
-            <td>${formatarPreco(servico.preco * 1.25)}</td>
-            <td>${formatarPreco(servico.preco * 1.5)}</td>
-        `;
-
+        const fixo = formatarPrecoServico(servico.preco_fixo_centavos, servico);
+        if (fixo && !servicoTemPrecoPorPorte(servico)) {
+            const celula = document.createElement('td');
+            celula.colSpan = 3;
+            celula.textContent = fixo;
+            linha.appendChild(celula);
+        } else {
+            Object.keys(CAMPOS_PRECO_PORTE).forEach(chave => {
+                const celula = document.createElement('td');
+                celula.textContent =
+                    formatarPrecoServico(servico[CAMPOS_PRECO_PORTE[chave]], servico) || '—';
+                linha.appendChild(celula);
+            });
+            if (fixo) {
+                const detalhe = document.createElement('small');
+                detalhe.textContent = ' (fixo: ' + fixo + ')';
+                nome.appendChild(detalhe);
+            }
+        }
         listaPrecos.appendChild(linha);
     });
 }
+
+async function carregarServicosApi() {
+    try {
+        const resposta = await fetch(API_BASE_URL + '/api/servicos', {
+            credentials: 'include'
+        });
+        const resultado = await resposta.json().catch(() => null);
+        if (!resposta.ok) {
+            throw new Error(
+                (resultado && resultado.mensagem) || 'Erro ao carregar serviços.');
+        }
+        servicosApi = (resultado && resultado.servicos) || [];
+        servicosApiErro = false;
+    } catch (erro) {
+        console.error('Serviços indisponíveis:', erro.message);
+        servicosApi = [];
+        servicosApiErro = true;
+    }
+    renderizarTabelaPrecos();
+    atualizarPrecoServicoAgendamento();
+}
+
+renderizarTabelaPrecos();
+carregarServicosApi();
 
 
 /* Consulta demonstrativa de hospedagem */
@@ -918,6 +1084,155 @@ const resumoAgendamento = document.querySelector('#resumo-agendamento');
 const informacoesResumo = document.querySelector('#informacoes-resumo');
 const botaoEditarAgendamento = document.querySelector('#editar-agendamento');
 const botaoConfirmarAgendamento = document.querySelector('#confirmar-agendamento');
+
+/* ========================================
+   PREÇO DO SERVIÇO NO AGENDAMENTO
+
+   Ao escolher o serviço, mostra o preço de GET /api/servicos.
+   Com peso informado, o porte é calculado (pequeno até 10 kg,
+   médio até 25 kg, grande acima de 25 kg) e destacado; sem
+   peso, vale o porte escolhido no formulário. Sem preço da
+   API, avisa que a loja confirma — sem travar o agendamento.
+======================================== */
+
+const caixaPrecoServico = document.querySelector('#preco-servico-agendamento');
+const campoPortePet = document.querySelector('#porte-pet');
+const campoPesoPet = document.querySelector('#peso-pet');
+
+function porteSelecionadoAgendamento() {
+    const peloPeso = campoPesoPet ? porteDoPeso(campoPesoPet.value) : null;
+    if (peloPeso) return peloPeso;
+    const escolhido = campoPortePet
+        ? normalizarNomeServico(campoPortePet.value)
+        : '';
+    return CAMPOS_PRECO_PORTE[escolhido] ? escolhido : null;
+}
+
+function textoPrecoResumoAgendamento() {
+    const nome = servicoAgendamento ? servicoAgendamento.value : '';
+    if (!nome || nome === 'Táxi pet') return 'A confirmar pela loja';
+    const servico = encontrarServicoApi(nome);
+    if (!servico) return 'A confirmar pela loja';
+    return textoPrecoServico(servico, porteSelecionadoAgendamento());
+}
+
+function atualizarPrecoServicoAgendamento() {
+    if (!caixaPrecoServico || !servicoAgendamento) return;
+    const nome = servicoAgendamento.value;
+
+    // Táxi Pet tem cálculo próprio por percurso, logo abaixo.
+    if (!nome || nome === 'Táxi pet') {
+        caixaPrecoServico.hidden = true;
+        caixaPrecoServico.replaceChildren();
+        return;
+    }
+
+    caixaPrecoServico.hidden = false;
+    caixaPrecoServico.replaceChildren();
+
+    const aviso = texto => {
+        const paragrafo = document.createElement('p');
+        paragrafo.className = 'preco-servico-aviso';
+        paragrafo.textContent = texto;
+        caixaPrecoServico.appendChild(paragrafo);
+    };
+
+    if (servicosApi === null) {
+        aviso('Carregando o preço deste serviço…');
+        return;
+    }
+
+    const servico = encontrarServicoApi(nome);
+    if (servicosApiErro || !servico) {
+        aviso('Não foi possível carregar o preço agora. ' +
+            'O valor será confirmado pela loja — você pode continuar o agendamento normalmente.');
+        return;
+    }
+
+    const titulo = document.createElement('p');
+    titulo.className = 'preco-servico-titulo';
+    titulo.textContent = 'Preço de ' + (servico.nome || nome) +
+        (servico.duracao_min ? ' · cerca de ' + servico.duracao_min + ' min' : '');
+    caixaPrecoServico.appendChild(titulo);
+
+    if (servico.descricao) {
+        const descricao = document.createElement('p');
+        descricao.className = 'preco-servico-descricao';
+        descricao.textContent = servico.descricao;
+        caixaPrecoServico.appendChild(descricao);
+    }
+
+    const porte = porteSelecionadoAgendamento();
+    const fixo = formatarPrecoServico(servico.preco_fixo_centavos, servico);
+
+    if (fixo && !servicoTemPrecoPorPorte(servico)) {
+        const valor = document.createElement('p');
+        valor.className = 'preco-servico-valor';
+        valor.textContent = fixo;
+        caixaPrecoServico.appendChild(valor);
+        return;
+    }
+
+    const lista = document.createElement('ul');
+    lista.className = 'precos-por-porte';
+    // Porte null = loja não atende aquele porte: sem chip dele.
+    Object.keys(CAMPOS_PRECO_PORTE).forEach(chave => {
+        const valor = formatarPrecoServico(servico[CAMPOS_PRECO_PORTE[chave]], servico);
+        if (!valor) return;
+        const item = document.createElement('li');
+        if (porte === chave) item.className = 'destaque';
+        const rotulo = document.createElement('span');
+        rotulo.textContent = ROTULOS_PORTE[chave] + ' (' + FAIXAS_PORTE[chave] + ')';
+        const preco = document.createElement('strong');
+        preco.textContent = valor;
+        item.append(rotulo, preco);
+        lista.appendChild(item);
+    });
+    caixaPrecoServico.appendChild(lista);
+
+    if (fixo) aviso('Preço fixo: ' + fixo);
+
+    if (porte && servico[CAMPOS_PRECO_PORTE[porte]] !== null &&
+        servico[CAMPOS_PRECO_PORTE[porte]] !== undefined) {
+        const resumo = document.createElement('p');
+        resumo.className = 'preco-servico-resumo';
+        resumo.textContent = textoPrecoServico(servico, porte) +
+            ' — porte ' + ROTULOS_PORTE[porte].toLowerCase() +
+            ' (' + FAIXAS_PORTE[porte] + ').';
+        caixaPrecoServico.appendChild(resumo);
+    } else if (porte) {
+        aviso('Para o porte ' + ROTULOS_PORTE[porte].toLowerCase() +
+            ' (' + FAIXAS_PORTE[porte] + '), a loja confirma o valor com você.');
+    } else {
+        aviso('Informe o peso ou o porte do pet para destacarmos o valor dele.');
+    }
+}
+
+if (servicoAgendamento) {
+    servicoAgendamento.addEventListener('change', atualizarPrecoServicoAgendamento);
+}
+
+if (campoPesoPet) {
+    campoPesoPet.addEventListener('input', () => {
+        const porte = porteDoPeso(campoPesoPet.value);
+        if (porte && campoPortePet) campoPortePet.value = ROTULOS_PORTE[porte];
+        atualizarPrecoServicoAgendamento();
+    });
+}
+
+if (campoPortePet) {
+    campoPortePet.addEventListener('change', () => {
+        // Porte escolhido à mão manda: se diverge do peso,
+        // o peso deixa de dirigir o destaque.
+        const peloPeso = campoPesoPet ? porteDoPeso(campoPesoPet.value) : null;
+        const escolhido = normalizarNomeServico(campoPortePet.value);
+        if (peloPeso && escolhido && peloPeso !== escolhido) {
+            campoPesoPet.value = '';
+        }
+        atualizarPrecoServicoAgendamento();
+    });
+}
+
 
 
 /* ========================================
@@ -1378,6 +1693,7 @@ function abrirJanelaAgendamento(servico = '') {
 
     /* Atualiza os campos específicos do serviço selecionado. */
     atualizarCamposTaxiPet();
+    atualizarPrecoServicoAgendamento();
 }
 
 
@@ -1419,13 +1735,17 @@ function obterDadosAgendamento() {
         ? data.split('-').reverse().join('/')
         : 'Não informada';
 
+    const pesoPet = document.querySelector('#peso-pet').value;
+
     return [
         ['Serviço', document.querySelector('#servico-agendamento').value],
+        ['Preço do serviço', textoPrecoResumoAgendamento()],
         ['Tutor', document.querySelector('#nome-tutor').value],
         ['Pet', document.querySelector('#nome-pet').value],
         ['Raça', document.querySelector('#raca-pet').value || 'Não informada'],
         ['Espécie', document.querySelector('#especie-pet').value],
         ['Porte', document.querySelector('#porte-pet').value],
+        ...(pesoPet ? [['Peso do pet', pesoPet + ' kg']] : []),
         ['Idade', `${document.querySelector('#idade-pet').value} anos`],
         ['Data', dataFormatada],
         ['Horário', document.querySelector('#horario-agendamento').value],
@@ -1689,6 +2009,125 @@ document.addEventListener('DOMContentLoaded', () => {
         botaoAbrir.focus();
     }
 
+    // ----- Perfil no cabeçalho (logado) -----
+    // Deslogado: botão Entrar. Logado: iniciais + primeiro nome
+    // e menu com nome completo, perfil e Sair da conta.
+    const perfilHeader = document.getElementById('perfil-header');
+    const botaoPerfilHeader = document.getElementById('botao-perfil-header');
+    const menuPerfilHeader = document.getElementById('menu-perfil-header');
+
+    const ROTULOS_PERFIL_HEADER = {
+        dono: 'Proprietário',
+        funcionario: 'Funcionário',
+        cliente: 'Cliente'
+    };
+
+    // "Ellen Dantas" -> "ED"; sem nome, usa o e-mail real.
+    function iniciaisDoNome(nomeOuEmail) {
+        const texto = String(nomeOuEmail || '').trim();
+        if (!texto) return '?';
+        const base = texto.includes('@') ? texto.split('@')[0] : texto;
+        const partes = base.split(/[\s._-]+/).filter(Boolean);
+        if (!partes.length) return '?';
+        const letras = partes.length === 1
+            ? partes[0].slice(0, 2)
+            : partes[0][0] + partes[partes.length - 1][0];
+        return letras.toLocaleUpperCase('pt-BR');
+    }
+
+    function fecharMenuPerfil() {
+        if (!menuPerfilHeader) return;
+        menuPerfilHeader.hidden = true;
+        if (botaoPerfilHeader) {
+            botaoPerfilHeader.setAttribute('aria-expanded', 'false');
+        }
+    }
+
+    function mostrarPerfilHeader(cliente) {
+        const nomeCompleto = cliente.full_name || cliente.nome || '';
+        // Sem nome na API, identifica pelo e-mail real da sessão.
+        const identificacao = nomeCompleto || cliente.email || 'Minha conta';
+        const primeiroNome = nomeCompleto
+            ? nomeCompleto.trim().split(/\s+/)[0]
+            : identificacao;
+
+        document.getElementById('iniciais-perfil-header').textContent =
+            iniciaisDoNome(identificacao);
+        document.getElementById('nome-perfil-header').textContent = primeiroNome;
+        document.getElementById('nome-completo-perfil').textContent = identificacao;
+        document.getElementById('papel-perfil-header').textContent =
+            ROTULOS_PERFIL_HEADER[papelCliente] || papelCliente;
+
+        // Painel da loja só para quem trabalha na loja; cliente
+        // vê o acesso real que já existe (Meus pedidos).
+        const linkPainel = document.getElementById('link-painel-loja');
+        const daLoja = papelCliente === 'dono' || papelCliente === 'funcionario';
+        linkPainel.hidden = !daLoja;
+        if (daLoja) linkPainel.href = paginaDaArea(papelCliente);
+        document.getElementById('link-meus-pedidos-perfil').hidden = daLoja;
+
+        if (botaoEntrarHeader) botaoEntrarHeader.hidden = true;
+        if (perfilHeader) perfilHeader.hidden = false;
+        fecharMenuPerfil();
+    }
+
+    function esconderPerfilHeader() {
+        clienteAutenticado = false;
+        fecharMenuPerfil();
+        if (perfilHeader) perfilHeader.hidden = true;
+        if (botaoEntrarHeader) {
+            botaoEntrarHeader.hidden = false;
+            botaoEntrarHeader.textContent = 'Entrar';
+        }
+    }
+
+    if (botaoPerfilHeader && menuPerfilHeader) {
+        botaoPerfilHeader.addEventListener('click', evento => {
+            evento.stopPropagation();
+            const abrir = menuPerfilHeader.hidden;
+            menuPerfilHeader.hidden = !abrir;
+            botaoPerfilHeader.setAttribute('aria-expanded', String(abrir));
+        });
+
+        // Fecha clicando fora ou com Esc (foco volta ao botão).
+        document.addEventListener('click', evento => {
+            if (!menuPerfilHeader.hidden &&
+                !perfilHeader.contains(evento.target)) {
+                fecharMenuPerfil();
+            }
+        });
+        document.addEventListener('keydown', evento => {
+            if (evento.key === 'Escape' && !menuPerfilHeader.hidden) {
+                fecharMenuPerfil();
+                botaoPerfilHeader.focus();
+            }
+        });
+
+        document.getElementById('link-meus-pedidos-perfil')
+            .addEventListener('click', () => {
+                fecharMenuPerfil();
+                const abrirMeusPedidos =
+                    document.getElementById('abrir-meus-pedidos');
+                if (abrirMeusPedidos) abrirMeusPedidos.click();
+            });
+
+        document.getElementById('botao-sair-conta')
+            .addEventListener('click', async () => {
+                try {
+                    const resposta = await fetch(
+                        API_BASE_URL + '/api/auth/logout',
+                        { method: 'POST', credentials: 'include' });
+                    if (!resposta.ok) throw new Error('logout recusado');
+                    papelCliente = 'cliente';
+                    esconderPerfilHeader();
+                } catch (erro) {
+                    console.error('Erro ao sair da conta:', erro);
+                    window.alert(
+                        'Não foi possível sair da conta agora. Tente novamente.');
+                }
+            });
+    }
+
     // Consulta se existe uma sessão válida.
     async function verificarSessaoCliente() {
         try {
@@ -1698,37 +2137,18 @@ document.addEventListener('DOMContentLoaded', () => {
             });
 
             if (!resposta.ok) {
-                clienteAutenticado = false;
+                esconderPerfilHeader();
                 return;
             }
 
             const resultado = await resposta.json();
-
-            // Obtém o nome retornado pela API.
-            const nomeCompleto =
-                resultado.cliente?.full_name ||
-                resultado.cliente?.nome;
-
-            if (!nomeCompleto) {
-                clienteAutenticado = false;
-                return;
-            }
-
-            const primeiroNome = nomeCompleto.trim().split(/\s+/)[0];
-
-            const nomeExibido =
-                primeiroNome.charAt(0).toLocaleUpperCase('pt-BR') +
-                primeiroNome.slice(1);
+            const cliente = resultado.cliente || {};
 
             clienteAutenticado = true;
-            papelCliente = resultado.cliente?.role || 'cliente';
-
-            if (botaoEntrarHeader) {
-                botaoEntrarHeader.textContent = `Olá, ${nomeExibido}`;
-            }
-
+            papelCliente = cliente.role || 'cliente';
+            mostrarPerfilHeader(cliente);
         } catch (erro) {
-            clienteAutenticado = false;
+            esconderPerfilHeader();
             console.error('Erro ao verificar a sessão do cliente:', erro);
         }
     }
@@ -1748,11 +2168,6 @@ document.addEventListener('DOMContentLoaded', () => {
     // Configura o botão de acesso no cabeçalho.
     if (botaoEntrarHeader) {
         botaoEntrarHeader.addEventListener('click', () => {
-            if (clienteAutenticado) {
-                window.location.href = paginaDaArea(papelCliente);
-                return;
-            }
-
             abrirModalClube();
             mostrarLogin();
         });
@@ -1862,6 +2277,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (retornoCheckout && papelCliente === 'cliente') {
                 retornoCheckout = false;
                 fecharModalClube();
+                verificarSessaoCliente();
                 document.dispatchEvent(new CustomEvent('dengo:login-concluido'));
                 return;
             }

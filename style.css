@@ -4645,3 +4645,208 @@ h2 {
     .linha-cep { grid-template-columns: 1fr; }
     .conteudo-checkout { padding: 20px 16px; }
 }
+
+/* ========================================
+   PREÇO DO SERVIÇO NO AGENDAMENTO
+   (GET /api/servicos; paleta e fontes do index)
+======================================== */
+
+.preco-servico-agendamento {
+    margin-bottom: 20px;
+    padding: 16px 18px;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: var(--color-beige);
+    color: var(--color-brown);
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+.preco-servico-titulo {
+    color: var(--color-green);
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: .02em;
+    text-transform: uppercase;
+}
+
+.preco-servico-descricao { margin-top: 2px; }
+
+.preco-servico-valor {
+    margin-top: 6px;
+    color: var(--color-dark-green);
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 30px;
+    font-weight: 700;
+    line-height: 1.1;
+}
+
+.precos-por-porte {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+    list-style: none;
+}
+
+.precos-por-porte li {
+    display: grid;
+    gap: 1px;
+    padding: 8px 12px;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: var(--color-cream);
+    font-size: 12px;
+}
+
+.precos-por-porte li strong {
+    color: var(--color-dark-green);
+    font-size: 15px;
+}
+
+.precos-por-porte li.destaque {
+    border-color: var(--color-dark-green);
+    background: var(--color-green);
+    color: var(--color-cream);
+}
+
+.precos-por-porte li.destaque strong { color: var(--color-cream); }
+
+.preco-servico-resumo {
+    margin-top: 10px;
+    color: var(--color-dark-green);
+    font-weight: 700;
+}
+
+.preco-servico-aviso { margin-top: 8px; }
+.preco-servico-aviso:first-child { margin-top: 0; }
+
+.ajuda-peso-pet {
+    color: #81776c;
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+/* ========================================
+   PERFIL NO CABEÇALHO (LOGADO)
+   Iniciais em círculo + nome + menu da conta,
+   na identidade do index.
+======================================== */
+
+.perfil-header { position: relative; }
+
+.botao-perfil-header {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 5px 14px 5px 5px;
+    border: 1px solid var(--color-dark-green);
+    border-radius: 999px;
+    background: var(--color-dark-green);
+    color: var(--color-white);
+    cursor: pointer;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    transition: background .3s ease;
+}
+
+.botao-perfil-header:hover { background: var(--color-green); }
+
+.botao-perfil-header:focus-visible,
+.menu-perfil-header a:focus-visible,
+.menu-perfil-header button:focus-visible {
+    outline: 3px solid #b77d5b;
+    outline-offset: 2px;
+}
+
+.avatar-iniciais {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--color-cream);
+    color: var(--color-dark-green);
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: .03em;
+}
+
+.nome-perfil-header {
+    max-width: 130px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.seta-perfil { font-size: 11px; line-height: 1; }
+
+.menu-perfil-header {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    z-index: 2100;
+    width: 240px;
+    max-width: calc(100vw - 24px);
+    padding: 8px;
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    background: var(--color-white);
+    box-shadow: 0 18px 40px rgba(73, 62, 53, .18);
+    color: var(--color-brown);
+}
+
+.menu-perfil-cabecalho {
+    display: grid;
+    gap: 1px;
+    padding: 8px 10px 10px;
+    border-bottom: 1px solid var(--color-border);
+    margin-bottom: 6px;
+}
+
+.menu-perfil-cabecalho strong {
+    color: var(--color-dark-green);
+    font-size: 14px;
+    overflow-wrap: anywhere;
+}
+
+.menu-perfil-cabecalho small {
+    color: #b77d5b;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.menu-perfil-header a,
+.menu-perfil-header button {
+    display: block;
+    width: 100%;
+    padding: 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--color-brown);
+    cursor: pointer;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    text-align: left;
+    text-decoration: none;
+}
+
+.menu-perfil-header a:hover,
+.menu-perfil-header button:hover { background: var(--color-beige); }
+
+.menu-perfil-header .sair-conta { color: #9c3d2e; }
+.menu-perfil-header .sair-conta:hover { background: #f9e3de; }
+
+@media (max-width: 768px) {
+    .nome-perfil-header { max-width: 72px; }
+    .botao-perfil-header { padding-right: 10px; }
+}

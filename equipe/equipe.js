@@ -5,8 +5,8 @@
 // aprovado pela Ellen, com a identidade visual do index.
 // A página informa o papel esperado em <body data-area="...">
 // e o menu mostra só o que esse papel pode usar. Seções sem
-// backend ainda (pedidos, serviços editáveis, entregas,
-// planos do Clube e configurações) são apenas visuais, com
+// backend ainda (planos do Clube e configurações) são
+// apenas visuais, com
 // estado vazio honesto: nenhum dado fictício é exibido.
 //
 // IMPORTANTE: esconder tela não é segurança. Quem protege
@@ -35,6 +35,15 @@
 //   GET    /api/admin/entregas/areas
 //   POST/PATCH/DELETE /api/admin/entregas/areas[/:id] (dono)
 //   PATCH  /api/admin/entregas/retirada               (dono)
+//   GET    /api/admin/servicos      (dono + funcionário)
+//   POST   /api/admin/servicos      (só dono; funcionário 403)
+//   PATCH  /api/admin/servicos/:id  (só dono; funcionário 403)
+//   Serviço: { id, nome, descricao, preco_pequeno_centavos,
+//     preco_medio_centavos, preco_grande_centavos,
+//     preco_fixo_centavos, a_partir_de, cobrado_por
+//     ('atendimento'|'diaria'|'sessao'), especie
+//     ('caes'|'gatos'|'caes_e_gatos'), duracao_min, ativo,
+//     ordem }  (preço de porte null = não atende o porte)
 // ==========================================================
 
 (function () {
@@ -120,7 +129,7 @@
     }
 
     function formatarPreco(centavos) {
-        if (centavos === null || centavos === undefined) return 'Aguardando preço do dono';
+        if (centavos === null || centavos === undefined) return 'Aguardando preço do proprietário';
         return (centavos / 100).toLocaleString('pt-BR', {
             style: 'currency', currency: 'BRL'
         });
@@ -140,13 +149,21 @@
         }
     }
 
-    function atualizarSaudacao() {
+    function atualizarSaudacao(nome) {
         const elemento = document.getElementById('saudacao');
         if (!elemento) return;
         const hora = new Date().getHours();
         const periodo = hora < 12 ? 'Bom dia' : (hora < 18 ? 'Boa tarde' : 'Boa noite');
-        elemento.textContent = periodo + ', equipe Dengo!';
+        const primeiroNome = nome ? String(nome).trim().split(/\s+/)[0] : '';
+        elemento.textContent = periodo + ', ' + (primeiroNome || 'equipe Dengo') + '!';
     }
+
+    // Rótulos de perfil exibidos na Central (selo bem visível).
+    const ROTULOS_PERFIL = {
+        dono: 'Proprietário',
+        funcionario: 'Funcionário',
+        cliente: 'Cliente'
+    };
 
     // ---------- Acesso ----------
 
@@ -177,21 +194,31 @@
         // Backend antigo, sem papel: trata como cliente, sem acesso aqui.
         const papel = usuario.role || 'cliente';
 
+        // Nome e e-mail reais da sessão; sem nome na API, o
+        // e-mail real identifica a conta (nada de nome fictício).
+        const nomeReal = usuario.full_name || usuario.nome || '';
         document.getElementById('nome-usuario').textContent =
-            usuario.full_name || usuario.nome || usuario.email || '';
-        // Papéis do protótipo viram referência visual: dono é a
-        // Gestão e funcionário cobre Atendimento e Estoque.
-        const rotuloPapel = document.getElementById('papel-usuario');
-        if (rotuloPapel) {
-            rotuloPapel.textContent = papel === 'dono'
-                ? 'Gestão da loja'
-                : (papel === 'funcionario' ? 'Atendimento e Estoque' : papel);
+            nomeReal || usuario.email || '';
+        const emailUsuario = document.getElementById('email-usuario');
+        if (emailUsuario) {
+            emailUsuario.textContent =
+                nomeReal && usuario.email ? usuario.email : '';
         }
+        atualizarSaudacao(nomeReal);
+
+        // Selo de perfil: Proprietário x Funcionário, na sidebar
+        // e no cabeçalho, a partir do papel real da sessão.
+        const rotuloPerfil = ROTULOS_PERFIL[papel] || papel;
+        ['papel-usuario', 'selo-perfil-topo'].forEach(id => {
+            const elemento = document.getElementById(id);
+            if (elemento) elemento.textContent = rotuloPerfil;
+        });
 
         if (papel !== areaEsperada) {
             document.getElementById('acesso-negado').hidden = false;
             document.getElementById('acesso-negado-texto').textContent =
-                'Sua conta é de ' + papel + ' e esta área é de ' + areaEsperada + '.';
+                'Sua conta é de ' + rotuloPerfil + ' e esta área é de ' +
+                (ROTULOS_PERFIL[areaEsperada] || areaEsperada) + '.';
             document.getElementById('link-area-certa').href = paginaDaArea(papel);
             return false;
         }
@@ -346,6 +373,25 @@
     const botaoFiltrar = document.getElementById('botao-filtrar-agenda');
     if (botaoFiltrar) botaoFiltrar.addEventListener('click', carregarAgenda);
 
+    // Visão geral do funcionário é operacional: agenda do dia,
+    // sem resumo do negócio (esse é só do proprietário).
+    async function carregarAgendamentosHoje() {
+        if (!document.getElementById('indicador-agendamentos-hoje')) return;
+        const hoje = new Date();
+        const dataLocal = hoje.getFullYear() + '-' +
+            String(hoje.getMonth() + 1).padStart(2, '0') + '-' +
+            String(hoje.getDate()).padStart(2, '0');
+        try {
+            const resultado = await chamarApi(
+                '/api/admin/agendamentos?data=' + encodeURIComponent(dataLocal),
+                { method: 'GET' });
+            definirIndicador('indicador-agendamentos-hoje',
+                (resultado.agendamentos || []).length);
+        } catch (erro) {
+            definirIndicador('indicador-agendamentos-hoje', null);
+        }
+    }
+
     // ---------- Indicadores da Visão geral ----------
 
     function definirIndicador(id, valor) {
@@ -385,7 +431,7 @@
             textos.appendChild(criarElemento('p', null,
                 produtoEsgotado(produto)
                     ? 'Esgotado ou marcado como não tem'
-                    : 'Aguardando preço do dono'));
+                    : 'Aguardando preço do proprietário'));
             linha.appendChild(textos);
             return linha;
         }));
@@ -419,6 +465,10 @@
                 .filter(Boolean).join(' · ')));
         textos.appendChild(criarElemento('p', null,
             formatarPreco(produto.preco_centavos)));
+        if (areaEsperada !== 'dono') {
+            textos.appendChild(criarElemento('p', 'ajuda',
+                'Preço em modo leitura. Somente o proprietário pode alterar.'));
+        }
 
         const tem = !produtoEsgotado(produto);
         textos.appendChild(criarElemento('p', null,
@@ -1119,6 +1169,253 @@
         });
     }
 
+    // ---------- Serviços e preços por porte ----------
+
+    // Porte pelo peso: pequeno até 10 kg, médio até 25 kg,
+    // grande acima de 25 kg (mesma regra do agendamento).
+    // Preço de porte null = a loja não atende aquele porte.
+    const PORTES_SERVICO = [
+        ['preco_pequeno_centavos', 'Pequeno (até 10 kg)'],
+        ['preco_medio_centavos', 'Médio (até 25 kg)'],
+        ['preco_grande_centavos', 'Grande (acima de 25 kg)']
+    ];
+
+    const ROTULOS_ESPECIE_SERVICO = {
+        caes: 'Cães', gatos: 'Gatos', caes_e_gatos: 'Cães e gatos'
+    };
+
+    const ROTULOS_COBRADO_POR = {
+        atendimento: 'Atendimento', diaria: 'Diária', sessao: 'Sessão'
+    };
+
+    const SUFIXO_COBRADO_POR = { diaria: '/diária', sessao: '/sessão' };
+
+    function formatarPrecoServico(centavos, servico) {
+        if (centavos === null || centavos === undefined) return null;
+        const valor = formatarCentavosEquipe(centavos) +
+            (SUFIXO_COBRADO_POR[servico.cobrado_por] || '');
+        return servico.a_partir_de ? 'a partir de ' + valor : valor;
+    }
+
+    // Linhas de preço: fixo e/ou portes atendidos (null omitido).
+    function linhasPrecoServico(servico) {
+        const linhas = [];
+        const fixo = formatarPrecoServico(servico.preco_fixo_centavos, servico);
+        if (fixo) linhas.push('Preço fixo: ' + fixo);
+        PORTES_SERVICO.forEach(([campo, rotulo]) => {
+            const preco = formatarPrecoServico(servico[campo], servico);
+            if (preco) linhas.push(rotulo + ': ' + preco);
+        });
+        return linhas.length ? linhas : ['Sem preço cadastrado'];
+    }
+
+    function montarCartaoServico(servico) {
+        const cartao = criarElemento('article', 'item servico-item');
+        const cabecalho = criarElemento('div', 'titulo-linha');
+        cabecalho.appendChild(criarElemento('h4', null, servico.nome || 'Serviço'));
+        cabecalho.appendChild(criarElemento('span',
+            'status ' + (servico.ativo === false ? 'status-cancelado' : 'status-confirmado'),
+            servico.ativo === false ? 'Inativo' : 'Ativo'));
+        cartao.appendChild(cabecalho);
+
+        const meta = [
+            ROTULOS_ESPECIE_SERVICO[servico.especie] || servico.especie,
+            'Cobrado por ' +
+                (ROTULOS_COBRADO_POR[servico.cobrado_por] || servico.cobrado_por || 'atendimento')
+                    .toLowerCase(),
+            servico.duracao_min ? servico.duracao_min + ' min' : null
+        ].filter(Boolean).join(' · ');
+        cartao.appendChild(criarElemento('p', null, meta));
+
+        if (servico.descricao) {
+            cartao.appendChild(criarElemento('p', null, servico.descricao));
+        }
+
+        const precos = criarElemento('ul', 'servico-precos');
+        linhasPrecoServico(servico).forEach(linha => {
+            precos.appendChild(criarElemento('li', null, linha));
+        });
+        cartao.appendChild(precos);
+
+        // Funcionário só consulta: sem botão de edição nem
+        // formulário. A API também recusa POST/PATCH dele (403).
+        if (areaEsperada === 'dono') {
+            const acoes = criarElemento('div', 'acoes');
+            const botaoEditar = criarElemento('button', 'botao secundario', 'Editar');
+            botaoEditar.type = 'button';
+            botaoEditar.addEventListener('click', () => preencherFormularioServico(servico));
+            acoes.appendChild(botaoEditar);
+            cartao.appendChild(acoes);
+        }
+        return cartao;
+    }
+
+    async function carregarServicosAdmin() {
+        const lista = document.getElementById('lista-servicos');
+        if (!lista) return;
+        estadoVazio(lista, 'Carregando serviços…');
+        try {
+            const resultado = await chamarApi('/api/admin/servicos', { method: 'GET' });
+            const servicos = resultado.servicos || [];
+            if (!servicos.length) {
+                estadoVazio(lista, 'Nenhum serviço cadastrado ainda.');
+                return;
+            }
+            lista.replaceChildren(...servicos.map(montarCartaoServico));
+        } catch (erro) {
+            estadoVazio(lista, 'Não foi possível carregar os serviços: ' + erro.message);
+        }
+    }
+
+    // ----- Formulário Novo/Editar serviço (só existe no dono) -----
+
+    function reaisParaCentavos(texto) {
+        const limpo = String(texto || '').trim();
+        if (limpo === '') return null;
+        // Aceita "60", "60,50", "60.50" e "1.234,56".
+        const valor = /^\d+\.\d{1,2}$/.test(limpo)
+            ? Number(limpo)
+            : Number(limpo.replace(/\./g, '').replace(',', '.'));
+        if (!Number.isFinite(valor) || valor < 0) return undefined;
+        return Math.round(valor * 100);
+    }
+
+    function centavosParaInput(centavos) {
+        return centavos === null || centavos === undefined
+            ? ''
+            : (centavos / 100).toFixed(2).replace('.', ',');
+    }
+
+    const CAMPOS_PRECO_SERVICO = [
+        ['preco_pequeno_centavos', 'servico-preco-pequeno'],
+        ['preco_medio_centavos', 'servico-preco-medio'],
+        ['preco_grande_centavos', 'servico-preco-grande'],
+        ['preco_fixo_centavos', 'servico-preco-fixo']
+    ];
+
+    function limparFormularioServico() {
+        const formulario = document.getElementById('formulario-servico');
+        if (!formulario) return;
+        formulario.reset();
+        formulario.hidden = true;
+        document.getElementById('servico-id').value = '';
+        document.getElementById('titulo-formulario-servico').textContent = 'Novo serviço';
+        document.getElementById('botao-salvar-servico').textContent = 'Salvar serviço';
+        document.getElementById('servico-ativo').checked = true;
+        document.getElementById('servico-retorno').textContent = '';
+    }
+
+    function preencherFormularioServico(servico) {
+        const formulario = document.getElementById('formulario-servico');
+        if (!formulario) return;
+        formulario.hidden = false;
+        document.getElementById('titulo-formulario-servico').textContent = 'Editar serviço';
+        document.getElementById('servico-id').value = servico.id;
+        document.getElementById('servico-nome').value = servico.nome || '';
+        document.getElementById('servico-cobrado-por').value =
+            ROTULOS_COBRADO_POR[servico.cobrado_por] ? servico.cobrado_por : 'atendimento';
+        document.getElementById('servico-especie').value =
+            ROTULOS_ESPECIE_SERVICO[servico.especie] ? servico.especie : 'caes_e_gatos';
+        document.getElementById('servico-duracao').value =
+            servico.duracao_min === null || servico.duracao_min === undefined
+                ? '' : servico.duracao_min;
+        CAMPOS_PRECO_SERVICO.forEach(([campo, id]) => {
+            document.getElementById(id).value = centavosParaInput(servico[campo]);
+        });
+        document.getElementById('servico-descricao').value = servico.descricao || '';
+        document.getElementById('servico-a-partir-de').checked = Boolean(servico.a_partir_de);
+        document.getElementById('servico-ativo').checked = servico.ativo !== false;
+        document.getElementById('servico-retorno').textContent = '';
+        document.getElementById('botao-salvar-servico').textContent = 'Salvar serviço';
+        formulario.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        document.getElementById('servico-nome').focus();
+    }
+
+    const formularioServico = document.getElementById('formulario-servico');
+    if (formularioServico && areaEsperada === 'dono') {
+        document.getElementById('botao-novo-servico').addEventListener('click', () => {
+            limparFormularioServico();
+            formularioServico.hidden = false;
+            formularioServico.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            document.getElementById('servico-nome').focus();
+        });
+        document.getElementById('botao-cancelar-servico')
+            .addEventListener('click', limparFormularioServico);
+
+        formularioServico.addEventListener('submit', async evento => {
+            evento.preventDefault();
+            const retorno = document.getElementById('servico-retorno');
+            retorno.textContent = '';
+
+            const nome = document.getElementById('servico-nome').value.trim();
+            if (!nome) {
+                retorno.textContent = 'Informe o nome do serviço.';
+                document.getElementById('servico-nome').focus();
+                return;
+            }
+
+            const dados = {
+                nome,
+                descricao: document.getElementById('servico-descricao').value.trim() || null,
+                especie: document.getElementById('servico-especie').value,
+                cobrado_por: document.getElementById('servico-cobrado-por').value,
+                a_partir_de: document.getElementById('servico-a-partir-de').checked,
+                ativo: document.getElementById('servico-ativo').checked
+            };
+
+            for (const [campo, id] of CAMPOS_PRECO_SERVICO) {
+                const campoInput = document.getElementById(id);
+                const centavos = reaisParaCentavos(campoInput.value);
+                if (centavos === undefined) {
+                    retorno.textContent =
+                        'Informe preços válidos em reais (ex.: 60,00) ou deixe em branco.';
+                    campoInput.focus();
+                    return;
+                }
+                dados[campo] = centavos;
+            }
+            if (CAMPOS_PRECO_SERVICO.every(([campo]) => dados[campo] === null)) {
+                retorno.textContent =
+                    'Informe ao menos um preço: por porte ou o preço fixo.';
+                return;
+            }
+
+            const duracaoTexto = document.getElementById('servico-duracao').value.trim();
+            const duracao = duracaoTexto === '' ? null : Number(duracaoTexto);
+            if (duracao !== null && (!Number.isInteger(duracao) || duracao <= 0)) {
+                retorno.textContent =
+                    'A duração precisa ser um número inteiro de minutos, ou ficar em branco.';
+                document.getElementById('servico-duracao').focus();
+                return;
+            }
+            dados.duracao_min = duracao;
+
+            const id = document.getElementById('servico-id').value;
+            const botaoSalvar = document.getElementById('botao-salvar-servico');
+            botaoSalvar.disabled = true;
+            botaoSalvar.textContent = 'Salvando…';
+            try {
+                await chamarApi(
+                    id ? '/api/admin/servicos/' + encodeURIComponent(id)
+                       : '/api/admin/servicos',
+                    { method: id ? 'PATCH' : 'POST', body: JSON.stringify(dados) });
+                mostrarMensagem(
+                    id ? 'Serviço "' + nome + '" atualizado.'
+                       : 'Serviço "' + nome + '" criado.',
+                    'sucesso');
+                limparFormularioServico();
+                await carregarServicosAdmin();
+            } catch (erro) {
+                // Erro não apaga o digitado: formulário fica como está.
+                retorno.textContent = 'Não foi possível salvar: ' + erro.message;
+                mostrarMensagem(erro.message, 'erro');
+            } finally {
+                botaoSalvar.disabled = false;
+                botaoSalvar.textContent = 'Salvar serviço';
+            }
+        });
+    }
+
     // ---------- Só dono: resumo, clientes e funcionários ----------
 
     const ROTULOS_RESUMO = {
@@ -1226,8 +1523,12 @@
                 const contato = [funcionario.email, funcionario.whatsapp]
                     .filter(Boolean).join(' · ');
                 if (contato) cartao.appendChild(criarElemento('p', null, contato));
-                cartao.appendChild(criarElemento('p', null,
+                const linhaStatus = criarElemento('p');
+                linhaStatus.appendChild(criarElemento('span',
+                    'status ' + (funcionario.ativo === false
+                        ? 'status-cancelado' : 'status-confirmado'),
                     funcionario.ativo === false ? 'Desativado' : 'Ativo'));
+                cartao.appendChild(linhaStatus);
 
                 const acoes = criarElemento('div', 'acoes');
                 const botao = criarElemento('button', 'botao secundario',
@@ -1267,20 +1568,31 @@
                 whatsapp: document.getElementById('funcionario-whatsapp').value.trim(),
                 senha: document.getElementById('funcionario-senha').value
             };
+            const retorno = document.getElementById('funcionario-retorno');
+            if (retorno) retorno.textContent = '';
             if (!dados.nome || !dados.email || !dados.whatsapp || dados.senha.length < 8) {
-                mostrarMensagem('Preencha nome, e-mail, WhatsApp e uma senha com pelo menos 8 caracteres.', 'erro');
+                const aviso = 'Preencha nome, e-mail, WhatsApp e uma senha inicial com pelo menos 8 caracteres.';
+                if (retorno) retorno.textContent = aviso;
+                mostrarMensagem(aviso, 'erro');
                 return;
             }
+            const botao = document.getElementById('botao-cadastrar-funcionario');
+            if (botao) botao.disabled = true;
             try {
                 await chamarApi('/api/admin/funcionarios', {
                     method: 'POST',
                     body: JSON.stringify(dados)
                 });
-                mostrarMensagem('Funcionário cadastrado.', 'sucesso');
+                mostrarMensagem('Funcionário cadastrado: ' + dados.nome + '.', 'sucesso');
+                // Sucesso limpa o formulário, inclusive a senha inicial.
                 formularioFuncionario.reset();
                 await carregarFuncionarios();
             } catch (erro) {
+                // Erro honesto, sem apagar o que foi digitado.
+                if (retorno) retorno.textContent = 'Não foi possível cadastrar: ' + erro.message;
                 mostrarMensagem(erro.message, 'erro');
+            } finally {
+                if (botao) botao.disabled = false;
             }
         });
     }
@@ -1296,6 +1608,8 @@
         carregarPedidosAguardando();
         carregarConfigRetirada();
         carregarAreasEntrega();
+        carregarServicosAdmin();
+        carregarAgendamentosHoje();
         if (areaEsperada === 'dono') {
             carregarResumo();
             carregarClientesDosAgendamentos();
