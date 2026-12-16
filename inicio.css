@@ -1,0 +1,268 @@
+/* Página inicial: destaque e atalhos. Carregado após os estilos gerais. */
+.header { background: #fcf5e9; }
+.header .botao-entrar { border-radius: 999px; }
+.destaque {
+    --verde-inicio: #07513d;
+    position: relative;
+    display: grid;
+    grid-template-columns: 46% 54%;
+    gap: 0;
+    height: auto;
+    min-height: 660px;
+    padding: 112px 0 0 5%;
+    overflow: hidden;
+    background: #fcf5e9;
+}
+.conteudo-destaque { width: 100%; max-width: 650px; padding: 40px 36px 54px 0; z-index: 1; }
+.texto-destaque { margin-bottom: 24px; color: var(--verde-inicio); font-size: 11px; line-height: 1.6; letter-spacing: 1.5px; }
+.destaque h1 { font-family: Georgia, 'Times New Roman', serif; font-size: clamp(42px, 4.6vw, 76px); font-weight: 700; line-height: 1.04; letter-spacing: -2px; color: var(--verde-inicio); margin-bottom: 23px; }
+.destaque h1 span { color: inherit; }
+.descricao-destaque { font-size: 14px; line-height: 1.8; max-width: 365px; margin-bottom: 26px; }
+.botoes-destaque { gap: 12px; }
+.botoes-destaque .botao-principal, .botoes-destaque .botao-secundario { min-height: 50px; border-radius: 999px; padding: 12px 23px; font-size: 14px; }
+.botoes-destaque .botao-principal { background: var(--verde-inicio); border-color: var(--verde-inicio); }
+.botoes-destaque .botao-secundario { border: 2px solid var(--verde-inicio); color: var(--verde-inicio); }
+.botoes-destaque .botao-secundario:hover { background: var(--verde-inicio); color: white; }
+.beneficios-destaque { gap: 18px; margin-top: 24px; }
+.foto-destaque { position: relative; min-width: 0; align-self: stretch; border-radius: 240px 0 0 0; overflow: hidden; min-height: 500px; background: #d4d9bc; }
+.foto-destaque > img { display: block; position: absolute; width: 100%; height: 100%; object-fit: cover; object-position: 74% center; }
+.foto-destaque__selo { position: absolute; right: 24px; bottom: 24px; display: flex; align-items: center; gap: 12px; padding: 13px 19px; border-radius: 999px; background: #fcf5e9f2; color: #07513d; font-size: 12px; }
+.foto-destaque__selo span { color: #db7658; font-size: 25px; line-height: 1; }
+.rodape-destaque { background: #f5eddf; border-color: #e7dece; padding: 18px 5%; letter-spacing: .08em; gap: 12px; }
+.dengo-atalhos { padding: 62px 5% 72px; background: #fffaf2; }
+.dengo-atalhos__rotulo { text-align: center; color: #996047; font-size: 10px; text-transform: uppercase; }
+.dengo-atalhos h2 { text-align: center; font-family: Georgia, 'Times New Roman', serif; font-size: clamp(30px, 3.2vw, 48px); line-height: 1.16; color: #07513d; margin-bottom: 32px; letter-spacing: -1px; }
+.dengo-atalhos__lista { gap: 22px; }
+.dengo-atalhos__card { display: flex; align-items: stretch; padding: 0; min-height: 0; height: 100%; background: #07513d; border: 0; border-radius: 24px; overflow: hidden; box-shadow: 0 5px 15px #344c3d09; }
+.dengo-atalhos__midia { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 1.45; overflow: hidden; background: radial-gradient(ellipse at 20% 0%, #fff8e0 0%, transparent 65%), #e3dfcb; color: #829077; }
+.dengo-atalhos__midia--alimentacao { background-color: #e9d4bc; color: #ad8969; }
+.dengo-atalhos__midia--hospedagem { background-color: #d5dfcf; color: #7e987a; }
+.dengo-atalhos__midia--saude { background-color: #e5dacf; color: #a18b79; }
+.dengo-atalhos__pata { width: 70px; height: 70px; opacity: .5; transform: rotate(-12deg); }
+/* Para adicionar fotos, descomente o <img> do cartão no index.html.
+   A foto cobre a área reservada e a pata deixa de aparecer. */
+.dengo-atalhos__midia > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.dengo-atalhos__midia:has(> img) .dengo-atalhos__pata { display: none; }
+.dengo-atalhos__conteudo { position: relative; flex: 1; padding: 22px 44px 22px 22px; color: #fffaf2; }
+.dengo-atalhos__numero { position: absolute; top: 25px; right: 20px; color: #f4b299; font-size: 10px; }
+.dengo-atalhos__card strong { display: block; color: #fffaf2; font-family: Georgia, 'Times New Roman', serif; font-size: clamp(20px, 1.8vw, 27px); font-weight: 700; margin-bottom: 9px; }
+.dengo-atalhos__conteudo > span:not(.dengo-atalhos__numero) { display: block; font-size: 12px; line-height: 1.6; color: #e2e9dc; }
+.dengo-atalhos__conteudo > img { position: static; width: 17px; height: 17px; margin-top: 20px; filter: brightness(0) saturate(100%) invert(76%) sepia(41%) saturate(602%) hue-rotate(317deg); }
+.dengo-atalhos__card:visited { color: #fffaf2; }
+.dengo-atalhos__card:focus-visible { outline-color: #db7658; }
+@media (hover: hover) {
+    .dengo-atalhos__card:hover { background: #064331; box-shadow: 0 12px 24px #344c3d18; transform: translateY(-4px); }
+    .dengo-atalhos__card:hover .dengo-atalhos__midia > img { transform: none; }
+}
+@media (min-width: 1600px) { .destaque { min-height: 760px; } }
+@media (max-width: 1100px) {
+    .destaque { grid-template-columns: 48% 52%; min-height: 600px; }
+    .conteudo-destaque { padding-right: 24px; }
+    .foto-destaque { min-height: 480px; border-top-left-radius: 190px; }
+    .dengo-atalhos__lista { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+    .dengo-atalhos__midia { aspect-ratio: 1.8; }
+}
+@media (max-width: 700px) {
+    .destaque { grid-template-columns: 1fr; padding: 92px 0 0; min-height: 0; }
+    .conteudo-destaque { max-width: none; padding: 22px 24px 32px; }
+    .texto-destaque { margin-bottom: 18px; font-size: 10px; }
+    .destaque h1 { font-size: clamp(40px, 8vw, 56px); letter-spacing: -1.5px; max-width: 500px; }
+    .descricao-destaque { max-width: 430px; }
+    .botoes-destaque { flex-direction: row; align-items: center; }
+    .botoes-destaque a { width: auto; }
+    .botoes-destaque .botao-principal, .botoes-destaque .botao-secundario { font-size: 12px; padding: 12px 18px; }
+    .beneficios-destaque { font-size: 10px; gap: 12px; }
+    .foto-destaque { min-height: 0; height: clamp(270px, 64vw, 430px); margin-left: 24px; border-top-left-radius: 150px; }
+    .foto-destaque > img { object-position: 74% 62%; }
+    .foto-destaque__selo { right: 16px; bottom: 16px; padding: 10px 14px; font-size: 10px; }
+    .rodape-destaque { padding: 16px 24px; gap: 7px; }
+    .dengo-atalhos { padding: 42px 20px 48px; }
+    .dengo-atalhos__lista { gap: 14px; }
+    .dengo-atalhos h2 { font-size: 32px; margin-bottom: 26px; }
+    .dengo-atalhos__card { padding: 0; min-height: 0; border-radius: 18px; }
+    .dengo-atalhos__midia { aspect-ratio: 1.2; }
+    .dengo-atalhos__pata { width: 52px; height: 52px; }
+    .dengo-atalhos__conteudo { padding: 18px 12px; }
+    .dengo-atalhos__numero { position: static; display: block; margin-bottom: 9px; }
+    .dengo-atalhos__card strong { font-size: clamp(17px, 4.5vw, 21px); }
+    .dengo-atalhos__conteudo > span:not(.dengo-atalhos__numero) { font-size: 11px; }
+}
+@media (max-width: 359px) {
+    .dengo-atalhos__lista { grid-template-columns: 1fr; }
+    .dengo-atalhos__midia { aspect-ratio: 1.8; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .dengo-atalhos__card, .dengo-atalhos__card img { transition: none; }
+    .dengo-atalhos__card:hover { transform: none; }
+}
+
+/* Destaque inspirado na composição orgânica da marca. */
+.header, .header.scrolled, .header.menu-aberto {
+    background: linear-gradient(110deg, #103d2d, #00502f 65%, #09291e);
+    border-bottom: 2px solid #95bd75;
+    border-radius: 0 0 72px 0;
+    box-shadow: 0 8px 24px #133a2714;
+}
+.header .logo, .header .logo:visited { color: #fffaf0; }
+.header .imagem-logo { filter: brightness(0) invert(1); }
+.header .texto-logo strong span { color: #fffaf0; }
+.header .texto-logo small { color: #e5eddb; }
+.header .carrinho > img { filter: brightness(0) invert(1); }
+.header .quantidade-carrinho { background: #f4a143; color: #123e2b; }
+.header .botao-entrar { color: #fffaf0; background: transparent; border: 2px solid #91b873; border-radius: 999px; }
+.header a#abrir-agendamento { border-radius: 999px; background: #fff4e3; border-color: #fff4e3; color: #06432e; }
+.header a#abrir-agendamento img { filter: brightness(0) saturate(100%) invert(21%) sepia(17%) saturate(1803%) hue-rotate(103deg); }
+.header .botao-perfil-header { color: #fffaf0; }
+.header .botao-menu-movel span { background: #fffaf0; }
+.destaque {
+    grid-template-columns: 44% 56%;
+    min-height: min(850px, 100vh);
+    padding: 90px 0 0 7.5%;
+    background: radial-gradient(ellipse at 13% 42%, #fff9ef, #f5ead8 75%);
+    isolation: isolate;
+}
+.conteudo-destaque { position: relative; max-width: 620px; padding: 56px 30px 100px 0; }
+.texto-destaque { text-transform: none; letter-spacing: .1px; font-weight: 700; font-size: 12px; margin-bottom: 25px; }
+.texto-destaque::before { width: 25px; height: 2px; background: #72a45a; }
+.destaque h1 { font-size: clamp(46px, 4.65vw, 86px); line-height: .99; letter-spacing: -2.7px; max-width: 540px; margin-bottom: 24px; color: #03462f; }
+.descricao-destaque { font-size: clamp(14px, 1.15vw, 19px); line-height: 1.55; max-width: 485px; color: #262d25; margin-bottom: 28px; }
+.botoes-destaque { gap: 15px; flex-wrap: wrap; }
+.botoes-destaque .botao-principal { background: linear-gradient(120deg, #00613e, #00472d); border: 2px solid #4b9258; box-shadow: 0 4px 10px #07513d12; }
+.botoes-destaque .botao-principal, .botoes-destaque .botao-secundario { padding: 13px 22px; gap: 10px; font-size: 14px; min-height: 54px; }
+.inicio-icone { width: 22px; height: 22px; flex-shrink: 0; }
+.beneficios-destaque { flex-wrap: wrap; gap: 15px; margin-top: 31px; font-size: 11px; color: #173c2b; }
+.beneficios-destaque > span + span { border-left: 1px solid #d9d7bf; padding-left: 15px; }
+.beneficios-destaque .icone-coracao { display: inline-flex; }
+.beneficios-destaque .icone-coracao svg { width: 23px; height: 23px; }
+.foto-destaque { min-height: 620px; border-radius: 55% 0 0 0 / 85% 0 0 0; z-index: 0; }
+.foto-destaque > img { object-position: 76% center; }
+.inicio-onda { position: absolute; bottom: -1px; left: 0; width: 100%; height: 100px; z-index: 2; pointer-events: none; }
+.conteudo-destaque::after { content: ''; position: absolute; width: 120px; height: 120px; top: 150px; right: 10px; opacity: .17; background: url('img/logo.png') center / contain no-repeat; transform: rotate(-20deg); z-index: -1; }
+.rodape-destaque { background: #fffaf2; }
+@media (min-width: 901px) {
+    .header .navegacao > a, .header .navegacao > a:visited { color: #fffaf0; }
+    .header .navegacao > a:hover { color: #b7d694; }
+}
+@media (min-width: 1600px) {
+    .conteudo-destaque { padding-top: 65px; }
+    .destaque { min-height: 820px; }
+    .foto-destaque { min-height: 730px; }
+}
+@media (max-width: 1100px) {
+    .destaque { grid-template-columns: 48% 52%; padding-left: 5%; }
+    .conteudo-destaque { padding-top: 45px; }
+    .destaque h1 { font-size: clamp(44px, 5vw, 60px); }
+    .foto-destaque { min-height: 600px; }
+}
+@media (max-width: 900px) {
+    .header, .header.scrolled, .header.menu-aberto { border-radius: 0 0 28px 0; }
+    .header .navegacao { background: #fffaf2; }
+    .header .navegacao > a { color: #173c2b; }
+    .header .navegacao > a.link-agendar-movel { color: #fff; }
+    .destaque { padding-top: 64px; }
+}
+@media (max-width: 700px) {
+    .destaque { grid-template-columns: 1fr; padding: 64px 0 0; min-height: 0; }
+    .conteudo-destaque { max-width: none; padding: 35px 24px 30px; }
+    .destaque h1 { font-size: clamp(43px, 9vw, 62px); line-height: 1.03; max-width: 470px; letter-spacing: -1.8px; }
+    .texto-destaque { font-size: 10px; margin-bottom: 22px; }
+    .descricao-destaque { font-size: 14px; max-width: 440px; }
+    .botoes-destaque { gap: 10px; }
+    .botoes-destaque .botao-principal, .botoes-destaque .botao-secundario { padding: 12px 16px; font-size: 12px; min-height: 50px; }
+    .botoes-destaque .inicio-icone { width: 19px; height: 19px; }
+    .beneficios-destaque { margin-top: 24px; gap: 10px; font-size: 10px; }
+    .beneficios-destaque > span + span { padding-left: 10px; }
+    .foto-destaque { height: clamp(300px, 72vw, 470px); min-height: 0; margin-left: 18px; border-radius: 48% 0 0 0 / 66% 0 0 0; }
+    .foto-destaque > img { object-position: 77% center; }
+    .inicio-onda { height: 50px; }
+    .conteudo-destaque::after { top: 90px; right: 20px; width: 85px; height: 85px; opacity: .09; }
+}
+
+/* Links do cabeçalho com maior legibilidade. */
+.header .navegacao > a {
+    font-size: 16px;
+    font-weight: 600;
+}
+@media (min-width: 901px) and (max-width: 1200px) {
+    .header .navegacao { gap: 14px; }
+    .header .navegacao > a { font-size: 14px; }
+}
+
+/* Janela de agendamento: identidade da página inicial. */
+#janela-agendamento { background: #102c36b8; backdrop-filter: blur(7px); padding: 24px; }
+#janela-agendamento .conteudo-agendamento { max-width: 850px; max-height: calc(100dvh - 48px); padding: 0; border: 1px solid #ffffff40; border-radius: 28px; background: #f3f6f7; box-shadow: 0 28px 100px #001e244d; scrollbar-width: thin; scrollbar-color: #9eafb5 #f3f6f7; }
+#janela-agendamento .cabecalho-agendamento { position: relative; padding: 34px 38px 32px; margin: 0; gap: 20px; background: radial-gradient(ellipse at 100% 0%, #356970, transparent 70%), #173f48; border-radius: 0 0 42px 0; color: #ffffff; }
+#janela-agendamento .cabecalho-agendamento .eyebrow { color: #bbdadb; font-size: 10px; letter-spacing: 2px; text-transform: uppercase; }
+#janela-agendamento .cabecalho-agendamento h2 { max-width: 560px; margin: 12px 0 14px; color: #ffffff; font-family: Georgia, 'Times New Roman', serif; font-size: clamp(28px, 3vw, 38px) !important; font-weight: 700; line-height: 1.12; letter-spacing: -.8px; }
+#janela-agendamento .cabecalho-agendamento p { color: #d8e8eb; font-size: 13px; line-height: 1.7; }
+#janela-agendamento #fechar-agendamento { display: grid; place-items: center; width: 44px; height: 44px; min-width: 44px; min-height: 44px; border-radius: 50%; border: 1px solid #ffffff50; background: #ffffff10; color: #ffffff; font-size: 28px; }
+#janela-agendamento #fechar-agendamento:hover { background: #ffffff25; }
+#formulario-agendamento { padding: 24px 30px 32px; }
+#janela-agendamento .agendamento-nota { margin: 0 4px 22px; padding-left: 14px; border-left: 3px solid #6d9da1; color: #536870; font-size: 12px; line-height: 1.7; }
+#janela-agendamento .agendamento-bloco { min-width: 0; padding: 26px; margin: 0 0 20px; border: 1px solid #dbe4e7; border-radius: 20px; background: #ffffff; box-shadow: 0 4px 12px #163e2804; }
+#janela-agendamento .agendamento-bloco__titulo { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 24px; }
+#janela-agendamento .agendamento-bloco__titulo h3 { margin: 0 0 6px; font: 700 22px/1.2 Georgia, 'Times New Roman', serif; color: #204e57; letter-spacing: -.3px; }
+#janela-agendamento .agendamento-bloco__titulo p { color: #60747b; font-size: 12px; line-height: 1.6; }
+#janela-agendamento .campo-agendamento { gap: 9px; margin-bottom: 22px; }
+#janela-agendamento .campo-agendamento:last-child { margin-bottom: 0; }
+#janela-agendamento .campo-agendamento label, #janela-agendamento .rotulo-modelos-pet { font-size: 13px; font-weight: 600; color: #2b4b55; }
+#janela-agendamento .campo-agendamento input, #janela-agendamento .campo-agendamento select, #janela-agendamento .campo-agendamento textarea { min-height: 50px; border: 1px solid #cbd9de; border-radius: 12px; padding: 13px 14px; background: #fff; color: #263f49; font-size: 15px; line-height: 1.5; }
+#janela-agendamento .campo-agendamento textarea { min-height: 110px; }
+#janela-agendamento .campo-agendamento input::placeholder, #janela-agendamento .campo-agendamento textarea::placeholder { color: #697e87; }
+#janela-agendamento .campo-agendamento input:focus, #janela-agendamento .campo-agendamento select:focus, #janela-agendamento .campo-agendamento textarea:focus { border-color: #387c88; box-shadow: 0 0 0 4px #387c8818; outline: none; }
+#janela-agendamento .campo-agendamento :disabled { background: #edf2f4; color: #657982; cursor: not-allowed; }
+#janela-agendamento .grade-agendamento { gap: 0 20px; }
+#janela-agendamento .ajuda-peso-pet, #janela-agendamento .ajuda-horario-agendamento, #janela-agendamento .ajuda-veterinario, #janela-agendamento .ajuda-endereco-taxi { font-size: 12px; line-height: 1.7; color: #617680; }
+#janela-agendamento .foto-pet-agendamento { padding: 18px; margin: 22px 0; border-radius: 16px; background: #edf4f5; border: 1px dashed #b8ced3; }
+#janela-agendamento .previa-pet { width: 76px; height: 76px; border: 3px solid white; box-shadow: 0 0 0 1px #c8dce0; background: #deebee; }
+#janela-agendamento .titulo-foto-pet { color: #2b4b55; font-size: 13px; }
+#janela-agendamento .botoes-foto-pet button { border-color: #b9cfd4; background: #ffffff; color: #235963; min-height: 42px; }
+#janela-agendamento .modelo-pet { border-width: 1px; border-radius: 14px; padding: 12px 4px; background: #fff; }
+#janela-agendamento .modelo-pet.selecionado { background: #e5f0f2; border-color: #377a86; box-shadow: 0 0 0 2px #377a86; }
+#janela-agendamento .divisao-agendamento span { color: #355d66; font-size: 11px; }
+#janela-agendamento .preco-servico-agendamento { padding: 18px; border-radius: 14px; background: #eaf3f5; border: 1px solid #c9dfe4; margin-top: 16px; }
+#janela-agendamento .veterinario-opcao, #janela-agendamento .modalidade-opcao { border-radius: 12px; }
+#janela-agendamento .autorizacao-agendamento { padding: 18px; margin: 8px 0 20px; border-radius: 14px; background: #e5eff2; font-size: 12px; line-height: 1.7; color: #3f5a65; }
+#janela-agendamento .autorizacao-agendamento input { width: 18px; height: 18px; accent-color: #205e69; }
+#janela-agendamento .botao-revisar-agendamento, #janela-agendamento #confirmar-agendamento, #janela-agendamento #whatsapp-agendamento { min-height: 54px; padding: 15px 22px; border-radius: 999px; background: #205e69; color: white; font-size: 14px; font-weight: 600; }
+#janela-agendamento .botao-revisar-agendamento:hover, #janela-agendamento #confirmar-agendamento:hover { background: #164852; }
+#janela-agendamento #editar-agendamento, #janela-agendamento #concluir-agendamento { min-height: 48px; border-radius: 999px; border: 1px solid #afc8d0; color: #235963; font-size: 14px; }
+#janela-agendamento .resumo-agendamento { padding: 24px; margin-top: 0; border: 1px solid #d2e0e5; border-radius: 20px; background: #ffffff; }
+#janela-agendamento .cabecalho-resumo h3 { font: 700 28px/1.2 Georgia, serif; color: #204e57; }
+#janela-agendamento .informacoes-resumo { background: #edf4f6; border-radius: 14px; gap: 16px; }
+#janela-agendamento .linha-resumo { padding-bottom: 12px; border-bottom: 1px solid #d5e2e6; }
+#janela-agendamento .linha-resumo:last-child { border-bottom: 0; padding-bottom: 0; }
+#janela-agendamento .erro-agendamento, #janela-agendamento .erro-validacao-agendamento { padding: 16px; border-radius: 12px; line-height: 1.6; }
+#janela-agendamento button:focus-visible, #janela-agendamento a:focus-visible { outline: 3px solid #5693a1; outline-offset: 3px; }
+@media (max-width: 600px) {
+    #janela-agendamento { padding: 10px; }
+    #janela-agendamento .conteudo-agendamento { max-height: calc(100dvh - 20px); border-radius: 22px; }
+    #janela-agendamento .cabecalho-agendamento { padding: 26px 20px; gap: 10px; border-bottom-right-radius: 30px; }
+    #janela-agendamento .cabecalho-agendamento h2 { font-size: 28px !important; }
+    #janela-agendamento .cabecalho-agendamento .eyebrow { font-size: 9px; letter-spacing: 1.2px; }
+    #formulario-agendamento { padding: 22px 14px 26px; }
+    #janela-agendamento .agendamento-bloco { padding: 20px 16px; border-radius: 16px; }
+    #janela-agendamento .agendamento-bloco__titulo { gap: 10px; }
+    #janela-agendamento .agendamento-bloco__titulo h3 { font-size: 20px; }
+        #janela-agendamento .grade-agendamento { grid-template-columns: 1fr; }
+    #janela-agendamento .campo-agendamento input, #janela-agendamento .campo-agendamento select, #janela-agendamento .campo-agendamento textarea { font-size: 16px; }
+    #janela-agendamento .foto-pet-agendamento { padding: 14px; gap: 12px; flex-direction: column; }
+    #janela-agendamento .resumo-agendamento { padding: 20px 16px; }
+}
+
+/* Retratos dos animais com espaço para reconhecer cada raça. */
+#janela-agendamento .grade-modelos-pet { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 12px; margin-top: 16px; }
+#janela-agendamento .modelo-pet { position: relative; padding: 12px 8px 14px; gap: 10px; border: 1px solid #dedfd3; border-radius: 18px; transition: border-color .2s, box-shadow .2s, background .2s; }
+#janela-agendamento .modelo-pet .retrato-modelo-pet { width: 84px; height: 84px; border-radius: 50%; background: #f3eadb; box-shadow: 0 0 0 4px #f6f3eb; overflow: hidden; }
+#janela-agendamento .modelo-pet > span { font-size: 11px; font-weight: 600; line-height: 1.4; color: #294c37; text-align: center; }
+#janela-agendamento .modelo-pet:hover { border-color: #629064; background: #f8faf2; box-shadow: 0 5px 14px #20452e0c; }
+#janela-agendamento .modelo-pet.selecionado { border-color: #266342; background: #edf4e5; box-shadow: 0 0 0 2px #266342; }
+#janela-agendamento .modelo-pet.selecionado::after { content: '✓'; display: grid; place-items: center; position: absolute; top: 6px; right: 6px; width: 21px; height: 21px; border-radius: 50%; background: #07513d; color: white; border: 2px solid white; font: 700 12px/1 sans-serif; }
+#janela-agendamento .retratos-pet-aviso { margin: 7px 0 0; font-size: 11px; color: #7b7b6a; }
+@media (max-width: 600px) {
+    #janela-agendamento .grade-modelos-pet { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+    #janela-agendamento .modelo-pet { padding: 10px 4px; border-radius: 14px; }
+    #janela-agendamento .modelo-pet .retrato-modelo-pet { width: 64px; height: 64px; max-width: 100%; }
+    #janela-agendamento .modelo-pet > span { font-size: 10px; }
+}
+@media (prefers-reduced-motion: reduce) { #janela-agendamento .modelo-pet { transition: none; } }

@@ -3178,7 +3178,34 @@ function elementoSvg(tag, atributos) {
    (orelha pontuda de Pinscher/Husky/Pastor não vira orelha
    de gato); gato tem orelha triangular, narizinho rosa e
    bigodes (British Shorthair sem orelha redonda de rato). */
+/* Retratos por raça em uma única imagem local, com o desenho original
+   como alternativa caso o arquivo de retratos não carregue. */
 function svgModeloPet(modelo) {
+    const indice = MODELOS_PET.findIndex(item => item.id === modelo.id);
+    if (indice < 0) return svgModeloPetIlustrado(modelo);
+    const coluna = indice % 6;
+    const linha = Math.floor(indice / 6);
+    const svg = elementoSvg('svg', {
+        viewBox: (coluna * 100) + ' ' + (linha * 100) + ' 100 100',
+        role: 'img',
+        'aria-label': 'Retrato ilustrativo de ' + modelo.raca + ' (' + modelo.especie + ')',
+        class: 'retrato-modelo-pet',
+        overflow: 'hidden'
+    });
+    const imagem = elementoSvg('image', {
+        x: 0, y: 0, width: 600, height: 400, preserveAspectRatio: 'none'
+    });
+    imagem.addEventListener('error', () => {
+        const alternativa = svgModeloPetIlustrado(modelo);
+        svg.setAttribute('viewBox', '0 0 100 100');
+        svg.replaceChildren(...Array.from(alternativa.children));
+    }, { once: true });
+    imagem.setAttribute('href', 'img/retratos-pets.png');
+    svg.appendChild(imagem);
+    return svg;
+}
+
+function svgModeloPetIlustrado(modelo) {
     const gato = modelo.especie === 'Gato';
     const svg = elementoSvg('svg', {
         viewBox: '0 0 100 100', role: 'img',

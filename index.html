@@ -7,6 +7,7 @@
     <title>Dengo de Pata | Cuidado que abraça</title>
     <link rel="icon" type="image/png" href="img/favicon.png">
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="inicio.css">
     <!-- Estilos do Leaflet, mapa do OpenStreetMap sem chave de API. -->
     <link
         href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -384,12 +385,10 @@
 
             <div class="cabecalho-agendamento">
                 <div>
-                    <span class="eyebrow">Um cuidado especial</span>
-                    <h2 id="titulo-agendamento">Agende um momento de cuidado</h2>
+                    <span class="eyebrow">Dengo de Pata · Agendamento</span>
+                    <h2 id="titulo-agendamento">Um momento só para o seu dengo.</h2>
                     <p>
-                        Escolha o serviço, seu pet, o dia e um horário livre.
-                        Horário ocupado já aparece marcado. A loja confirma
-                        sua solicitação depois do envio.
+                        Escolha o cuidado e o melhor horário. A gente prepara o carinho.
                     </p>
                 </div>
 
@@ -399,6 +398,10 @@
             </div>
 
             <form id="formulario-agendamento">
+                <p class="agendamento-nota">Você revisa tudo antes de enviar. A loja confirma a disponibilidade após a solicitação.</p>
+                <section class="agendamento-bloco" aria-labelledby="agendamento-bloco-01">
+                    <div class="agendamento-bloco__titulo"><div><h3 id="agendamento-bloco-01">Qual cuidado vamos preparar?</h3><p>Encontre o serviço ideal para o seu pet.</p></div></div>
+
 
                 <div class="campo-agendamento">
                     <label for="servico-agendamento">Serviço</label>
@@ -544,9 +547,10 @@
                 </div>
 
 
-                <div class="divisao-agendamento">
-                    <span>Seu pet</span>
-                </div>
+                </section>
+                <section class="agendamento-bloco" aria-labelledby="agendamento-bloco-02">
+                    <div class="agendamento-bloco__titulo"><div><h3 id="agendamento-bloco-02">Vamos conhecer seu pet</h3><p>Selecione um pet da sua conta ou cadastre um novo.</p></div></div>
+
 
                 <div class="campo-agendamento">
                     <label for="pet-agendamento">Pet que será atendido</label>
@@ -586,7 +590,7 @@
                     <div class="acoes-foto-pet">
                         <p class="titulo-foto-pet">Foto do pet (opcional)</p>
                         <p class="ajuda-peso-pet" id="ajuda-foto-pet">
-                            Carregue uma foto ou escolha um modelo pela raça.
+                            Envie uma foto do seu pet ou escolha um retrato ilustrativo pela raça.
                             A foto real aparece no lugar do modelo.
                         </p>
                         <div class="botoes-foto-pet">
@@ -600,7 +604,8 @@
                 </div>
 
                 <div class="campo-agendamento">
-                    <span class="rotulo-modelos-pet" id="rotulo-modelos-pet">Modelos por raça</span>
+                    <span class="rotulo-modelos-pet" id="rotulo-modelos-pet">Escolha um retrato por raça</span>
+                    <p class="ajuda-peso-pet retratos-pet-aviso">Retratos ilustrativos gerados por IA. A foto do seu pet sempre tem prioridade.</p>
                     <div class="grade-modelos-pet" id="grade-modelos-pet" role="listbox" aria-labelledby="rotulo-modelos-pet"></div>
                 </div>
 
@@ -622,9 +627,10 @@
                     </div>
                 </div>
 
-                <div class="divisao-agendamento">
-                    <span>Data e horário</span>
-                </div>
+                </section>
+                <section class="agendamento-bloco" aria-labelledby="agendamento-bloco-03">
+                    <div class="agendamento-bloco__titulo"><div><h3 id="agendamento-bloco-03">Quando vai ser esse dengo?</h3><p>Escolha a data e um dos horários disponíveis.</p></div></div>
+
 
                 <div class="grade-agendamento">
                     <div class="campo-agendamento">
@@ -646,6 +652,7 @@
                     <textarea id="observacoes-agendamento" rows="3" placeholder="Conte algo importante sobre seu pet..."></textarea>
                 </div>
 
+                </section>
                 <label class="autorizacao-agendamento">
                     <input type="checkbox" id="autorizacao-agendamento" required>
                     <span>
@@ -697,8 +704,8 @@
                 </p>
 
                 <h1>
-                    Para quem é <br>família.
-                    <span>Para quem é dengo.</span>
+                    Cuidado de verdade,
+                    <span>do jeitinho deles.</span>
                 </h1>
 
                 <p class="descricao-destaque">
@@ -707,22 +714,27 @@
                 </p>
 
                 <div class="botoes-destaque">
-                    <a href="#agendamento" class="botao-principal">
+                    <a href="#agendamento" class="botao-principal"><svg class="inicio-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 11h18m-13 4h2m4 0h2m-8 3h2"/></svg>
                         Agendar um cuidado
                         <img src="img/seta-off.png" alt="">
                     </a>
 
-                    <a href="#servicos" class="botao-secundario">
-                        Conheça nossos serviços
+                    <a href="#loja" class="botao-secundario"><svg class="inicio-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10h18l-2-6H5l-2 6Zm1 0v11h16V10M9 21v-7h6v7M3 10c0 3 4 3 4 0 0 3 5 3 5 0 0 3 5 3 5 0 0 3 4 3 4 0"/></svg>
+                        Ver lojinha
                     </a>
                 </div>
 
                 <div class="beneficios-destaque">
-                    <span><div class="icone-coracao"><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20.5C7 16.5 3.5 13.3 3.5 9.6 3.5 7 5.5 5 8 5c1.6 0 3.1.8 4 2.1C12.9 5.8 14.4 5 16 5c2.5 0 4.5 2 4.5 4.6 0 3.7-3.5 6.9-8.5 10.9z"/></svg></div> Cuidado com afeto</span>
-                    <span><img src="img/folha.png" alt=""> Bem-estar em primeiro lugar</span>
+                    <span><span class="icone-coracao"><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20.5C7 16.5 3.5 13.3 3.5 9.6 3.5 7 5.5 5 8 5c1.6 0 3.1.8 4 2.1C12.9 5.8 14.4 5 16 5c2.5 0 4.5 2 4.5 4.6 0 3.7-3.5 6.9-8.5 10.9z"/></svg></span> Cuidado com afeto</span>
+                    <span><svg class="inicio-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6l-8-3Z"/><path d="m8 12 3 3 5-6"/></svg> Cuidado responsável</span>
                 </div>
             </div>
             
+            <div class="foto-destaque">
+                <img src="img/hero-pets.png" alt="Cachorro golden retriever e gato descansando juntos em um ambiente acolhedor" width="1672" height="941" fetchpriority="high">
+            </div>
+
+            <svg class="inicio-onda" viewBox="0 0 1440 120" preserveAspectRatio="none" aria-hidden="true"><path fill="#92bb72" d="M0 18C80 90 140 62 270 105L0 120ZM1090 120C1280 110 1320 10 1440 6V120Z"/><path fill="#154e37" d="M0 39C70 105 130 97 200 120H0ZM1150 120C1320 114 1345 32 1440 28V120Z"/></svg>
         </section>
         <!-- Informações na parte inferior do destaque -->
             <div class="rodape-destaque">
@@ -744,34 +756,54 @@
             <ul class="dengo-atalhos__lista" role="list">
                 <li>
                     <a href="#servicos" class="dengo-atalhos__card">
-                        <span class="dengo-atalhos__numero" aria-hidden="true">01</span>
+                        <div class="dengo-atalhos__midia dengo-atalhos__midia--banho-tosa" aria-hidden="true">
+                            <img src="img/inicio-banho-tosa.png" alt="" loading="lazy" width="1672" height="941">
+                        </div>
+                        <div class="dengo-atalhos__conteudo">
                         <strong>Banho e tosa</strong>
                         <span>Do banho à hidratação.</span>
                         <img src="img/seta.png" alt="">
+
+                        </div>
                     </a>
                 </li>
                 <li>
                     <a href="#loja" class="dengo-atalhos__card">
-                        <span class="dengo-atalhos__numero" aria-hidden="true">02</span>
+                        <div class="dengo-atalhos__midia dengo-atalhos__midia--alimentacao" aria-hidden="true">
+                            <img src="img/inicio-alimentacao.png" alt="" loading="lazy" width="1670" height="941">
+                        </div>
+                        <div class="dengo-atalhos__conteudo">
                         <strong>Alimentação</strong>
                         <span>Rações e petiscos para a rotina.</span>
                         <img src="img/seta.png" alt="">
+
+                        </div>
                     </a>
                 </li>
                 <li>
                     <a href="#hospedagem" class="dengo-atalhos__card">
-                        <span class="dengo-atalhos__numero" aria-hidden="true">03</span>
+                        <div class="dengo-atalhos__midia dengo-atalhos__midia--hospedagem" aria-hidden="true">
+                            <img src="img/inicio-hospedagem.png" alt="" loading="lazy" width="1671" height="941">
+                        </div>
+                        <div class="dengo-atalhos__conteudo">
                         <strong>Hospedagem</strong>
                         <span>Hospedagem e creche para quando você precisar.</span>
                         <img src="img/seta.png" alt="">
+
+                        </div>
                     </a>
                 </li>
                 <li>
                     <a href="#precos" class="dengo-atalhos__card">
-                        <span class="dengo-atalhos__numero" aria-hidden="true">04</span>
+                        <div class="dengo-atalhos__midia dengo-atalhos__midia--saude" aria-hidden="true">
+                            <img src="img/inicio-saude.png" alt="" loading="lazy" width="1671" height="941">
+                        </div>
+                        <div class="dengo-atalhos__conteudo">
                         <strong>Saúde</strong>
                         <span>Conheça as opções de consulta e vacinação.</span>
                         <img src="img/seta.png" alt="">
+
+                        </div>
                     </a>
                 </li>
             </ul>
