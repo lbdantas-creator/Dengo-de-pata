@@ -53,7 +53,9 @@ de redefinição de senha e as colunas do CPF protegido
 A `006-frete-por-km.sql` troca o frete fixo por zona pelo frete por
 quilômetro (base, valor por km e coordenadas da loja em
 `store_settings`; `distancia_entrega_km` em `orders`), sem apagar as
-zonas antigas, que viram legado:
+zonas antigas, que viram legado. A `007-veterinarios.sql` cria a
+tabela `veterinarians` (vazia — quem cadastra é a dona) e as colunas
+`veterinario_id`/`valor_consulta_centavos` em `appointments`:
 
 ```bash
 psql "$DATABASE_URL" -f db/migrations/002-papeis-pets-agendamentos-produtos.sql
@@ -61,6 +63,7 @@ psql "$DATABASE_URL" -f db/migrations/003-pedidos-entregas.sql
 psql "$DATABASE_URL" -f db/migrations/004-servicos-precos-porte.sql
 psql "$DATABASE_URL" -f db/migrations/005-seguranca.sql
 psql "$DATABASE_URL" -f db/migrations/006-frete-por-km.sql
+psql "$DATABASE_URL" -f db/migrations/007-veterinarios.sql
 ```
 
 ### Colocando a fase 2 em produção (passo a passo)
@@ -195,6 +198,37 @@ configuração tolera banco pré-migração 006 (cai para o frete padrão),
 mas gravar a configuração e criar pedido de entrega usam as colunas
 novas: por isso a migração vem antes do deploy.
 
+### Colocando os veterinários em produção
+
+Nesta ordem:
+
+1. **Aplique a migração 007 no Neon, depois da 006** (comando acima),
+   **antes de subir o backend novo**: o backend novo lê e grava
+   `veterinarians` e as colunas novas de `appointments`, então sem a
+   migração agendar e listar respondem erro. Ela é idempotente, não
+   apaga dados e **não cadastra nenhum veterinário** — agendamentos
+   antigos ficam com `veterinario_id`/`valor_consulta_centavos`
+   `NULL`.
+2. **Suba o backend novo no Render** e confira `GET /health` e
+   `GET /api/veterinarios` (lista vazia até a dona cadastrar).
+   Enquanto não houver veterinário ativo, a Consulta veterinária
+   continua agendando sem veterinário, como antes.
+3. **Cadastre os veterinários na área da dona**
+   (`POST /api/admin/veterinarios`, só dono). A partir do primeiro
+   veterinário ativo, agendar consulta passa a exigir a escolha do
+   veterinário.
+
+**Regra da consulta.** Havendo veterinário ativo, `POST
+/api/agendamentos` de Consulta veterinária exige `veterinario_id`:
+sem escolha responde `400` ("Escolha o veterinário que vai atender
+a consulta."), inexistente `404`, inativo `409`. O agendamento
+guarda o veterinário e uma foto do valor dele
+(`valor_consulta_centavos`): mudar o valor no cadastro depois não
+altera consulta já marcada. Nos outros serviços, `veterinario_id`
+enviado é ignorado. `DELETE /api/admin/veterinarios/:id` **desativa**
+(`ativo = false`, preserva o histórico); reativar é
+`PATCH { ativo: true }`.
+
 ## Variáveis de ambiente
 
 Veja [`.env.example`](.env.example). Resumo:
@@ -239,6 +273,7 @@ a mensagem genérica sem enviar e-mail.
 | `POST /api/auth/redefinir-senha` | Troca a senha com `{ token, nova_senha }` (mesma regra do cadastro); encerra todas as sessões da conta |
 | `GET /api/produtos` | Vitrine: só produtos publicados com preço (inclui indisponível, para mostrar esgotado). Equipe logada vê todos |
 | `GET /api/servicos` | Vitrine de serviços: `{ servicos: [...] }` só com os ativos, ordenados por `ordem` e `id` |
+| `GET /api/veterinarios` | Veterinários para a consulta: `{ veterinarios: [{ id, nome, especialidade, valor_consulta_centavos, ativo, ordem }] }` só com os ativos, ordenados por `ordem` e `nome` |
 | `GET /api/entregas/config` | Configuração da loja: `{ retirada: { ativa, orientacao }, whatsapp_loja, frete: { base_centavos, por_km_centavos } }` |
 | `POST /api/entregas/cotar` | Simula o frete por quilômetro (`{ cep }`, só Salvador 400–425): `{ atende: true, frete_centavos, prazo_min, distancia_km, frete: { base_centavos, por_km_centavos, distancia_km, valor_distancia_centavos }, origem }`, `{ atende: false, mensagem }` fora da área ou `503` se a cotação estiver indisponível |
 
@@ -252,8 +287,8 @@ a mensagem genérica sem enviar e-mail.
 | `PATCH /api/pets/:id` | Edita um pet meu, incluindo trocar/remover a foto (`foto_url`: data URL JPEG/PNG/WebP de até ~400 KB de texto, ou `null`) e o modelo de avatar por raça (`avatar_modelo` da lista conhecida, ou `null`); foto real tem prioridade na exibição |
 | `DELETE /api/pets/:id` | Arquiva o pet (não apaga o histórico) |
 | `GET /api/agendamentos/disponibilidade?servico=&data=AAAA-MM-DD` | Público: inícios 08:00–17:00 (seg–sáb, America/Bahia) com `ocupado` por serviço; domingo devolve lista vazia com aviso; sem dados de clientes/pets |
-| `POST /api/agendamentos` | Agenda (`pet_id`, `servico`, `data_hora` ISO, `observacoes`); nasce `aguardando_confirmacao` |
-| `GET /api/agendamentos` | Meus agendamentos (filtro opcional `?status=`) |
+| `POST /api/agendamentos` | Agenda (`pet_id`, `servico`, `data_hora` ISO, `observacoes`); nasce `aguardando_confirmacao`. Consulta veterinária leva `veterinario_id` (obrigatório havendo veterinário ativo) e grava a foto do valor dele em `valor_consulta_centavos` |
+| `GET /api/agendamentos` | Meus agendamentos (filtro opcional `?status=`), com `veterinario_id`, `veterinario_nome` e `valor_consulta_centavos` |
 | `PATCH /api/agendamentos/:id/cancelar` | Cancela até 2 horas antes |
 | `POST /api/pedidos` | Cria pedido da loja (ver fluxo abaixo); nasce `aguardando_confirmacao` |
 | `GET /api/pedidos` | Meus pedidos, mais recentes primeiro |
@@ -267,7 +302,11 @@ horário de Salvador), um agendamento ativo por serviço/horário
 banco). Serviços: Banho, Tosa, Banho e tosa, Tosa higiênica,
 Hidratação e estética, Consulta veterinária (aceita o nome antigo
 "Atendimento veterinário"), Vacinação, Creche/Day Care e
-Adestramento. Táxi Pet e Hospedagem ficam para depois.
+Adestramento. Táxi Pet e Hospedagem ficam para depois. Na Consulta
+veterinária, havendo veterinário ativo cadastrado, o cliente escolhe
+o veterinário (`veterinario_id`, da vitrine `GET /api/veterinarios`)
+e o agendamento guarda o valor dele na hora de agendar; sem nenhum
+veterinário ativo, a consulta agenda sem veterinário.
 
 **Fluxo do pedido.** O cliente envia
 `{ itens: [{ produto_id, quantidade }], recebimento, endereco, pagamento, observacoes }`,
@@ -311,7 +350,7 @@ automático pelo servidor.
 
 | Método e rota | Quem | Descrição |
 | --- | --- | --- |
-| `GET /api/admin/agendamentos?status=&data=` | dono e funcionário | Agenda com pet e contato do tutor; `data` é `AAAA-MM-DD` em Salvador |
+| `GET /api/admin/agendamentos?status=&data=` | dono e funcionário | Agenda com pet, contato do tutor e veterinário/valor da consulta (`veterinario_id`, `veterinario_nome`, `valor_consulta_centavos`); `data` é `AAAA-MM-DD` em Salvador |
 | `PATCH /api/admin/agendamentos/:id/status` | dono e funcionário | Muda o status pelas transições válidas (aguardando → confirmado/cancelado; confirmado → concluído/cancelado; concluído/cancelado são finais, tentativa responde `409`) |
 | `POST /api/produtos` | dono e funcionário | Cadastra produto/variação (ver modelo abaixo) |
 | `PATCH /api/produtos/:id` | dono e funcionário | Edita produto/variação |
@@ -325,6 +364,10 @@ automático pelo servidor.
 | `GET /api/admin/servicos` | dono e funcionário | Todos os serviços (inclusive inativos), na ordem da vitrine |
 | `POST /api/admin/servicos` | só dono | Cadastra serviço (`nome` obrigatório e único — repetido responde `409`); ver modelo abaixo |
 | `PATCH /api/admin/servicos/:id` | só dono | Edita serviço (nome, espécie, cobrança, preços, duração, ordem, ativo); funcionário recebe `403` |
+| `GET /api/admin/veterinarios` | dono e funcionário | Todos os veterinários (inclusive inativos), na ordem da vitrine |
+| `POST /api/admin/veterinarios` | só dono | Cadastra veterinário (`nome`, `especialidade` e `valor_consulta_centavos` inteiro maior que zero obrigatórios; `ativo`/`ordem` opcionais); funcionário recebe `403` |
+| `PATCH /api/admin/veterinarios/:id` | só dono | Edita veterinário (nome, especialidade, valor da consulta, ordem, ativo — inclusive reativar); funcionário recebe `403` |
+| `DELETE /api/admin/veterinarios/:id` | só dono | Desativa o veterinário (não apaga: preserva o histórico de consultas); funcionário recebe `403` |
 | `GET /api/admin/entregas/config` | dono e funcionário | Configuração completa: retirada, WhatsApp e frete (`base_centavos`, `por_km_centavos`, `loja_latitude`, `loja_longitude`) |
 | `PATCH /api/admin/entregas/config` | só dono | Altera parcial: `{ ativa, orientacao, whatsapp_loja, frete_base_centavos, frete_por_km_centavos, loja_latitude, loja_longitude }` (centavos inteiros 0–100000; funcionário recebe `403`) |
 | `PATCH /api/admin/entregas/retirada` | só dono | Endereço antigo da configuração (`{ ativa, orientacao, whatsapp_loja }`); delega para o mesmo tratador de `/config` |
@@ -469,10 +512,11 @@ backend/
 ├── routes/agendamentos.js
 ├── routes/produtos.js
 ├── routes/servicos.js # serviços com preços por porte (vitrine e dono)
+├── routes/veterinarios.js # veterinários (vitrine e cadastro da dona)
 ├── routes/pedidos.js  # pedidos do cliente e da equipe, com estoque
 ├── routes/entregas.js # cotação por km, config da loja e áreas legadas
 ├── routes/admin.js    # agenda da equipe, funcionários e resumo
-└── test/              # app/fase2/fase3/fase4/seguranca/frete-km.test.js e o banco falso
+└── test/              # app/fase2/fase3/fase4/seguranca/frete-km/veterinarios.test.js e o banco falso
 ```
 
 ## Próximos passos (fases seguintes)

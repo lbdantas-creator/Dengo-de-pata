@@ -7,6 +7,15 @@
 // Um agendamento ativo por serviço/horário é garantido em duas camadas: a
 // consulta de conflito aqui (resposta 409 amigável) e um índice único
 // parcial no banco (para duas pessoas clicando no mesmo instante).
+//
+// Consulta veterinária tem veterinário: havendo veterinários ativos
+// cadastrados pela dona, o cliente precisa escolher um
+// (veterinario_id) e o valor da consulta dele é copiado para o
+// agendamento (valor_consulta_centavos, uma foto do preço na hora de
+// agendar). Sem nenhum veterinário ativo, a consulta agenda sem
+// veterinário, como antes — a loja não trava esperando cadastro.
+// Nos outros serviços, veterinario_id enviado é ignorado (gravado
+// como null): só a consulta tem veterinário.
 
 const express = require('express');
 const { rateLimit } = require('express-rate-limit');
@@ -33,9 +42,15 @@ const COLUNAS_AGENDAMENTO = `
     appointments.data_hora,
     appointments.status,
     appointments.observacoes,
+    appointments.veterinario_id,
+    appointments.valor_consulta_centavos,
     appointments.created_at,
     appointments.updated_at
 `;
+
+// Nome do serviço que tem veterinário (o mesmo nome canônico de
+// utils/agendamento.js, depois de normalizar o alias antigo).
+const SERVICO_CONSULTA = 'Consulta veterinária';
 
 function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
     const router = express.Router();
@@ -188,6 +203,70 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                 });
             }
 
+            // Veterinário da consulta (só nesse serviço; nos outros,
+            // veterinario_id enviado é ignorado e gravado como null).
+            let veterinario = null;
+
+            if (servico === SERVICO_CONSULTA) {
+                const veterinarioIdBruto = req.body.veterinario_id;
+                const informouVeterinario =
+                    veterinarioIdBruto !== undefined &&
+                    veterinarioIdBruto !== null &&
+                    veterinarioIdBruto !== '';
+
+                if (informouVeterinario) {
+                    const veterinarioId = idValido(veterinarioIdBruto);
+
+                    if (!veterinarioId) {
+                        return res.status(400).json({
+                            mensagem: 'Escolha um veterinário válido ' +
+                                'para a consulta.'
+                        });
+                    }
+
+                    const encontrado = await pool.query(
+                        `SELECT id, nome, valor_consulta_centavos, ativo
+                         FROM veterinarians
+                         WHERE id = $1`,
+                        [veterinarioId]
+                    );
+
+                    if (encontrado.rows.length === 0) {
+                        return res.status(404).json({
+                            mensagem: 'Veterinário não encontrado. ' +
+                                'Escolha um veterinário da lista.'
+                        });
+                    }
+
+                    if (!encontrado.rows[0].ativo) {
+                        return res.status(409).json({
+                            mensagem: 'Este veterinário não está mais ' +
+                                'disponível para novas consultas. ' +
+                                'Escolha outro veterinário.'
+                        });
+                    }
+
+                    veterinario = encontrado.rows[0];
+                } else {
+                    // Sem escolha: havendo veterinário ativo, a
+                    // escolha é obrigatória; sem nenhum ativo, a
+                    // consulta agenda sem veterinário (não trava a
+                    // loja esperando o cadastro da dona).
+                    const ativos = await pool.query(
+                        `SELECT id FROM veterinarians
+                         WHERE ativo = TRUE
+                         LIMIT 1`
+                    );
+
+                    if (ativos.rows.length > 0) {
+                        return res.status(400).json({
+                            mensagem: 'Escolha o veterinário que vai ' +
+                                'atender a consulta.'
+                        });
+                    }
+                }
+            }
+
             // Conflito: já existe agendamento ativo deste serviço neste
             // horário (de qualquer cliente).
             const conflito = await pool.query(
@@ -208,23 +287,39 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
             const resultado = await pool.query(
                 `INSERT INTO appointments
                     (customer_id, pet_id, servico, data_hora, status,
-                     observacoes)
-                 VALUES ($1, $2, $3, $4, 'aguardando_confirmacao', $5)
+                     observacoes, veterinario_id,
+                     valor_consulta_centavos)
+                 VALUES ($1, $2, $3, $4, 'aguardando_confirmacao', $5,
+                         $6, $7)
                  RETURNING id, pet_id, servico, data_hora, status,
-                           observacoes, created_at, updated_at`,
+                           observacoes, veterinario_id,
+                           valor_consulta_centavos,
+                           created_at, updated_at`,
                 [
                     req.cliente.id,
                     petId,
                     servico,
                     horario.data,
-                    observacoes.valor
+                    observacoes.valor,
+                    // Foto do veterinário e do valor dele na hora de
+                    // agendar: mudar o valor no cadastro depois não
+                    // altera esta consulta.
+                    veterinario ? veterinario.id : null,
+                    veterinario
+                        ? veterinario.valor_consulta_centavos
+                        : null
                 ]
             );
 
             return res.status(201).json({
                 mensagem: 'Agendamento solicitado! Aguarde a confirmação ' +
                     'da Dengo de Pata.',
-                agendamento: resultado.rows[0]
+                agendamento: {
+                    ...resultado.rows[0],
+                    veterinario_nome: veterinario
+                        ? veterinario.nome
+                        : null
+                }
             });
 
         } catch (erro) {
@@ -261,9 +356,12 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                         pets.nome AS pet_nome,
                         pets.especie AS pet_especie,
                         pets.foto_url AS pet_foto_url,
-                        pets.avatar_modelo AS pet_avatar_modelo
+                        pets.avatar_modelo AS pet_avatar_modelo,
+                        veterinarians.nome AS veterinario_nome
                  FROM appointments
                  INNER JOIN pets ON pets.id = appointments.pet_id
+                 LEFT JOIN veterinarians
+                    ON veterinarians.id = appointments.veterinario_id
                  WHERE appointments.customer_id = $1
                    AND ($2::text IS NULL OR appointments.status = $2)
                  ORDER BY appointments.data_hora DESC`,
@@ -284,6 +382,10 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                 data_hora: linha.data_hora,
                 status: linha.status,
                 observacoes: linha.observacoes,
+                veterinario_id: linha.veterinario_id ?? null,
+                veterinario_nome: linha.veterinario_nome ?? null,
+                valor_consulta_centavos:
+                    linha.valor_consulta_centavos ?? null,
                 created_at: linha.created_at,
                 updated_at: linha.updated_at
             }));
@@ -353,7 +455,9 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                  WHERE id = $1 AND customer_id = $2
                    AND status IN ('aguardando_confirmacao', 'confirmado')
                  RETURNING id, pet_id, servico, data_hora, status,
-                           observacoes, created_at, updated_at`,
+                           observacoes, veterinario_id,
+                           valor_consulta_centavos,
+                           created_at, updated_at`,
                 [id, req.cliente.id]
             );
 
