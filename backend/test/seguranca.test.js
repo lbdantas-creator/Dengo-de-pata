@@ -323,8 +323,9 @@ test('cadastro com CPF_HMAC_KEY não grava CPF em texto e detecta ' +
     );
     assert.equal(conta.cpf_ultimos_digitos, '4725');
 
-    // Mesmo CPF, outro e-mail: duplicidade detectada pelo hash, com a
-    // mesma mensagem de antes.
+    // Mesmo CPF, outro e-mail: duplicidade detectada pelo hash, com
+    // a mensagem genérica que não diz se foi CPF ou e-mail
+    // (anti-enumeração, migração 015).
     const duplicado = await post(base, '/api/auth/register', {
         nome: 'Outra Pessoa',
         cpf: '52998224725',
@@ -333,10 +334,10 @@ test('cadastro com CPF_HMAC_KEY não grava CPF em texto e detecta ' +
         senha: 'senha-segura'
     });
     assert.equal(duplicado.status, 409);
-    assert.equal(
-        (await duplicado.json()).mensagem,
-        'Este CPF já possui uma conta.'
-    );
+    const corpoDuplicado = await duplicado.json();
+    assert.ok(!corpoDuplicado.mensagem.includes('CPF'));
+    assert.ok(!corpoDuplicado.mensagem.includes('e-mail já'));
+    assert.equal(corpoDuplicado.codigo, 'cadastro_nao_concluido');
 });
 
 test('cadastro sem CPF_HMAC_KEY mantém o comportamento antigo',

@@ -27,10 +27,30 @@ CREATE TABLE IF NOT EXISTS newsletter (
         )
     ),
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    -- Double opt-in (migração 015): a inscrição só vale depois de
+    -- confirmar pelo link do e-mail. Token de confirmação vale 48h
+    -- e é de uso único; o de descadastro não tem prazo e morre ao
+    -- descadastrar. Só os hashes ficam guardados.
+    status      VARCHAR(20) NOT NULL DEFAULT 'pendente'
+        CHECK (status IN ('pendente', 'confirmado', 'descadastrado')),
+    confirmado_em TIMESTAMPTZ,
+    descadastrado_em TIMESTAMPTZ,
+    token_confirmacao_hash CHAR(64),
+    token_confirmacao_expira_em TIMESTAMPTZ,
+    token_descadastro_hash CHAR(64),
 
-    -- Um cadastro por e-mail; a API responde 409 quando ele se repete.
+    -- Um cadastro por e-mail. A API responde genérico tanto para
+    -- e-mail novo quanto repetido (anti-enumeração).
     CONSTRAINT newsletter_email_unique UNIQUE (email)
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS newsletter_token_confirmacao_unique
+    ON newsletter (token_confirmacao_hash)
+    WHERE token_confirmacao_hash IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS newsletter_token_descadastro_unique
+    ON newsletter (token_descadastro_hash)
+    WHERE token_descadastro_hash IS NOT NULL;
 
 -- ==========================================================
 -- Contas: clientes, funcionários e dono
@@ -74,11 +94,21 @@ CREATE TABLE IF NOT EXISTS customers (
     ofertas_email    BOOLEAN NOT NULL DEFAULT FALSE,
     ofertas_whatsapp BOOLEAN NOT NULL DEFAULT FALSE,
     preferencias_comunicacao_atualizadas_em TIMESTAMPTZ,
+    -- Verificação de e-mail (migração 015): NULL = ainda não
+    -- confirmou pelo link. A conta funciona sem verificar; o
+    -- status fica visível no perfil, com reenvio. Funcionário
+    -- nasce verificado (criado pelo dono) e conta antiga foi
+    -- marcada verificada pela migração.
+    email_verificado_em TIMESTAMPTZ,
+    -- Exclusão LGPD (migração 015): carimbado quando a conta é
+    -- anonimizada. Conta anonimizada não entra mais e some das
+    -- listas da equipe.
+    anonimizado_em TIMESTAMPTZ,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
-    -- O nome desta constraint é usado pela API para distinguir, na resposta
-    -- 409, um CPF duplicado de um e-mail duplicado. CPFs nulos não
-    -- conflitam entre si no PostgreSQL.
+    -- CPFs nulos não conflitam entre si no PostgreSQL. No cadastro
+    -- público, duplicidade de CPF ou de e-mail responde a mesma
+    -- mensagem genérica (anti-enumeração).
     CONSTRAINT customers_cpf_unique UNIQUE (cpf),
     CONSTRAINT customers_email_unique UNIQUE (email)
 );
@@ -88,8 +118,7 @@ CREATE INDEX IF NOT EXISTS customers_email_lower_idx
     ON customers (LOWER(email));
 
 -- Um CPF (hash) por conta. Parcial porque contas sem hash (sem CPF ou
--- ainda não migradas) não devem conflitar entre si. O nome deste
--- índice é o que a API traduz para "Este CPF já possui uma conta.".
+-- ainda não migradas) não devem conflitar entre si.
 CREATE UNIQUE INDEX IF NOT EXISTS customers_cpf_hash_unique
     ON customers (cpf_hash)
     WHERE cpf_hash IS NOT NULL;
@@ -145,6 +174,30 @@ CREATE INDEX IF NOT EXISTS password_reset_tokens_customer_id_idx
 -- Acelera a limpeza dos tokens vencidos.
 CREATE INDEX IF NOT EXISTS password_reset_tokens_expires_at_idx
     ON password_reset_tokens (expires_at);
+
+-- ==========================================================
+-- Tokens de verificação de e-mail (link enviado no cadastro)
+-- ==========================================================
+CREATE TABLE IF NOT EXISTS email_verification_tokens (
+    id          BIGSERIAL PRIMARY KEY,
+    customer_id BIGINT NOT NULL
+        REFERENCES customers (id) ON DELETE CASCADE,
+    -- Somente o hash SHA-256 do token; o token em si vai no link.
+    token_hash  CHAR(64) NOT NULL,
+    -- O link vale por 24 horas a partir do pedido.
+    expires_at  TIMESTAMPTZ NOT NULL,
+    used_at     TIMESTAMPTZ,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT email_verification_tokens_token_hash_unique
+        UNIQUE (token_hash)
+);
+
+CREATE INDEX IF NOT EXISTS email_verification_tokens_customer_id_idx
+    ON email_verification_tokens (customer_id);
+
+CREATE INDEX IF NOT EXISTS email_verification_tokens_expires_at_idx
+    ON email_verification_tokens (expires_at);
 
 -- ==========================================================
 -- Pets dos clientes
@@ -261,6 +314,14 @@ CREATE TABLE IF NOT EXISTS appointments (
         CONSTRAINT appointments_modalidade_consulta_check
         CHECK (modalidade_consulta IS NULL
                OR modalidade_consulta IN ('presencial', 'teleconsulta')),
+    -- Foto do preço do serviço na hora de agendar (migração 015),
+    -- para todos os serviços: é ela que os pontos do Clube usam.
+    -- NULL em agendamento antigo sem foto ou sem valor calculável
+    -- (ex.: pet sem peso em serviço por porte).
+    valor_servico_centavos INTEGER
+        CONSTRAINT appointments_valor_servico_centavos_check
+        CHECK (valor_servico_centavos IS NULL
+               OR valor_servico_centavos > 0),
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -394,6 +455,10 @@ CREATE TABLE IF NOT EXISTS orders (
     -- o cancelamento devolver. É a trava contra baixar/devolver duas
     -- vezes.
     estoque_baixado       BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Chave de idempotência enviada pelo cliente (migração 015):
+    -- repetir o envio com a mesma chave devolve este pedido em
+    -- vez de criar outro. NULL em pedido sem chave/antigo.
+    chave_idempotencia    VARCHAR(120),
     created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
@@ -420,6 +485,10 @@ CREATE INDEX IF NOT EXISTS orders_status_idx
 
 CREATE INDEX IF NOT EXISTS orders_created_at_idx
     ON orders (created_at DESC);
+
+CREATE UNIQUE INDEX IF NOT EXISTS orders_idempotencia_unique
+    ON orders (customer_id, chave_idempotencia)
+    WHERE chave_idempotencia IS NOT NULL;
 
 -- Itens do pedido, com foto (snapshot) do produto no momento da
 -- compra: nome, marca, tamanho e preço ficam guardados aqui, mesmo que
@@ -711,3 +780,44 @@ CREATE INDEX IF NOT EXISTS notifications_customer_created_idx
 CREATE INDEX IF NOT EXISTS notifications_customer_nao_lidas_idx
     ON notifications (customer_id)
     WHERE lida = FALSE;
+
+
+-- ==========================================================
+-- Trilha de auditoria da equipe (migração 015)
+-- ==========================================================
+-- Quem confirmou/cancelou pedido ou agendamento, quem alterou
+-- preço, produto, serviço, funcionário, veterinário, área e
+-- configuração da loja. Detalhes mínimos, nunca dado pessoal.
+CREATE TABLE IF NOT EXISTS audit_log (
+    id                BIGSERIAL PRIMARY KEY,
+    actor_customer_id BIGINT
+        REFERENCES customers (id) ON DELETE SET NULL,
+    actor_role        VARCHAR(20),
+    acao              VARCHAR(80) NOT NULL,
+    entidade          VARCHAR(40) NOT NULL,
+    entidade_id       BIGINT,
+    detalhes          JSONB NOT NULL DEFAULT '{}',
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS audit_log_created_at_idx
+    ON audit_log (created_at DESC, id DESC);
+
+CREATE INDEX IF NOT EXISTS audit_log_entidade_idx
+    ON audit_log (entidade, entidade_id);
+
+CREATE INDEX IF NOT EXISTS audit_log_ator_idx
+    ON audit_log (actor_customer_id, created_at DESC);
+
+-- Índices das listas da equipe (paginação e período, migração 015).
+CREATE INDEX IF NOT EXISTS customers_role_created_idx
+    ON customers (role, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS orders_status_created_idx
+    ON orders (status, created_at DESC, id DESC);
+
+CREATE INDEX IF NOT EXISTS appointments_data_status_idx
+    ON appointments (data_hora, status);
+
+CREATE INDEX IF NOT EXISTS pets_created_idx
+    ON pets (created_at DESC);

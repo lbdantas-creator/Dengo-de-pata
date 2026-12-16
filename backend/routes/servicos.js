@@ -36,6 +36,8 @@ const {
     idValido,
     corpoValido
 } = require('../utils/validacao');
+const { validarDataUrlImagem } = require('../utils/imagem');
+const { registrarAuditoria } = require('../utils/auditoria');
 
 // Campos do contrato com o front, nesta ordem. created_at/updated_at
 // ficam no banco, fora da resposta.
@@ -52,8 +54,6 @@ const COBRADO_POR_SERVICO = ['atendimento', 'diaria', 'sessao'];
 // Teto do texto da foto: o mesmo da foto do pet (routes/pets.js).
 // Em base64, 400 mil caracteres são cerca de 300 KB de imagem.
 const IMAGEM_SERVICO_MAX_CARACTERES = 400 * 1024;
-const IMAGEM_SERVICO_DATA_URL =
-    /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 
 // Valida a foto do serviço. null/texto vazio remove a foto (valor
 // null). Fora isso, só URL https:// válida (sem credenciais embutidas
@@ -75,8 +75,12 @@ function validarImagemServico(valor) {
         return invalida;
     }
 
-    if (IMAGEM_SERVICO_DATA_URL.test(valor)) {
-        return { valor };
+    // Data URL: conteúdo conferido de verdade (magic bytes e
+    // dimensões), como a foto do pet.
+    if (valor.startsWith('data:')) {
+        return validarDataUrlImagem(valor).ok
+            ? { valor }
+            : invalida;
     }
 
     let url;
@@ -374,6 +378,23 @@ function criarRotasAdminServicos({ pool, exigirAutenticacao }) {
                     ]
                 );
 
+                await registrarAuditoria(pool, {
+                    ator: req.cliente,
+                    acao: 'servico_criado',
+                    entidade: 'servico',
+                    entidadeId: resultado.rows[0].id,
+                    detalhes: {
+                        preco_pequeno_centavos:
+                            resultado.rows[0].preco_pequeno_centavos,
+                        preco_medio_centavos:
+                            resultado.rows[0].preco_medio_centavos,
+                        preco_grande_centavos:
+                            resultado.rows[0].preco_grande_centavos,
+                        preco_fixo_centavos:
+                            resultado.rows[0].preco_fixo_centavos
+                    }
+                });
+
                 return res.status(201).json({
                     servico: resultado.rows[0]
                 });
@@ -439,6 +460,23 @@ function criarRotasAdminServicos({ pool, exigirAutenticacao }) {
                         mensagem: 'Serviço não encontrado.'
                     });
                 }
+
+                const precosAlterados = {};
+                for (const campo of CAMPOS_PRECO) {
+                    if (dados[campo] !== undefined) {
+                        precosAlterados[campo] = dados[campo];
+                    }
+                }
+
+                await registrarAuditoria(pool, {
+                    ator: req.cliente,
+                    acao: dados.ativo === false
+                        ? 'servico_desativado'
+                        : 'servico_editado',
+                    entidade: 'servico',
+                    entidadeId: id,
+                    detalhes: { campos, ...precosAlterados }
+                });
 
                 return res.status(200).json({
                     servico: resultado.rows[0]

@@ -38,6 +38,30 @@ require('dotenv').config({
 // Sem configuração, é melhor falhar na subida do servidor, com uma mensagem
 // clara, do que subir "funcionando" e só quebrar na primeira requisição.
 // A mensagem lista apenas os NOMES das variáveis faltantes, nunca valores.
+// Em produção, só DATABASE_URL (Neon, com SSL validado abaixo):
+// o conjunto DB_* é para o PostgreSQL local de desenvolvimento e
+// conecta sem SSL. DATABASE_URL com sslmode=disable também é
+// recusada aqui, mesmo que o server.js já confira (defesa em
+// profundidade: qualquer script que importe o pool fica protegido).
+if (process.env.NODE_ENV === 'production') {
+    if (!process.env.DATABASE_URL) {
+        throw new Error(
+            'Configuração de produção inválida: DATABASE_URL não ' +
+            'definida. Em produção o banco é o Neon, com SSL; o ' +
+            'conjunto DB_* local não é aceito. Veja ' +
+            'backend/.env.example.'
+        );
+    }
+
+    if (/sslmode=disable/i.test(process.env.DATABASE_URL)) {
+        throw new Error(
+            'Configuração de produção inválida: DATABASE_URL com ' +
+            'sslmode=disable. A conexão com o banco em produção ' +
+            'precisa de SSL.'
+        );
+    }
+}
+
 if (!process.env.DATABASE_URL) {
     const variaveisNecessarias = [
         'DB_HOST',

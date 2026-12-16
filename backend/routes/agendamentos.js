@@ -63,6 +63,11 @@ const {
     diaSemanaEHoraEmSalvador,
     validarModalidadeConsulta
 } = require('../utils/veterinarios');
+const { valorAgendamentoCentavos } = require('../utils/pontos');
+
+// Teto anti-abuso: agendamentos futuros ativos por conta
+// (aguardando confirmação ou confirmados, ainda por acontecer).
+const MAX_AGENDAMENTOS_FUTUROS = 10;
 
 const COLUNAS_AGENDAMENTO = `
     appointments.id,
@@ -73,6 +78,7 @@ const COLUNAS_AGENDAMENTO = `
     appointments.observacoes,
     appointments.veterinario_id,
     appointments.valor_consulta_centavos,
+    appointments.valor_servico_centavos,
     appointments.modalidade_consulta,
     appointments.created_at,
     appointments.updated_at
@@ -97,6 +103,28 @@ async function resolverServico(pool, nomeBruto) {
         [nome]
     );
     return resultado.rows.length ? resultado.rows[0].nome : null;
+}
+
+// Preços da tabela para a foto do valor do agendamento
+// (valor_servico_centavos, migração 015). Serviço fora da tabela
+// devolve null e o agendamento nasce sem foto (pontos caem na
+// conta antiga, pela tabela da hora de concluir).
+async function buscarPrecosServico(pool, nome) {
+    try {
+        const resultado = await pool.query(
+            `SELECT preco_pequeno_centavos, preco_medio_centavos,
+                    preco_grande_centavos, preco_fixo_centavos
+             FROM services
+             WHERE nome = $1`,
+            [nome]
+        );
+        return resultado.rows[0] || null;
+    } catch (erro) {
+        console.error(
+            'Erro ao buscar preço do serviço:', erro.message
+        );
+        return null;
+    }
 }
 
 function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
@@ -353,7 +381,7 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
             // O pet precisa ser do cliente e estar ativo. Pet de outra
             // pessoa responde igual a pet inexistente.
             const pet = await pool.query(
-                `SELECT id FROM pets
+                `SELECT id, peso_kg FROM pets
                  WHERE id = $1 AND customer_id = $2 AND ativo = TRUE`,
                 [petId, req.cliente.id]
             );
@@ -516,16 +544,62 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                 });
             }
 
+            // Teto de agendamentos futuros ativos por conta.
+            const futuros = await pool.query(
+                `SELECT COUNT(*)::int AS total FROM appointments
+                 WHERE customer_id = $1
+                   AND status IN ('aguardando_confirmacao',
+                       'confirmado')
+                   AND data_hora > NOW()`,
+                [req.cliente.id]
+            );
+
+            if (Number(futuros.rows[0].total) >=
+                MAX_AGENDAMENTOS_FUTUROS) {
+                return res.status(409).json({
+                    mensagem: `Você já tem ` +
+                        `${MAX_AGENDAMENTOS_FUTUROS} agendamentos ` +
+                        'futuros, que é o limite por conta. ' +
+                        'Cancele um deles ou fale com a Dengo ' +
+                        'de Pata.'
+                });
+            }
+
+            // Foto do preço do serviço na hora de agendar
+            // (migração 015), para TODOS os serviços: consulta
+            // pelo valor do veterinário (ou pelo tabelado, sem
+            // veterinário), fixo/"a partir de" pelo tabelado e
+            // por porte pelo peso atual do pet. É essa foto que
+            // os pontos do Clube usam; editar a tabela depois
+            // não muda agendamento já feito. Sem valor
+            // calculável (ex.: pet sem peso em serviço por
+            // porte), grava null e os pontos usam a tabela da
+            // hora de concluir, como antes.
+            const precos = veterinario
+                ? null
+                : await buscarPrecosServico(pool, servico);
+            const valorServicoCentavos = veterinario
+                ? veterinario.valor_consulta_centavos
+                : valorAgendamentoCentavos({
+                    servico,
+                    valor_consulta_centavos: null,
+                    valor_servico_centavos: null,
+                    peso_kg: pet.rows[0].peso_kg ?? null,
+                    ...(precos || {})
+                });
+
             const resultado = await pool.query(
                 `INSERT INTO appointments
                     (customer_id, pet_id, servico, data_hora, status,
                      observacoes, veterinario_id,
-                     valor_consulta_centavos, modalidade_consulta)
+                     valor_consulta_centavos, modalidade_consulta,
+                     valor_servico_centavos)
                  VALUES ($1, $2, $3, $4, 'aguardando_confirmacao', $5,
-                         $6, $7, $8)
+                         $6, $7, $8, $9)
                  RETURNING id, pet_id, servico, data_hora, status,
                            observacoes, veterinario_id,
                            valor_consulta_centavos,
+                           valor_servico_centavos,
                            modalidade_consulta,
                            created_at, updated_at`,
                 [
@@ -541,7 +615,8 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                     veterinario
                         ? veterinario.valor_consulta_centavos
                         : null,
-                    modalidadeConsulta
+                    modalidadeConsulta,
+                    valorServicoCentavos
                 ]
             );
 
@@ -638,6 +713,8 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                 veterinario_nome: linha.veterinario_nome ?? null,
                 valor_consulta_centavos:
                     linha.valor_consulta_centavos ?? null,
+                valor_servico_centavos:
+                    linha.valor_servico_centavos ?? null,
                 modalidade_consulta: linha.modalidade_consulta ?? null,
                 created_at: linha.created_at,
                 updated_at: linha.updated_at
@@ -710,6 +787,7 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                  RETURNING id, pet_id, servico, data_hora, status,
                            observacoes, veterinario_id,
                            valor_consulta_centavos,
+                           valor_servico_centavos,
                            modalidade_consulta,
                            created_at, updated_at`,
                 [id, req.cliente.id]
@@ -758,5 +836,6 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
 }
 
 module.exports = {
-    criarRotasAgendamentos
+    criarRotasAgendamentos,
+    MAX_AGENDAMENTOS_FUTUROS
 };

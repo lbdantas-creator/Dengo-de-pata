@@ -86,7 +86,8 @@ test('origem não autorizada é bloqueada com 403', async (t) => {
     assert.equal(resposta.status, 403);
 });
 
-test('newsletter válida cadastra e repetida responde 409', async (t) => {
+test('newsletter válida fica pendente e repetida responde igual ' +
+    '(double opt-in, migração 015)', async (t) => {
     const { base, pool } = await iniciarApi(t);
     const dados = {
         nome: 'Ellen',
@@ -96,11 +97,16 @@ test('newsletter válida cadastra e repetida responde 409', async (t) => {
     };
 
     const primeira = await post(base, '/api/newsletter', dados);
-    assert.equal(primeira.status, 201);
+    assert.equal(primeira.status, 202);
     assert.equal(pool.newsletter[0].email, 'ellen@exemplo.com');
+    // Sem confirmar pelo link do e-mail, a inscrição fica pendente.
+    assert.equal(pool.newsletter[0].status, 'pendente');
 
+    // Repetida: mesma resposta genérica, sem revelar que o
+    // e-mail já estava cadastrado.
     const repetida = await post(base, '/api/newsletter', dados);
-    assert.equal(repetida.status, 409);
+    assert.equal(repetida.status, 202);
+    assert.equal(pool.newsletter.length, 1);
 });
 
 test('newsletter inválida é rejeitada', async (t) => {

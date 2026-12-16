@@ -43,6 +43,7 @@ const {
     MODALIDADES_VETERINARIO,
     validarHorariosVeterinario
 } = require('../utils/veterinarios');
+const { registrarAuditoria } = require('../utils/auditoria');
 
 // Campos do contrato com o front, nesta ordem. created_at/updated_at
 // ficam no banco, fora da resposta.
@@ -257,6 +258,18 @@ function criarRotasAdminVeterinarios({ pool, exigirAutenticacao }) {
                     ]
                 );
 
+                await registrarAuditoria(pool, {
+                    ator: req.cliente,
+                    acao: 'veterinario_criado',
+                    entidade: 'veterinario',
+                    entidadeId: resultado.rows[0].id,
+                    detalhes: {
+                        valor_consulta_centavos:
+                            resultado.rows[0]
+                                .valor_consulta_centavos
+                    }
+                });
+
                 return res.status(201).json({
                     veterinario: resultado.rows[0]
                 });
@@ -329,6 +342,25 @@ function criarRotasAdminVeterinarios({ pool, exigirAutenticacao }) {
                     });
                 }
 
+                await registrarAuditoria(pool, {
+                    ator: req.cliente,
+                    acao: dados.ativo === false
+                        ? 'veterinario_desativado'
+                        : 'veterinario_editado',
+                    entidade: 'veterinario',
+                    entidadeId: id,
+                    detalhes: {
+                        campos,
+                        ...(dados.valor_consulta_centavos !==
+                            undefined
+                            ? {
+                                valor_consulta_centavos:
+                                    dados.valor_consulta_centavos
+                            }
+                            : {})
+                    }
+                });
+
                 return res.status(200).json({
                     veterinario: resultado.rows[0]
                 });
@@ -377,6 +409,14 @@ function criarRotasAdminVeterinarios({ pool, exigirAutenticacao }) {
                         mensagem: 'Veterinário não encontrado.'
                     });
                 }
+
+                await registrarAuditoria(pool, {
+                    ator: req.cliente,
+                    acao: 'veterinario_desativado',
+                    entidade: 'veterinario',
+                    entidadeId: id,
+                    detalhes: {}
+                });
 
                 return res.status(200).json({
                     mensagem: 'Veterinário desativado. Ele sai da ' +

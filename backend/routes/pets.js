@@ -16,6 +16,11 @@ const {
     corpoValido
 } = require('../utils/validacao');
 const { hojeEmSalvador } = require('../utils/agendamento');
+const { validarDataUrlImagem } = require('../utils/imagem');
+
+// Teto anti-abuso: pets ativos por conta. Quem tem mais animais
+// que isso fala com a loja; arquivar um pet libera vaga.
+const MAX_PETS_ATIVOS = 10;
 
 const ESPECIES = ['Cachorro', 'Gato', 'Outro'];
 const SEXOS = ['Macho', 'Fêmea'];
@@ -31,11 +36,11 @@ const COLUNAS_PET = `
 
 // Foto do pet: o site redimensiona/comprime no navegador e envia
 // como data URL de imagem. Só aceitamos esse formato (nada de URL
-// externa arbitrária) e com teto de tamanho do texto, para a foto
-// caber no banco sem virar arquivo gigante. null remove a foto.
+// externa arbitrária) e o conteúdo é conferido de verdade em
+// utils/imagem.js: base64 estrito, tamanho decodificado, magic
+// bytes do formato declarado e dimensões do cabeçalho. null
+// remove a foto.
 const FOTO_PET_MAX_CARACTERES = 400 * 1024;
-const FOTO_PET_PADRAO =
-    /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 
 // Modelos de avatar por raça, para pet sem foto: o site mostra a
 // ilustração do modelo escolhido. Lista fechada, espelhada no
@@ -55,7 +60,7 @@ function validarFotoPet(valor) {
     if (valor === null || valor === '') return { valor: null };
     if (typeof valor !== 'string' ||
         valor.length > FOTO_PET_MAX_CARACTERES ||
-        !FOTO_PET_PADRAO.test(valor)) {
+        !validarDataUrlImagem(valor).ok) {
         return {
             erro: 'A foto do pet deve ser uma imagem JPEG, PNG ou ' +
                 'WebP de até cerca de 300 KB. Tente outra foto.'
@@ -229,6 +234,21 @@ function criarRotasPets({ pool, exigirAutenticacao }) {
         }
 
         try {
+            const ativos = await pool.query(
+                `SELECT COUNT(*)::int AS total FROM pets
+                 WHERE customer_id = $1 AND ativo = TRUE`,
+                [req.cliente.id]
+            );
+
+            if (Number(ativos.rows[0].total) >= MAX_PETS_ATIVOS) {
+                return res.status(409).json({
+                    mensagem: `Você já tem ${MAX_PETS_ATIVOS} pets ` +
+                        'ativos cadastrados, que é o limite por ' +
+                        'conta. Arquive um pet ou fale com a ' +
+                        'Dengo de Pata.'
+                });
+            }
+
             const resultado = await pool.query(
                 `INSERT INTO pets
                     (customer_id, nome, especie, raca, sexo,
@@ -429,5 +449,6 @@ module.exports = {
     criarRotasPets,
     ESPECIES,
     SEXOS,
-    AVATARES_PET
+    AVATARES_PET,
+    MAX_PETS_ATIVOS
 };
