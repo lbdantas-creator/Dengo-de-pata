@@ -389,11 +389,6 @@ function navigateToSection(sectionId) {
         top: 0,
         behavior: "smooth"
     });
-
-    // Abrir o coração busca as notificações e marca todas como lidas.
-    if (sectionId === "notificacoes") {
-        carregarNotificacoesClube({ marcarAoAbrir: true });
-    }
 }
 
 
@@ -552,385 +547,18 @@ document.addEventListener("click", (event) => {
 
 
 /* =========================================================
-   10. NOTIFICAÇÕES DO CLIENTE (coração do cabeçalho)
+   10. ACESSO ÀS NOTIFICAÇÕES
 
-   Lista real de GET /api/notificacoes: agendamentos,
-   compras e demais avisos da conta, mais recentes
-   primeiro. O selo do coração mostra as não lidas.
+   O botão de notificações no cabeçalho abre o histórico
+   de avisos da conta.
 
-   Ao abrir a seção, as notificações são marcadas como
-   lidas no servidor (PATCH .../marcar-todas-lidas) e o
-   selo zera; o destaque visual das novas fica nesta
-   visualização para a cliente ver o que chegou. Tocar
-   numa notificação também a marca como lida
-   (PATCH /api/notificacoes/:id/lida) e tira o destaque.
-
-   Estados honestos: carregando, vazio, deslogado (401),
-   conta da equipe (403) e erro com "Tentar de novo".
-   Nenhuma notificação é inventada no navegador.
+   Futuramente, essa seção receberá notificações reais sobre:
+   - Compras e pagamentos.
+   - Agendamentos.
+   - Pontos recebidos ou utilizados.
+   - Assinatura Premium.
+   - Respostas da equipe de atendimento.
 ========================================================= */
-
-let notificacoesClube = [];
-let estadoNotificacoesClube = "carregando";
-let naoLidasNotificacoesClube = 0;
-let tokenNotificacoesClube = 0;
-
-function atualizarSeloNotificacoes() {
-
-    if (!notificationCount) return;
-
-    const total = Math.max(0, naoLidasNotificacoesClube);
-    notificationCount.hidden = total === 0;
-    notificationCount.textContent = total > 99 ? "99+" : String(total);
-
-    if (notificationButton) {
-        notificationButton.setAttribute(
-            "aria-label",
-            total === 0
-                ? "Notificações"
-                : `Notificações, ${total} não ` +
-                    (total === 1 ? "lida" : "lidas")
-        );
-    }
-
-    const botaoMarcarTodas = document.getElementById(
-        "markAllNotificationsRead"
-    );
-    if (botaoMarcarTodas) {
-        botaoMarcarTodas.hidden =
-            !(estadoNotificacoesClube === "ok" && total > 0);
-    }
-}
-
-function avisarNotificacoes(texto) {
-
-    const aviso = document.getElementById("notificationsStatus");
-    if (!aviso) return;
-    aviso.textContent = texto || "";
-    aviso.hidden = !texto;
-}
-
-function formatarDataNotificacao(valor) {
-
-    const data = new Date(valor);
-    if (Number.isNaN(data.getTime())) return "";
-
-    const dia = new Intl.DateTimeFormat("pt-BR", {
-        timeZone: "America/Bahia",
-        day: "2-digit",
-        month: "short",
-        year: "numeric"
-    }).format(data);
-    const hora = new Intl.DateTimeFormat("pt-BR", {
-        timeZone: "America/Bahia",
-        hour: "2-digit",
-        minute: "2-digit"
-    }).format(data);
-
-    return `${dia} às ${hora}`;
-}
-
-function iconeNotificacao(tipo) {
-
-    const caminhos = {
-        agendamento: [
-            "M5 5h14v15H5z", "M5 10h14", "M9 3v4", "M15 3v4"
-        ],
-        compra: [
-            "M5 8h14l-1.2 11H6.2z", "M9 8V6a3 3 0 0 1 6 0v2"
-        ],
-        coracao: [
-            "M12 20.5C7 16.5 3.5 13.3 3.5 9.6 3.5 7 5.5 5 8 5" +
-            "c1.6 0 3.1.8 4 2.1C12.9 5.8 14.4 5 16 5c2.5 0 " +
-            "4.5 2 4.5 4.6 0 3.7-3.5 6.9-8.5 10.9z"
-        ]
-    };
-    const texto = String(tipo || "").toLocaleLowerCase("pt-BR");
-    const chave = /agend|consulta|servi/.test(texto)
-        ? "agendamento"
-        : /compra|pedido/.test(texto)
-            ? "compra"
-            : "coracao";
-
-    const svg = document.createElementNS(
-        "http://www.w3.org/2000/svg", "svg"
-    );
-    svg.setAttribute("class", "icone-svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("fill", "none");
-    svg.setAttribute("stroke", "currentColor");
-    svg.setAttribute("stroke-width", "2");
-    svg.setAttribute("stroke-linecap", "round");
-    svg.setAttribute("stroke-linejoin", "round");
-    svg.setAttribute("aria-hidden", "true");
-    svg.setAttribute("focusable", "false");
-    caminhos[chave].forEach(d => {
-        const caminho = document.createElementNS(
-            "http://www.w3.org/2000/svg", "path"
-        );
-        caminho.setAttribute("d", d);
-        svg.appendChild(caminho);
-    });
-    return svg;
-}
-
-function estadoVazioNotificacoes(titulo, texto, acao) {
-
-    const caixa = document.createElement("div");
-    caixa.className = "notifications-empty";
-
-    const icone = document.createElement("div");
-    icone.className = "notifications-empty-icon";
-    icone.appendChild(iconeNotificacao("coracao"));
-
-    const cabecalho = document.createElement("h3");
-    cabecalho.textContent = titulo;
-
-    const paragrafo = document.createElement("p");
-    paragrafo.textContent = texto;
-
-    caixa.append(icone, cabecalho, paragrafo);
-    if (acao) caixa.appendChild(acao);
-    return caixa;
-}
-
-function renderizarNotificacoes() {
-
-    const lista = document.getElementById("notificationsList");
-    if (!lista) return;
-    lista.replaceChildren();
-
-    if (estadoNotificacoesClube === "carregando") {
-        const carregando = document.createElement("p");
-        carregando.className = "notifications-loading";
-        carregando.textContent = "Carregando suas notificações...";
-        lista.appendChild(carregando);
-        return;
-    }
-
-    if (estadoNotificacoesClube === "deslogado") {
-        const entrar = document.createElement("a");
-        entrar.className = "notifications-action";
-        entrar.href = "../index.html";
-        entrar.textContent = "Entrar na minha conta";
-        lista.appendChild(estadoVazioNotificacoes(
-            "Entre para ver suas notificações",
-            "Suas notificações de agendamentos e compras " +
-                "aparecem aqui depois que você entra na sua conta.",
-            entrar
-        ));
-        return;
-    }
-
-    if (estadoNotificacoesClube === "equipe") {
-        lista.appendChild(estadoVazioNotificacoes(
-            "Notificações do cliente",
-            "Esta área mostra as notificações da conta do " +
-                "cliente. Contas da equipe não recebem " +
-                "notificações de agendamento e compra aqui."
-        ));
-        return;
-    }
-
-    if (estadoNotificacoesClube === "erro") {
-        const tentar = document.createElement("button");
-        tentar.type = "button";
-        tentar.className = "notifications-action";
-        tentar.textContent = "Tentar de novo";
-        tentar.addEventListener("click", () =>
-            carregarNotificacoesClube({ marcarAoAbrir: true }));
-        lista.appendChild(estadoVazioNotificacoes(
-            "Não foi possível carregar suas notificações",
-            "Confira sua conexão e tente de novo. " +
-                "Nada foi apagado da sua conta.",
-            tentar
-        ));
-        return;
-    }
-
-    if (notificacoesClube.length === 0) {
-        lista.appendChild(estadoVazioNotificacoes(
-            "Você ainda não tem notificações.",
-            "Quando você agendar um serviço ou fizer uma " +
-                "compra, o aviso aparece aqui no coração."
-        ));
-        return;
-    }
-
-    notificacoesClube.forEach(notificacao => {
-        const item = document.createElement("button");
-        item.type = "button";
-        item.className = "notification-item" +
-            (notificacao.novaNestaVisualizacao ? " nao-lida" : "");
-
-        const icone = document.createElement("span");
-        icone.className = "notification-item-icon";
-        icone.appendChild(iconeNotificacao(notificacao.tipo));
-
-        const conteudo = document.createElement("span");
-        conteudo.className = "notification-item-content";
-
-        const linhaTitulo = document.createElement("span");
-        linhaTitulo.className = "notification-item-title";
-        const titulo = String(notificacao.titulo || "Notificação");
-        linhaTitulo.textContent =
-            titulo.charAt(0).toLocaleUpperCase("pt-BR") +
-            titulo.slice(1);
-
-        if (notificacao.novaNestaVisualizacao) {
-            const etiqueta = document.createElement("span");
-            etiqueta.className = "notification-new-tag";
-            etiqueta.textContent = "Nova";
-            linhaTitulo.appendChild(etiqueta);
-        }
-
-        const mensagem = document.createElement("span");
-        mensagem.className = "notification-item-message";
-        mensagem.textContent = String(notificacao.mensagem || "");
-
-        const data = document.createElement("span");
-        data.className = "notification-item-date";
-        data.textContent =
-            formatarDataNotificacao(notificacao.created_at);
-
-        conteudo.append(linhaTitulo, mensagem, data);
-        item.append(icone, conteudo);
-        item.addEventListener("click", () =>
-            marcarNotificacaoLida(notificacao, item));
-        lista.appendChild(item);
-    });
-}
-
-async function marcarTodasNotificacoesLidas(limparDestaque) {
-
-    if (naoLidasNotificacoesClube === 0) return true;
-
-    try {
-        const resposta = await fetch(
-            API_BASE_URL_CLUBE +
-                "/api/notificacoes/marcar-todas-lidas",
-            { method: "PATCH", credentials: "include" }
-        );
-        if (!resposta.ok) throw new Error("marcar-todas");
-
-        notificacoesClube.forEach(n => { n.lida = true; });
-        naoLidasNotificacoesClube = 0;
-        avisarNotificacoes("");
-        if (limparDestaque) {
-            notificacoesClube.forEach(n => {
-                n.novaNestaVisualizacao = false;
-            });
-            renderizarNotificacoes();
-        }
-        atualizarSeloNotificacoes();
-        return true;
-    } catch (erro) {
-        console.error("Erro ao marcar notificações como lidas:", erro);
-        avisarNotificacoes(
-            "Não foi possível marcar as notificações como " +
-            "lidas agora. Toque em “Marcar todas como lidas” " +
-            "para tentar de novo."
-        );
-        atualizarSeloNotificacoes();
-        return false;
-    }
-}
-
-async function marcarNotificacaoLida(notificacao, item) {
-
-    const tirarDestaque = () => {
-        notificacao.novaNestaVisualizacao = false;
-        item.classList.remove("nao-lida");
-        const etiqueta = item.querySelector(".notification-new-tag");
-        if (etiqueta) etiqueta.remove();
-    };
-
-    if (notificacao.lida) {
-        tirarDestaque();
-        return;
-    }
-
-    try {
-        const resposta = await fetch(
-            API_BASE_URL_CLUBE + "/api/notificacoes/" +
-                encodeURIComponent(notificacao.id) + "/lida",
-            { method: "PATCH", credentials: "include" }
-        );
-        if (!resposta.ok) throw new Error("marcar-lida");
-
-        notificacao.lida = true;
-        naoLidasNotificacoesClube = Math.max(
-            0, naoLidasNotificacoesClube - 1
-        );
-        avisarNotificacoes("");
-        tirarDestaque();
-        atualizarSeloNotificacoes();
-    } catch (erro) {
-        console.error("Erro ao marcar notificação como lida:", erro);
-        avisarNotificacoes(
-            "Não foi possível marcar esta notificação como " +
-            "lida agora. Tente de novo em instantes."
-        );
-    }
-}
-
-async function carregarNotificacoesClube(opcoes) {
-
-    const marcarAoAbrir = Boolean(opcoes && opcoes.marcarAoAbrir);
-    const meuToken = ++tokenNotificacoesClube;
-
-    if (notificacoesClube.length === 0 &&
-        estadoNotificacoesClube !== "ok") {
-        estadoNotificacoesClube = "carregando";
-        renderizarNotificacoes();
-    }
-
-    try {
-        const resposta = await fetch(
-            API_BASE_URL_CLUBE + "/api/notificacoes",
-            { credentials: "include" }
-        );
-        if (meuToken !== tokenNotificacoesClube) return;
-
-        if (resposta.status === 401) {
-            estadoNotificacoesClube = "deslogado";
-            notificacoesClube = [];
-            naoLidasNotificacoesClube = 0;
-        } else if (resposta.status === 403) {
-            estadoNotificacoesClube = "equipe";
-            notificacoesClube = [];
-            naoLidasNotificacoesClube = 0;
-        } else {
-            if (!resposta.ok) throw new Error("notificacoes");
-            const dados = await resposta.json();
-            if (meuToken !== tokenNotificacoesClube) return;
-
-            notificacoesClube = (dados.notificacoes || []).map(n => ({
-                ...n,
-                novaNestaVisualizacao: !n.lida
-            }));
-            naoLidasNotificacoesClube =
-                typeof dados.nao_lidas === "number"
-                    ? dados.nao_lidas
-                    : notificacoesClube.filter(n => !n.lida).length;
-            estadoNotificacoesClube = "ok";
-            avisarNotificacoes("");
-        }
-    } catch (erro) {
-        if (meuToken !== tokenNotificacoesClube) return;
-        console.error("Erro ao carregar notificações:", erro);
-        estadoNotificacoesClube = "erro";
-    }
-
-    renderizarNotificacoes();
-    atualizarSeloNotificacoes();
-
-    // Abrir a lista marca todas como lidas no servidor e
-    // zera o selo, mantendo o destaque nesta visualização.
-    if (marcarAoAbrir && estadoNotificacoesClube === "ok") {
-        await marcarTodasNotificacoesLidas(false);
-    }
-}
 
 function openNotifications() {
 
@@ -942,19 +570,6 @@ if (notificationButton) {
 
     notificationButton.addEventListener("click", openNotifications);
 }
-
-// Ao voltar para a página (ex.: depois de comprar no site
-// principal), atualiza a lista e o selo sem polling.
-document.addEventListener("visibilitychange", () => {
-
-    if (document.visibilityState !== "visible") return;
-    const secao = document.getElementById("notificacoes");
-    carregarNotificacoesClube({
-        marcarAoAbrir: Boolean(
-            secao && secao.classList.contains("active")
-        )
-    });
-});
 
 
 /* =========================================================
@@ -2279,11 +1894,12 @@ if (retryNotificationPreferences) {
 /* =========================================================
    21. MARCAR NOTIFICAÇÕES COMO LIDAS
 
-   O botão marca todas como lidas no servidor, limpa o
-   destaque da lista e zera o selo do coração. Abrir a
-   seção já faz isso mantendo o destaque da visualização;
-   este botão serve para limpar de vez ou tentar de novo
-   se a marcação automática falhar.
+   O botão permite solicitar que todas as notificações sejam
+   marcadas como lidas.
+
+   Quando o backend estiver integrado, será necessário
+   atualizar o histórico do cliente e também a quantidade
+   de notificações não lidas exibida no cabeçalho.
 ========================================================= */
 
 const markAllNotificationsRead = document.getElementById(
@@ -2294,7 +1910,10 @@ const markAllNotificationsRead = document.getElementById(
 if (markAllNotificationsRead) {
 
     markAllNotificationsRead.addEventListener("click", () => {
-        marcarTodasNotificacoesLidas(true);
+
+        alert(
+            "O histórico de notificações ainda não está conectado ao sistema da Dengo."
+        );
     });
 }
 
@@ -2322,11 +1941,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
 
     // Exibe a lista de pets ou a mensagem de lista vazia.
-    loadPetsClube();
-    carregarAgendaClube();
-    carregarNotificacoesClube();
     carregarComprasClube();
     carregarPontosClube();
+    loadPetsClube();
+    carregarAgendaClube();
 
 
     // Define a página inicial como a primeira seção exibida.
@@ -3175,7 +2793,6 @@ if (consultationForm) {
             horarioConsultaClube = null;
             atualizarHorariosConsultaClube();
             carregarAgendaClube();
-            carregarNotificacoesClube();
         } catch (erro) {
             console.error("Erro ao solicitar consulta:", erro);
             avisar(erro.message +
