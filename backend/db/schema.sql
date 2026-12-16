@@ -136,6 +136,8 @@ CREATE TABLE IF NOT EXISTS appointments (
     pet_id      BIGINT NOT NULL
         REFERENCES pets (id) ON DELETE CASCADE,
     servico     VARCHAR(60) NOT NULL CHECK (servico IN (
+        'Banho',
+        'Tosa',
         'Banho e tosa',
         'Tosa higiênica',
         'Hidratação e estética',
@@ -374,3 +376,95 @@ CREATE TABLE IF NOT EXISTS store_settings (
 INSERT INTO store_settings (id, whatsapp_loja)
 VALUES (1, '5574981119595')
 ON CONFLICT (id) DO NOTHING;
+
+-- ==========================================================
+-- Serviços com preços por porte
+-- ==========================================================
+-- Cada serviço precifica de um jeito só:
+-- - por porte: preco_pequeno/medio/grande_centavos (banho, tosa...);
+-- - fixo: preco_fixo_centavos (consulta, adestramento);
+-- - "a partir de": preco_fixo_centavos com a_partir_de = TRUE
+--   (vacinação, cujo valor final depende da vacina).
+-- cobrado_por diz a que o preço se refere: 'atendimento' (avulso),
+-- 'diaria' (creche) ou 'sessao' (adestramento). especie diz para quem
+-- o serviço é: 'caes', 'gatos' ou 'caes_e_gatos'. Serviço inativo
+-- (ativo = FALSE) some da vitrine pública,
+-- mas continua visível para a equipe. Preço só o dono altera.
+CREATE TABLE IF NOT EXISTS services (
+    id                      BIGSERIAL PRIMARY KEY,
+    nome                    VARCHAR(80) NOT NULL,
+    descricao               VARCHAR(1000),
+    -- Para quem é o serviço, como nos filtros da Central do lojista.
+    especie                 VARCHAR(20) NOT NULL DEFAULT 'caes_e_gatos'
+        CHECK (especie IN ('caes', 'gatos', 'caes_e_gatos')),
+    -- A que o preço se refere: atendimento avulso, diária ou sessão.
+    cobrado_por             VARCHAR(20) NOT NULL DEFAULT 'atendimento'
+        CHECK (cobrado_por IN ('atendimento', 'diaria', 'sessao')),
+    -- Preços em centavos (4500 = R$ 45,00), para não ter erro de
+    -- arredondamento de ponto flutuante com dinheiro.
+    preco_pequeno_centavos  INTEGER
+        CHECK (preco_pequeno_centavos IS NULL
+            OR preco_pequeno_centavos >= 0),
+    preco_medio_centavos    INTEGER
+        CHECK (preco_medio_centavos IS NULL
+            OR preco_medio_centavos >= 0),
+    preco_grande_centavos   INTEGER
+        CHECK (preco_grande_centavos IS NULL
+            OR preco_grande_centavos >= 0),
+    preco_fixo_centavos     INTEGER
+        CHECK (preco_fixo_centavos IS NULL
+            OR preco_fixo_centavos >= 0),
+    a_partir_de             BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Duração típica em minutos, para a vitrine e a agenda.
+    duracao_min             INTEGER
+        CHECK (duracao_min IS NULL OR duracao_min > 0),
+    ativo                   BOOLEAN NOT NULL DEFAULT TRUE,
+    -- Posição na vitrine (menor aparece primeiro).
+    ordem                   INTEGER NOT NULL DEFAULT 0,
+    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT services_nome_unique UNIQUE (nome)
+);
+
+-- Acelera a vitrine pública (ativos, na ordem de exibição).
+CREATE INDEX IF NOT EXISTS services_ativo_ordem_idx
+    ON services (ativo, ordem, id);
+
+-- Seed com a tabela aprovada pela dona. ON CONFLICT DO NOTHING para
+-- nunca sobrescrever preço editado depois.
+INSERT INTO services
+    (nome, descricao, especie, cobrado_por, preco_pequeno_centavos,
+     preco_medio_centavos, preco_grande_centavos, preco_fixo_centavos,
+     a_partir_de, duracao_min, ordem)
+VALUES
+    ('Banho',
+     'Banho completo com shampoo próprio para pets e secagem.',
+     'caes', 'atendimento', 4500, 6000, 7500, NULL, FALSE, 60, 1),
+    ('Tosa',
+     'Tosa no estilo escolhido pelo tutor.',
+     'caes', 'atendimento', 6000, 7500, 9000, NULL, FALSE, 60, 2),
+    ('Banho e tosa',
+     'Banho completo e tosa no mesmo atendimento.',
+     'caes', 'atendimento', 8500, 10500, 12500, NULL, FALSE, 90, 3),
+    ('Tosa higiênica',
+     'Tosa das patinhas e das áreas íntimas.',
+     'caes', 'atendimento', 3500, 4500, 5500, NULL, FALSE, 30, 4),
+    ('Hidratação e estética',
+     'Hidratação da pelagem e cuidados de estética.',
+     'caes', 'atendimento', 5000, 6500, 8000, NULL, FALSE, 60, 5),
+    ('Consulta veterinária',
+     'Avaliação clínica com o veterinário.',
+     'caes_e_gatos', 'atendimento', NULL, NULL, NULL, 12000, FALSE,
+     40, 6),
+    ('Vacinação',
+     'Aplicação de vacinas conforme a carteirinha do pet.',
+     'caes_e_gatos', 'atendimento', NULL, NULL, NULL, 8000, TRUE,
+     20, 7),
+    ('Creche/Day Care',
+     'Um dia de creche com brincadeiras e socialização.',
+     'caes_e_gatos', 'diaria', 6000, 7000, 8000, NULL, FALSE, NULL, 8),
+    ('Adestramento',
+     'Sessão de adestramento com treinador.',
+     'caes_e_gatos', 'sessao', NULL, NULL, NULL, 10000, FALSE, 60, 9)
+ON CONFLICT (nome) DO NOTHING;

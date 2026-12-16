@@ -17,6 +17,8 @@ const FUSO_HORARIO = 'America/Bahia';
 // Serviços que podem ser agendados nesta entrega. A lista é fechada: o
 // banco também a reforça com um CHECK, e qualquer outro valor é rejeitado.
 const SERVICOS_AGENDAMENTO = [
+    'Banho',
+    'Tosa',
     'Banho e tosa',
     'Tosa higiênica',
     'Hidratação e estética',

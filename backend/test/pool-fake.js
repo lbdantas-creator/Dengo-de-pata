@@ -18,6 +18,7 @@ class PoolFake {
         this.pedidos = [];
         this.itensPedido = [];
         this.areasEntrega = [];
+        this.servicos = [];
         // Linha única de configurações; null simula banco sem a linha
         // (a API usa o padrão: retirada ativa e WhatsApp da dona).
         this.configuracaoLoja = null;
@@ -29,7 +30,8 @@ class PoolFake {
             produtos: 1,
             pedidos: 1,
             itensPedido: 1,
-            areasEntrega: 1
+            areasEntrega: 1,
+            servicos: 1
         };
     }
 
@@ -900,6 +902,103 @@ class PoolFake {
                     }]
                     : []
             };
+        }
+
+        // ---------- serviços com preços por porte ----------
+        // A consulta real seleciona só os campos do contrato; o falso
+        // projeta os mesmos, sem created_at/updated_at.
+        if (consulta.includes('FROM services') ||
+            consulta.startsWith('INSERT INTO services') ||
+            consulta.startsWith('UPDATE services')) {
+            const projetar = servico => ({
+                id: servico.id,
+                nome: servico.nome,
+                descricao: servico.descricao ?? null,
+                especie: servico.especie ?? 'caes_e_gatos',
+                cobrado_por: servico.cobrado_por ?? 'atendimento',
+                preco_pequeno_centavos:
+                    servico.preco_pequeno_centavos ?? null,
+                preco_medio_centavos:
+                    servico.preco_medio_centavos ?? null,
+                preco_grande_centavos:
+                    servico.preco_grande_centavos ?? null,
+                preco_fixo_centavos: servico.preco_fixo_centavos ?? null,
+                a_partir_de: servico.a_partir_de === true,
+                duracao_min: servico.duracao_min ?? null,
+                ativo: servico.ativo !== false,
+                ordem: servico.ordem ?? 0
+            });
+            const ordenados = lista => [...lista]
+                .sort((a, b) =>
+                    (a.ordem ?? 0) - (b.ordem ?? 0) || a.id - b.id)
+                .map(projetar);
+
+            if (consulta.startsWith('INSERT INTO services')) {
+                const [nome, descricao, especie, cobrado_por,
+                    preco_pequeno_centavos, preco_medio_centavos,
+                    preco_grande_centavos, preco_fixo_centavos,
+                    a_partir_de, duracao_min, ativo, ordem] = params;
+
+                if (this.servicos.some(item => item.nome === nome)) {
+                    throw this.erroDuplicado('services_nome_unique');
+                }
+
+                const servico = {
+                    id: this.novoId('servicos'),
+                    nome,
+                    descricao,
+                    especie,
+                    cobrado_por,
+                    preco_pequeno_centavos,
+                    preco_medio_centavos,
+                    preco_grande_centavos,
+                    preco_fixo_centavos,
+                    a_partir_de,
+                    duracao_min,
+                    ativo,
+                    ordem,
+                    created_at: new Date(),
+                    updated_at: new Date()
+                };
+                this.servicos.push(servico);
+
+                return { rows: [projetar(servico)] };
+            }
+
+            if (consulta.startsWith('UPDATE services')) {
+                const [id] = params;
+                const servico = this.servicos.find(item => item.id === id);
+
+                if (!servico) {
+                    return { rows: [] };
+                }
+
+                const copia = { ...servico };
+                this.aplicarUpdate(copia, consulta, params, 2);
+
+                if (this.servicos.some(outro =>
+                    outro.id !== id && outro.nome === copia.nome
+                )) {
+                    throw this.erroDuplicado('services_nome_unique');
+                }
+
+                Object.assign(servico, copia);
+                return { rows: [projetar(servico)] };
+            }
+
+            // Vitrine pública: só ativos.
+            if (consulta.includes('WHERE ativo = TRUE')) {
+                return {
+                    rows: ordenados(
+                        this.servicos.filter(
+                            servico => servico.ativo !== false
+                        )
+                    )
+                };
+            }
+
+            // Equipe: todos, na mesma ordem.
+            return { rows: ordenados(this.servicos) };
         }
 
         // ---------- administração ----------

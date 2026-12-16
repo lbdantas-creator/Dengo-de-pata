@@ -24,6 +24,10 @@ const {
     criarRotasEntregas,
     criarRotasAdminEntregas
 } = require('./routes/entregas');
+const {
+    criarRotasServicos,
+    criarRotasAdminServicos
+} = require('./routes/servicos');
 
 function criarApp({ pool }) {
     // Cria a aplicação
@@ -103,8 +107,11 @@ function criarApp({ pool }) {
     app.use('/api/pedidos', criarRotasPedidos({ pool, exigirAutenticacao }));
     app.use('/api/entregas', criarRotasEntregas({ pool }));
 
+    // Serviços com preços por porte (vitrine pública)
+    app.use('/api/servicos', criarRotasServicos({ pool }));
+
     // Áreas do dono e do funcionário (agenda, equipe e resumo), mais os
-    // pedidos e as entregas da Central do lojista
+    // pedidos, as entregas e os serviços da Central do lojista
     app.use(
         '/api/admin/pedidos',
         criarRotasAdminPedidos({ pool, exigirAutenticacao })
@@ -112,6 +119,10 @@ function criarApp({ pool }) {
     app.use(
         '/api/admin/entregas',
         criarRotasAdminEntregas({ pool, exigirAutenticacao })
+    );
+    app.use(
+        '/api/admin/servicos',
+        criarRotasAdminServicos({ pool, exigirAutenticacao })
     );
     app.use('/api/admin', criarRotasAdmin({ pool, exigirAutenticacao }));
 
