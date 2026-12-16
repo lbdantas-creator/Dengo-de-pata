@@ -66,9 +66,7 @@
                     aria-label="Notificações"
                 >
                     <svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20.5C7 16.5 3.5 13.3 3.5 9.6 3.5 7 5.5 5 8 5c1.6 0 3.1.8 4 2.1C12.9 5.8 14.4 5 16 5c2.5 0 4.5 2 4.5 4.6 0 3.7-3.5 6.9-8.5 10.9z"/></svg>
-                    <span class="notification-count" id="notificationCount">
-                        2
-                    </span>
+                    <span class="notification-count" id="notificationCount" hidden></span>
                 </button>
 
             </div>
@@ -1674,26 +1672,16 @@
                 <button
                     type="button"
                     id="markAllNotificationsRead"
+                    hidden
                 >
                     Marcar todas como lidas
                 </button>
 
-                <div class="notifications-list" id="notificationsList">
+                <p class="notifications-status" id="notificationsStatus" role="status" hidden></p>
 
-                <div class="notifications-empty">
-                    <div class="notifications-empty-icon">
-                        <span><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20.5C7 16.5 3.5 13.3 3.5 9.6 3.5 7 5.5 5 8 5c1.6 0 3.1.8 4 2.1C12.9 5.8 14.4 5 16 5c2.5 0 4.5 2 4.5 4.6 0 3.7-3.5 6.9-8.5 10.9z"/></svg></span>
-                    </div>
-
-                    <h3>Tudo tranquilo por aqui!</h3>
-
-                    <p>
-                        Quando houver novidades sobre seus pets,
-                        agendamentos, compras ou pontos, elas aparecerão aqui.
-                    </p>
+                <div class="notifications-list" id="notificationsList" aria-live="polite">
+                    <p class="notifications-loading">Carregando suas notificações...</p>
                 </div>
-
-            </div>
 
                 <section class="notification-preferences">
 
