@@ -4949,3 +4949,1407 @@ h2 {
 .modelo-pet svg { width: 52px; height: 52px; border-radius: 50%; }
 .modelo-pet:hover { border-color: var(--color-accent); }
 .modelo-pet.selecionado { border-color: var(--color-green); background: var(--color-beige); }
+
+
+/* ==========================================================
+   RESPONSIVIDADE DO INDEX — 360px, 390px, 768px e desktop
+   ----------------------------------------------------------
+   Bloco final, pensado para vencer as regras acima sem
+   reescrevê-las. Auditoria que motivou cada grupo:
+   - cabeçalho quebrava em 3 linhas no celular (logo + sacola
+     + Entrar/perfil + "Agendar um cuidado" + navegação de
+     10px), por isso vira menu móvel até 900px;
+   - a tabela de preços tinha min-width: 550px (rolagem
+     horizontal dentro da seção em 360px);
+   - campos com fonte de 12–13px faziam o iOS dar zoom ao
+     focar; no móvel todos ficam com 16px;
+   - alvos de toque de 24–38px (sacola, "+", quantidades,
+     fechar janelas, links do rodapé) sobem para 44px+;
+   - imagens com altura fixa viram proporção (aspect-ratio)
+     para não distorcer nem cortar em telas estreitas;
+   - o h2 global com !important anulava os tamanhos das
+     janelas (agendamento, checkout, login/cadastro).
+   Identidade preservada: Barlow Condensed + DM Sans, paleta
+   creme/bege/verde/marrom e caixa normal, sem caps lock.
+   ========================================================== */
+
+/* ---------- Base: vale para todas as larguras ---------- */
+
+html,
+body {
+    overflow-x: hidden;
+    overflow-x: clip;
+}
+
+img,
+iframe,
+video,
+svg {
+    max-width: 100%;
+}
+
+img {
+    height: auto;
+}
+
+/* Textos longos (e-mails, nomes de produto, endereços) quebram
+   dentro do cartão em vez de empurrar a página para o lado. */
+p,
+li,
+td,
+th,
+h1,
+h2,
+h3,
+button,
+a,
+span,
+strong,
+small,
+label {
+    overflow-wrap: break-word;
+}
+
+/* Filhos de grades e flex podem encolher abaixo do conteúdo. */
+.grade-produtos > *,
+.grade-servicos > *,
+.grade-checkout > *,
+.grade-endereco > *,
+.grade-agendamento > *,
+.grade-contato > *,
+.about-grid > *,
+.hospedagem > *,
+.avaliacoes > *,
+.organizacao-faq > *,
+.newsletter > *,
+.conteudo-rodape > *,
+.planos-clube > *,
+.etapas-checkout > *,
+.acoes-header > *,
+.item-carrinho > *,
+.produto-inferior > *,
+.linha-resumo-checkout > *,
+.cabecalho-checkout > *,
+.cabecalho-agendamento > *,
+.foto-pet-agendamento > * {
+    min-width: 0;
+}
+
+/* Âncoras não ficam escondidas atrás do cabeçalho fixo. */
+main section[id],
+.dengo-atalhos[id] {
+    scroll-margin-top: 104px;
+}
+
+/* Botão do menu móvel e atalho de agendamento dentro dele:
+   só existem em telas estreitas (media query de 900px). */
+.botao-menu-movel {
+    display: none;
+}
+
+.navegacao .link-agendar-movel {
+    display: none;
+}
+
+/* Sugestões de endereço do táxi pet (geradas pelo script.js,
+   até aqui sem estilo): lista contida, sem estourar a janela. */
+.campo-endereco-taxi {
+    position: relative;
+}
+
+.sugestoes-taxi {
+    display: grid;
+    max-height: 240px;
+    overflow-y: auto;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    background: var(--color-white);
+}
+
+.sugestoes-taxi[hidden] {
+    display: none;
+}
+
+.sugestao-taxi-opcao,
+.sugestao-taxi-status {
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 14px;
+    border: none;
+    border-bottom: 1px solid var(--color-border);
+    background: transparent;
+    color: var(--color-brown);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+    text-align: left;
+}
+
+.sugestao-taxi-opcao {
+    cursor: pointer;
+}
+
+.sugestao-taxi-opcao:last-child,
+.sugestao-taxi-status:last-child {
+    border-bottom: none;
+}
+
+.sugestao-taxi-opcao:hover,
+.sugestao-taxi-opcao:focus-visible {
+    background: var(--color-beige);
+}
+
+/* WhatsApp flutuante: acima do conteúdo, abaixo das janelas
+   (carrinho, checkout e agendamento têm z-index maior) e
+   respeitando a área segura do aparelho. */
+.whatsapp-flutuante {
+    position: fixed;
+    right: max(16px, env(safe-area-inset-right));
+    bottom: max(16px, env(safe-area-inset-bottom));
+    z-index: 90;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    background: var(--color-green);
+    box-shadow: 0 10px 24px rgba(53, 77, 62, 0.30);
+    transition: background 0.3s ease, transform 0.3s ease;
+}
+
+.whatsapp-flutuante svg {
+    width: 28px;
+    height: 28px;
+    fill: var(--color-cream);
+}
+
+.whatsapp-flutuante:hover {
+    background: var(--color-dark-green);
+    transform: translateY(-2px);
+}
+
+.whatsapp-flutuante:focus-visible,
+.botao-menu-movel:focus-visible {
+    outline: 3px solid #b77d5b;
+    outline-offset: 2px;
+}
+
+/* ---------- Até 1024px: cabeçalho logado sem apertar ---------- */
+
+@media (max-width: 1024px) {
+    .navegacao {
+        gap: 14px;
+    }
+
+    .acoes-header {
+        gap: 12px;
+    }
+
+    .acoes-header .botao-principal {
+        padding: 0 16px;
+        gap: 10px;
+    }
+
+    .nome-perfil-header {
+        max-width: 96px;
+    }
+}
+
+/* ---------- Até 900px: menu móvel no cabeçalho ---------- */
+
+@media (max-width: 900px) {
+    .header {
+        height: 64px;
+        min-height: 64px;
+        padding: 0 16px;
+        flex-wrap: nowrap;
+        gap: 10px;
+    }
+
+    /* Com o menu aberto, o cabeçalho ganha fundo mesmo no topo. */
+    .header.menu-aberto {
+        background-color: rgba(248, 245, 237, 0.98);
+        border-bottom-color: rgba(70, 95, 78, 0.12);
+        box-shadow: 0 3px 15px rgba(53, 77, 62, 0.08);
+    }
+
+    .logo {
+        gap: 8px;
+        min-width: 0;
+    }
+
+    .imagem-logo {
+        width: 38px;
+        height: 38px;
+    }
+
+    .texto-logo strong {
+        font-size: 24px;
+        white-space: nowrap;
+    }
+
+    .texto-logo small {
+        font-size: 7px;
+        letter-spacing: 1.2px;
+        margin-top: 3px;
+        white-space: nowrap;
+    }
+
+    .acoes-header {
+        gap: 8px;
+        margin-left: auto;
+        flex-shrink: 0;
+    }
+
+    /* O "Agendar um cuidado" do cabeçalho mora no menu móvel;
+       o do hero continua visível logo abaixo. */
+    .acoes-header > a.botao-principal {
+        display: none;
+    }
+
+    .carrinho {
+        width: 44px;
+        height: 44px;
+    }
+
+    .quantidade-carrinho {
+        top: 2px;
+        right: 2px;
+    }
+
+    .botao-entrar {
+        min-height: 44px;
+        padding: 0 18px;
+        font-size: 13px;
+    }
+
+    .botao-perfil-header {
+        min-height: 44px;
+    }
+
+    .nome-perfil-header {
+        max-width: 84px;
+    }
+
+    .menu-perfil-header {
+        width: min(260px, calc(100vw - 24px));
+    }
+
+    .menu-perfil-header a,
+    .menu-perfil-header button {
+        display: flex;
+        align-items: center;
+        min-height: 44px;
+        font-size: 14px;
+    }
+
+    .botao-menu-movel {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        border: none;
+        background: transparent;
+        cursor: pointer;
+    }
+
+    .botao-menu-movel span {
+        display: block;
+        width: 22px;
+        height: 2px;
+        border-radius: 2px;
+        background: var(--color-brown);
+        transition: transform 0.25s ease, opacity 0.25s ease;
+    }
+
+    .header.menu-aberto .botao-menu-movel span:nth-child(1) {
+        transform: translateY(7px) rotate(45deg);
+    }
+
+    .header.menu-aberto .botao-menu-movel span:nth-child(2) {
+        opacity: 0;
+    }
+
+    .header.menu-aberto .botao-menu-movel span:nth-child(3) {
+        transform: translateY(-7px) rotate(-45deg);
+    }
+
+    /* Navegação vira painel sob o cabeçalho, fechado por padrão. */
+    .navegacao {
+        position: absolute;
+        top: 100%;
+        left: 0;
+        right: 0;
+        display: none;
+        flex-direction: column;
+        flex-wrap: nowrap;
+        align-items: stretch;
+        justify-content: flex-start;
+        gap: 0;
+        max-height: calc(100dvh - 64px);
+        overflow-y: auto;
+        padding: 6px 16px 16px;
+        background: var(--color-cream);
+        border-bottom: 1px solid var(--color-border);
+        box-shadow: 0 18px 30px rgba(53, 77, 62, 0.12);
+    }
+
+    .header.menu-aberto .navegacao {
+        display: flex;
+    }
+
+    .navegacao a {
+        display: flex;
+        align-items: center;
+        min-height: 50px;
+        padding: 0 6px;
+        border-bottom: 1px solid rgba(216, 210, 197, 0.7);
+        font-size: 15px;
+    }
+
+    .navegacao a.link-agendar-movel {
+        display: inline-flex;
+        justify-content: center;
+        min-height: 52px;
+        margin-top: 14px;
+        border-bottom: none;
+        color: var(--color-white);
+        font-size: 13px;
+    }
+
+    main section[id],
+    .dengo-atalhos[id] {
+        scroll-margin-top: 76px;
+    }
+
+    /* Hero acompanha o cabeçalho mais baixo. */
+    .destaque {
+        min-height: 0;
+        height: auto;
+        padding: 116px 6% 56px;
+    }
+}
+
+/* ---------- Até 768px: leitura, toque e janelas ---------- */
+
+@media (max-width: 768px) {
+    /* Campos com 16px: sem zoom automático ao focar no iOS.
+       O !important é para vencer as fontes de 12–13px dos
+       formulários (agendamento, login/cadastro, checkout). */
+    input,
+    select,
+    textarea {
+        font-size: 16px !important;
+    }
+
+    input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+    select {
+        min-height: 48px;
+    }
+
+    input[type="checkbox"],
+    input[type="radio"] {
+        width: 20px;
+        height: 20px;
+        flex-shrink: 0;
+    }
+
+    /* Títulos de seção proporcionais; os das janelas voltam ao
+       tamanho pensado para elas (o h2 global anulava isso). */
+    .cabecalho-secao h2,
+    .about-copy h2,
+    .conteudo-hospedagem h2,
+    .conteudo-avaliacoes h2,
+    .organizacao-faq h2,
+    .conteudo-newsletter h2,
+    .informacoes-contato h2,
+    .apresentacao-planos h2 {
+        font-size: clamp(36px, 9vw, 46px) !important;
+    }
+
+    .cabecalho-checkout h2 {
+        font-size: clamp(32px, 8vw, 42px) !important;
+    }
+
+    .cabecalho-agendamento h2,
+    .cabecalho-modal-clube h2,
+    .premium-modal-header h2,
+    .conteudo-confirmacao h2 {
+        font-size: 32px !important;
+    }
+
+    .cabecalho-secao p,
+    .about-copy p,
+    .conteudo-hospedagem p,
+    .apresentacao-planos p {
+        font-size: 14px;
+        line-height: 1.75;
+    }
+
+    .cabecalho-secao small {
+        display: block;
+        font-size: 12px;
+    }
+
+    .section-index,
+    .indice-secao,
+    .eyebrow {
+        font-size: 10px;
+        letter-spacing: 1.4px;
+    }
+
+    /* Hero */
+    .texto-destaque {
+        font-size: 10px;
+        letter-spacing: 1.4px;
+        margin-bottom: 22px;
+    }
+
+    .destaque h1 {
+        font-size: clamp(42px, 11vw, 56px);
+        line-height: 1.08;
+    }
+
+    .descricao-destaque {
+        font-size: 15px;
+        line-height: 1.75;
+    }
+
+    .botoes-destaque .botao-principal,
+    .botoes-destaque .botao-secundario {
+        min-height: 54px;
+        font-size: 13px;
+    }
+
+    .beneficios-destaque {
+        gap: 10px 20px;
+        font-size: 12px;
+    }
+
+    .rodape-destaque {
+        gap: 6px 18px;
+        padding: 14px 6%;
+        font-size: 11px;
+        letter-spacing: 0.06em;
+    }
+
+    .link-deslizar {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+    }
+
+    /* Imagens proporcionais, sem altura fixa cortando a foto */
+    .about-image img,
+    .imagem-hospedagem img {
+        height: auto;
+        aspect-ratio: 4 / 3;
+    }
+
+    .destaque-servico img {
+        height: auto;
+        aspect-ratio: 16 / 10;
+    }
+
+    .item-galeria img {
+        height: auto;
+        aspect-ratio: 4 / 3;
+    }
+
+    .mapa-localizacao {
+        height: auto;
+        aspect-ratio: 4 / 3;
+        max-height: 380px;
+    }
+
+    /* Serviços */
+    .lista-servicos button {
+        min-height: 56px;
+        font-size: 15px;
+    }
+
+    .destaque-servico p {
+        font-size: 14px;
+    }
+
+    .destaque-servico footer {
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        font-size: 12px;
+    }
+
+    .lista-diferenciais span {
+        flex: 1 1 30%;
+        font-size: 12px;
+    }
+
+    /* Lojinha: filtros, busca e cards */
+    .ferramentas-loja {
+        margin: 34px 0 26px;
+        gap: 16px;
+    }
+
+    .filtro {
+        min-height: 44px;
+        padding: 10px 16px;
+        font-size: 13px;
+    }
+
+    .campo-busca {
+        min-height: 48px;
+        padding: 6px 4px;
+    }
+
+    .grade-produtos {
+        gap: 28px 16px;
+    }
+
+    .imagem-produto {
+        height: auto;
+        aspect-ratio: 4 / 3;
+    }
+
+    .categoria-produto {
+        font-size: 10px;
+        letter-spacing: 0.08em;
+    }
+
+    .produto h3 {
+        font-size: 15px;
+        line-height: 1.35;
+    }
+
+    .detalhe-produto {
+        font-size: 12px;
+    }
+
+    .descricao-produto {
+        font-size: 13px;
+    }
+
+    .produto-inferior {
+        gap: 10px;
+    }
+
+    .preco-produto {
+        font-size: 15px;
+        white-space: nowrap;
+    }
+
+    .botao-adicionar {
+        width: 44px;
+        height: 44px;
+        flex-shrink: 0;
+    }
+
+    .texto-esgotado {
+        font-size: 13px;
+    }
+
+    .mensagem-vazia,
+    .estado-produtos {
+        font-size: 14px;
+    }
+
+    .mensagem-vazia .link-texto {
+        min-height: 44px;
+        padding: 0 6px;
+    }
+
+    /* Clube Dengo */
+    .plano-card {
+        min-height: 0;
+    }
+
+    .plano-beneficios li {
+        font-size: 14px;
+    }
+
+    .plano-botao {
+        min-height: 52px;
+        font-size: 14px;
+    }
+
+    /* Tabela de serviços: cabe na tela, sem rolagem lateral.
+       Colunas fixas em proporção e valores que podem quebrar. */
+    .tabela-precos {
+        overflow-x: visible;
+        margin-top: 32px;
+    }
+
+    .tabela-precos table {
+        min-width: 0;
+        table-layout: fixed;
+    }
+
+    .tabela-precos th:first-child {
+        width: 34%;
+    }
+
+    .tabela-precos th,
+    .tabela-precos td {
+        padding: 14px 10px;
+        font-size: 13px;
+        line-height: 1.45;
+        vertical-align: top;
+    }
+
+    .tabela-precos thead th {
+        font-size: 11px;
+        letter-spacing: 0.05em;
+    }
+
+    .tabela-precos tbody th small {
+        display: block;
+        margin-top: 2px;
+        font-size: 11px;
+        font-weight: 400;
+        color: #81776c;
+    }
+
+    .observacao-precos {
+        font-size: 12px;
+    }
+
+    /* Sacola */
+    .painel-carrinho {
+        width: min(430px, 100vw);
+        height: 100dvh;
+        padding: 24px 20px calc(20px + env(safe-area-inset-bottom));
+    }
+
+    .cabecalho-carrinho button,
+    #fechar-agendamento,
+    .cabecalho-checkout > button,
+    .fechar-modal-clube,
+    .premium-modal-close,
+    .fechar-ampliacao {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        height: 44px;
+        flex-shrink: 0;
+    }
+
+    .informacoes-item-carrinho h3 {
+        font-size: 13px;
+        line-height: 1.4;
+    }
+
+    .informacoes-item-carrinho p {
+        font-size: 13px;
+    }
+
+    .quantidade-item-carrinho {
+        gap: 4px;
+    }
+
+    .quantidade-item-carrinho button {
+        width: 40px;
+        height: 40px;
+        font-size: 18px;
+    }
+
+    .quantidade-item-carrinho span {
+        min-width: 22px;
+        font-size: 14px;
+        text-align: center;
+    }
+
+    .remover-item {
+        min-height: 44px;
+        padding: 0 4px;
+        font-size: 12px;
+    }
+
+    .botao-finalizar {
+        min-height: 52px;
+        font-size: 14px;
+    }
+
+    .botao-meus-pedidos {
+        min-height: 44px;
+        padding: 0 12px;
+        font-size: 13px;
+    }
+
+    .rodape-carrinho small {
+        font-size: 11px;
+    }
+
+    /* Confirmação da sacola */
+    .janela-confirmacao {
+        padding: 12px;
+    }
+
+    .conteudo-confirmacao {
+        max-height: calc(100dvh - 24px);
+        padding: 24px 20px;
+    }
+
+    .item-confirmacao {
+        flex-wrap: wrap;
+    }
+
+    .controles-confirmacao button {
+        width: 44px;
+        height: 44px;
+    }
+
+    #fechar-confirmacao {
+        min-height: 52px;
+        font-size: 14px;
+    }
+
+    /* Checkout e meus pedidos */
+    .fundo-checkout {
+        padding: 12px;
+    }
+
+    .conteudo-checkout {
+        padding: 22px 18px;
+        border-radius: 14px;
+    }
+
+    .etapa-checkout {
+        padding: 18px 16px;
+    }
+
+    .etapa-checkout legend {
+        font-size: 23px;
+    }
+
+    .opcao-checkout {
+        min-height: 56px;
+        padding: 14px;
+        font-size: 14px;
+    }
+
+    .opcao-checkout input {
+        margin-top: 2px;
+    }
+
+    .linha-cep .botao-secundario-checkout {
+        width: 100%;
+    }
+
+    .grade-endereco label,
+    .linha-cep label,
+    .campo-observacoes {
+        font-size: 13px;
+    }
+
+    .botao-secundario-checkout {
+        min-height: 48px;
+        padding: 11px 18px;
+        font-size: 13px;
+    }
+
+    .resumo-checkout {
+        padding: 20px 18px;
+    }
+
+    .linha-resumo-checkout span {
+        min-width: 0;
+    }
+
+    .linha-resumo-checkout strong {
+        white-space: nowrap;
+    }
+
+    .botao-enviar-pedido,
+    .botao-whatsapp-pedido {
+        min-height: 52px;
+        font-size: 14px;
+    }
+
+    .sucesso-pedido {
+        padding: 22px 18px;
+    }
+
+    .acoes-checkout .botao-secundario-checkout {
+        flex: 1 1 200px;
+    }
+
+    .cartao-meu-pedido {
+        padding: 18px 16px;
+    }
+
+    .cartao-meu-pedido p,
+    .itens-meu-pedido {
+        font-size: 14px;
+    }
+
+    /* Agendamento */
+    .janela-agendamento {
+        padding: 12px;
+        align-items: flex-start;
+    }
+
+    .conteudo-agendamento {
+        max-height: calc(100dvh - 24px);
+        margin: auto 0;
+        padding: 26px 22px;
+    }
+
+    .cabecalho-agendamento p {
+        font-size: 13px;
+    }
+
+    .campo-agendamento label,
+    .rotulo-modelos-pet,
+    .titulo-foto-pet {
+        font-size: 13px;
+    }
+
+    .ajuda-peso-pet,
+    .ajuda-horario-agendamento {
+        font-size: 12px;
+    }
+
+    .preco-servico-agendamento {
+        padding: 16px;
+        font-size: 14px;
+    }
+
+    .precos-por-porte li {
+        flex: 1 1 30%;
+        text-align: center;
+        font-size: 12px;
+    }
+
+    .precos-por-porte li strong {
+        font-size: 16px;
+    }
+
+    .autorizacao-agendamento {
+        font-size: 13px;
+    }
+
+    .botao-revisar-agendamento,
+    #confirmar-agendamento,
+    #whatsapp-agendamento {
+        min-height: 52px;
+        font-size: 14px;
+    }
+
+    #editar-agendamento,
+    #concluir-agendamento {
+        min-height: 48px;
+        font-size: 14px;
+    }
+
+    .linha-resumo {
+        font-size: 14px;
+    }
+
+    .linha-resumo span {
+        overflow-wrap: anywhere;
+    }
+
+    #mapa-taxi {
+        height: 240px;
+    }
+
+    /* Foto e modelos de avatar do pet */
+    .foto-pet-agendamento {
+        gap: 14px;
+    }
+
+    .previa-pet {
+        width: 76px;
+        height: 76px;
+    }
+
+    .botoes-foto-pet button {
+        min-height: 44px;
+        padding: 10px 16px;
+        font-size: 13px;
+    }
+
+    .grade-modelos-pet {
+        grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+        gap: 8px;
+    }
+
+    .modelo-pet {
+        min-height: 88px;
+        font-size: 12px;
+        line-height: 1.3;
+    }
+
+    /* Login, cadastro e Premium */
+    .modal-clube,
+    .premium-modal {
+        padding: 12px;
+        align-items: flex-start;
+    }
+
+    .conteudo-modal-clube,
+    .premium-modal-content {
+        max-height: calc(100dvh - 24px);
+        margin: auto 0;
+        padding: 30px 22px;
+    }
+
+    .cabecalho-modal-clube p {
+        font-size: 13px;
+    }
+
+    .campo-modal-clube label {
+        font-size: 13px;
+    }
+
+    .botao-cadastro-clube {
+        min-height: 52px;
+        font-size: 14px;
+    }
+
+    .acesso-clube {
+        font-size: 13px;
+    }
+
+    .acesso-clube button {
+        min-height: 44px;
+        padding: 0 8px;
+        font-size: 13px;
+    }
+
+    .premium-modal-join {
+        min-height: 54px;
+    }
+
+    .premium-modal-later {
+        min-height: 48px;
+        font-size: 14px;
+    }
+
+    .premium-modal-benefit p {
+        font-size: 13px;
+    }
+
+    /* Galeria ampliada */
+    .ampliacao-foto {
+        padding: 12px;
+    }
+
+    .conteudo-ampliacao {
+        padding: 20px 16px 16px;
+    }
+
+    .conteudo-ampliacao img {
+        max-height: calc(100dvh - 120px);
+    }
+
+    /* Avaliações, perguntas, newsletter e contato */
+    .cartao-avaliacao blockquote {
+        min-height: 0;
+        font-size: 24px;
+    }
+
+    .botao-redondo {
+        width: 44px;
+        height: 44px;
+    }
+
+    .lista-perguntas summary {
+        min-height: 56px;
+        font-size: 14px;
+    }
+
+    .lista-perguntas details p {
+        padding-right: 0;
+        font-size: 13px;
+    }
+
+    .campo-newsletter label {
+        font-size: 13px;
+    }
+
+    .formulario-newsletter .botao-principal {
+        min-height: 52px;
+        font-size: 13px;
+    }
+
+    .item-contato p {
+        font-size: 13px;
+    }
+
+    .informacoes-contato .link-texto {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        font-size: 13px;
+    }
+
+    .text-link {
+        min-height: 44px;
+        font-size: 13px;
+    }
+
+    /* Rodapé */
+    .marca-rodape p,
+    .informacoes-rodape p {
+        font-size: 13px;
+    }
+
+    .navegacao-rodape {
+        gap: 2px;
+    }
+
+    .navegacao-rodape a,
+    .navegacao-rodape button {
+        display: flex;
+        align-items: center;
+        min-height: 44px;
+        font-size: 13px;
+    }
+
+    .rodape-inferior {
+        font-size: 12px;
+        padding-bottom: 64px;
+    }
+}
+
+/* ---------- Até 560px: uma coluna onde duas apertam ---------- */
+
+@media (max-width: 560px) {
+    .grade-agendamento {
+        grid-template-columns: 1fr;
+        gap: 0;
+    }
+
+    .campos-newsletter {
+        grid-template-columns: 1fr;
+    }
+
+    .conteudo-rodape {
+        grid-template-columns: 1fr;
+        gap: 28px;
+    }
+
+    .marca-rodape {
+        grid-column: auto;
+    }
+
+    .pessoa-avaliacao {
+        flex-wrap: wrap;
+    }
+
+    .acoes-carrossel {
+        margin-left: 0;
+    }
+}
+
+/* ---------- Até 480px: celulares (390px) ---------- */
+
+@media (max-width: 480px) {
+    .header {
+        padding: 0 12px;
+        gap: 8px;
+    }
+
+    .logo {
+        gap: 6px;
+    }
+
+    .imagem-logo {
+        width: 32px;
+        height: 32px;
+    }
+
+    .texto-logo strong {
+        font-size: 19px;
+    }
+
+    /* A frase da logo, em 6–7px, não se lia; o nome fica. */
+    .texto-logo small {
+        display: none;
+    }
+
+    .acoes-header {
+        gap: 6px;
+    }
+
+    .carrinho,
+    .botao-menu-movel {
+        width: 40px;
+        height: 44px;
+    }
+
+    .botao-entrar {
+        padding: 0 14px;
+    }
+
+    .botao-perfil-header {
+        gap: 6px;
+        padding: 4px 10px 4px 4px;
+    }
+
+    .avatar-iniciais {
+        width: 32px;
+        height: 32px;
+        font-size: 15px;
+    }
+
+    .nome-perfil-header {
+        max-width: 44px;
+    }
+
+    .navegacao {
+        padding-right: 12px;
+        padding-left: 12px;
+    }
+
+    /* Hero */
+    .destaque {
+        padding: 104px 20px 48px;
+    }
+
+    .botoes-destaque {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .botoes-destaque a {
+        width: 100%;
+    }
+
+    .rodape-destaque {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 2px;
+        padding: 12px 20px;
+    }
+
+    /* Seções com respiro lateral constante */
+    .section,
+    .secao,
+    .loja,
+    .clube-dengo,
+    .dengo-atalhos {
+        padding-right: 20px;
+        padding-left: 20px;
+    }
+
+    .section,
+    .secao,
+    .loja {
+        padding-top: 56px;
+        padding-bottom: 56px;
+    }
+
+    .faixa-diferenciais {
+        padding: 40px 20px;
+    }
+
+    .lista-diferenciais {
+        gap: 22px 10px;
+    }
+
+    .lista-diferenciais span {
+        flex: 1 1 40%;
+    }
+
+    /* Atalhos em duas colunas também no celular estreito */
+    .dengo-atalhos__lista {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+    }
+
+    .dengo-atalhos__card {
+        min-height: 132px;
+        padding: 14px 12px;
+    }
+
+    .dengo-atalhos__card strong {
+        font-size: 20px;
+    }
+
+    /* Lojinha */
+    .grade-produtos {
+        gap: 26px 12px;
+    }
+
+    .imagem-produto {
+        aspect-ratio: 1 / 1;
+    }
+
+    .filtros-loja {
+        gap: 8px;
+    }
+
+    .filtro {
+        padding: 10px 14px;
+    }
+
+    /* Tabela de serviços compacta, ainda sem rolagem lateral */
+    .tabela-precos th,
+    .tabela-precos td {
+        padding: 12px 7px;
+        font-size: 12px;
+    }
+
+    .tabela-precos thead th {
+        font-size: 10px;
+        letter-spacing: 0.02em;
+    }
+
+    /* Sacola e janelas */
+    .painel-carrinho {
+        padding-right: 16px;
+        padding-left: 16px;
+    }
+
+    .item-carrinho {
+        grid-template-columns: 58px minmax(0, 1fr) auto;
+        gap: 10px;
+    }
+
+    .imagem-item-carrinho {
+        width: 58px;
+        height: auto;
+        aspect-ratio: 5 / 6;
+    }
+
+    .conteudo-checkout,
+    .conteudo-agendamento,
+    .conteudo-modal-clube,
+    .premium-modal-content,
+    .conteudo-confirmacao {
+        padding-right: 16px;
+        padding-left: 16px;
+    }
+
+    .etapa-checkout {
+        padding: 16px 14px;
+    }
+
+    .acoes-checkout .botao-secundario-checkout {
+        flex-basis: 100%;
+    }
+
+    .previa-pet {
+        width: 68px;
+        height: 68px;
+    }
+
+    .precos-por-porte li {
+        padding: 8px 6px;
+    }
+
+    .informacoes-resumo {
+        padding: 16px;
+    }
+
+    /* Galeria, mapa e rodapé */
+    .grade-galeria {
+        grid-template-columns: 1fr;
+    }
+
+    .mapa-localizacao {
+        aspect-ratio: 1 / 1;
+        max-height: 320px;
+    }
+
+    .rodape {
+        padding-right: 20px;
+        padding-left: 20px;
+    }
+
+    .whatsapp-flutuante {
+        width: 54px;
+        height: 54px;
+    }
+}
+
+/* ---------- Até 380px: celulares estreitos (360px) ---------- */
+
+@media (max-width: 380px) {
+    .texto-logo strong {
+        font-size: 18px;
+    }
+
+    .acoes-header {
+        gap: 5px;
+    }
+
+    .carrinho,
+    .botao-menu-movel {
+        width: 38px;
+    }
+
+    .botao-entrar {
+        padding: 0 12px;
+    }
+
+    .botao-perfil-header {
+        gap: 5px;
+        padding: 4px 8px 4px 4px;
+    }
+
+    .avatar-iniciais {
+        width: 30px;
+        height: 30px;
+    }
+
+    /* Iniciais + nome continuam no botão, só truncam mais cedo;
+       o nome completo aparece ao abrir o menu da conta. */
+    .nome-perfil-header {
+        max-width: 36px;
+        font-size: 12px;
+    }
+
+    .seta-perfil {
+        display: none;
+    }
+
+    .destaque h1 {
+        font-size: 40px;
+    }
+
+    .descricao-destaque {
+        font-size: 14px;
+    }
+
+    .grade-produtos {
+        gap: 24px 10px;
+    }
+
+    .produto h3 {
+        font-size: 14px;
+    }
+
+    .preco-produto {
+        font-size: 14px;
+    }
+
+    .tabela-precos th,
+    .tabela-precos td {
+        padding: 11px 5px;
+    }
+
+    .precos-por-porte {
+        gap: 6px;
+    }
+
+    .grade-modelos-pet {
+        grid-template-columns: repeat(auto-fill, minmax(68px, 1fr));
+    }
+
+    .modelo-pet svg {
+        width: 46px;
+        height: 46px;
+    }
+}
+
+/* O botão flutuante não cobre o fim do rodapé em nenhuma largura. */
+.rodape-inferior {
+    padding-right: 76px;
+}

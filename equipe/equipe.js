@@ -251,7 +251,50 @@
 
     // ---------- Navegação da sidebar ----------
 
+    // Menu móvel (celular/tablet): o hambúrguer abre e fecha o
+    // painel de seções; escolher uma seção ou apertar Esc fecha.
+    // No desktop o botão nem aparece (CSS) e isto fica inerte.
+    const barraLateral = document.querySelector('.sidebar');
+    const botaoMenu = document.getElementById('botao-menu');
+
+    function fecharMenuMovel(devolverFoco) {
+        if (!barraLateral || !botaoMenu ||
+            !barraLateral.classList.contains('menu-aberto')) return;
+        barraLateral.classList.remove('menu-aberto');
+        botaoMenu.setAttribute('aria-expanded', 'false');
+        botaoMenu.setAttribute('aria-label',
+            'Abrir menu da Central do lojista');
+        if (devolverFoco) botaoMenu.focus();
+    }
+
+    if (barraLateral && botaoMenu) {
+        botaoMenu.addEventListener('click', () => {
+            const aberto = barraLateral.classList.toggle('menu-aberto');
+            botaoMenu.setAttribute('aria-expanded', String(aberto));
+            botaoMenu.setAttribute('aria-label', aberto
+                ? 'Fechar menu da Central do lojista'
+                : 'Abrir menu da Central do lojista');
+        });
+
+        document.addEventListener('keydown', evento => {
+            if (evento.key === 'Escape') fecharMenuMovel(true);
+        });
+
+        // Voltou para o desktop: painel sempre visível, sem
+        // estado "aberto" herdado do celular.
+        const telaGrande = window.matchMedia('(min-width: 901px)');
+        const aoMudarTela = evento => {
+            if (evento.matches) fecharMenuMovel(false);
+        };
+        if (telaGrande.addEventListener) {
+            telaGrande.addEventListener('change', aoMudarTela);
+        } else if (telaGrande.addListener) {
+            telaGrande.addListener(aoMudarTela);
+        }
+    }
+
     function irParaSecao(chave) {
+        fecharMenuMovel(false);
         document.querySelectorAll('[data-secao-alvo]').forEach(botao => {
             botao.setAttribute('aria-pressed',
                 String(botao.dataset.secaoAlvo === chave));

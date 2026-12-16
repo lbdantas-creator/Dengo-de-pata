@@ -23,6 +23,57 @@ if (header) {
     });
 }
 
+/* Menu móvel do cabeçalho (telas estreitas): abre e fecha pelo
+   botão, fecha ao escolher um link, ao tocar fora, com Esc e
+   ao voltar para uma largura de desktop. */
+const botaoMenuMovel = document.querySelector('#botao-menu-movel');
+const navegacaoPrincipal = document.querySelector('#navegacao-principal');
+
+if (header && botaoMenuMovel && navegacaoPrincipal) {
+    const fecharMenuMovel = () => {
+        header.classList.remove('menu-aberto');
+        botaoMenuMovel.setAttribute('aria-expanded', 'false');
+        botaoMenuMovel.setAttribute('aria-label', 'Abrir menu');
+    };
+
+    botaoMenuMovel.addEventListener('click', evento => {
+        evento.stopPropagation();
+        const abrir = !header.classList.contains('menu-aberto');
+        header.classList.toggle('menu-aberto', abrir);
+        botaoMenuMovel.setAttribute('aria-expanded', String(abrir));
+        botaoMenuMovel.setAttribute(
+            'aria-label', abrir ? 'Fechar menu' : 'Abrir menu');
+    });
+
+    // Escolher um destino (ou o agendamento) fecha o menu.
+    navegacaoPrincipal.addEventListener('click', evento => {
+        if (evento.target.closest('a')) fecharMenuMovel();
+    });
+
+    // Tocar em outra ação do cabeçalho ou fora dele também fecha,
+    // para o menu nunca ficar aberto sobre o conteúdo.
+    document.addEventListener('click', evento => {
+        if (!header.classList.contains('menu-aberto')) return;
+        const dentroDoMenu = navegacaoPrincipal.contains(evento.target);
+        const noBotao = botaoMenuMovel.contains(evento.target);
+        if (!dentroDoMenu && !noBotao) fecharMenuMovel();
+    });
+
+    document.addEventListener('keydown', evento => {
+        if (evento.key === 'Escape' &&
+            header.classList.contains('menu-aberto')) {
+            fecharMenuMovel();
+            botaoMenuMovel.focus();
+        }
+    });
+
+    // Ao alargar para desktop, o menu volta a ser a navegação comum.
+    window.matchMedia('(min-width: 901px)').addEventListener(
+        'change', evento => {
+            if (evento.matches) fecharMenuMovel();
+        });
+}
+
 
 /* Lista de serviços da Dengo de Pata */
 const servicos = [

@@ -23,6 +23,13 @@
 
 * { box-sizing: border-box; }
 
+/* Sem rolagem horizontal da página em nenhuma largura;
+   "clip" não cria contêiner de rolagem, então o sticky
+   da sidebar continua funcionando. */
+html, body { overflow-x: clip; }
+
+img, svg { max-width: 100%; }
+
 body {
     margin: 0;
     background: var(--color-cream);
@@ -36,6 +43,7 @@ h1, h2, h3, h4 {
     color: var(--color-dark-green);
     letter-spacing: .02em;
     margin: 0 0 .5rem;
+    overflow-wrap: anywhere;
 }
 
 a { color: var(--color-green); font-weight: 700; }
@@ -61,21 +69,36 @@ a { color: var(--color-green); font-weight: 700; }
     top: 0;
     height: 100dvh;
     overflow: auto;
-    display: grid;
-    grid-template-rows: auto auto;
-    align-content: start;
+    display: flex;
+    flex-direction: column;
     gap: 6px;
     padding: 28px 18px;
     background: var(--color-dark-green);
     color: var(--color-cream);
 }
 
+/* Topo da sidebar: marca + hambúrguer (este só no móvel). */
+.sidebar-topo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+}
+
+.botao-menu { display: none; }
+
+.sidebar-painel { min-width: 0; }
+
 .marca {
     display: flex;
     align-items: center;
     gap: 10px;
+    min-width: 0;
     margin-bottom: 23px;
 }
+
+.marca > div { min-width: 0; }
 
 .marca img {
     width: 44px;
@@ -146,10 +169,11 @@ a { color: var(--color-green); font-weight: 700; }
 }
 
 .sidebar-rodape {
-    align-self: end;
-    margin: 18px 7px 0;
+    margin: auto 7px 0;
     padding-top: 14px;
     border-top: 1px solid var(--color-green);
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .sidebar-rodape strong,
@@ -389,6 +413,36 @@ a { color: var(--color-green); font-weight: 700; }
 
 .estado { padding: 1.4rem; text-align: center; color: var(--color-brown); }
 
+/* Textos longos vindos da API (nome, e-mail, URL, endereço)
+   quebram dentro do card em vez de empurrar a página. */
+.cartao, .item, .registro, .mensagem, .dica, .nota,
+.indicadores article, .titulo-com-avatar {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.par > *, .lista > *, .titulo-linha > *, .topo > *,
+.produto-cabecalho > div, .registro > div,
+.grade-form > *, .filtros > *, .precos-grade > * {
+    min-width: 0;
+}
+
+/* Se alguma lista virar tabela, a rolagem é só dela. */
+.cartao table, .item table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+/* Detalhes/modais (se existirem) cabem na tela. */
+dialog, .modal {
+    width: min(92vw, 560px);
+    max-width: 92vw;
+    max-height: 90dvh;
+    overflow: auto;
+}
+
 /* ---------- Formulários, filtros e botões ---------- */
 .grade-form,
 .filtros {
@@ -494,6 +548,7 @@ fieldset {
     border-radius: 9px;
     padding: 12px;
     margin: 0;
+    min-width: 0;
 }
 legend { padding: 0 5px; font-weight: 700; font-size: .9rem; }
 .precos-grade {
@@ -503,47 +558,17 @@ legend { padding: 0 5px; font-weight: 700; font-size: .9rem; }
     margin-bottom: 8px;
 }
 .precos-grade strong { grid-column: 1 / -1; }
-
-/* ---------- Responsivo (sidebar vira grade no topo) ---------- */
-@media (max-width: 1050px) {
-    .central { grid-template-columns: 215px minmax(0, 1fr); }
-    .par { grid-template-columns: 1fr; }
-    .par .cartao { margin-bottom: 0; }
+.precos-grade label {
+    display: grid;
+    gap: 5px;
+    align-content: start;
+    font-size: .88rem;
+    font-weight: 700;
+    color: var(--color-dark-green);
 }
 
-@media (max-width: 800px) {
-    .central { grid-template-columns: 1fr; }
-    .sidebar {
-        position: static;
-        height: auto;
-        padding: 14px 12px;
-    }
-    .marca { margin-bottom: 6px; }
-    .sidebar-rotulo, .sidebar-rodape { display: none; }
-    .menu { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
-    .menu button {
-        justify-content: center;
-        min-height: 42px;
-        padding: 4px;
-        font-size: .74rem;
-        line-height: 1.15;
-        text-align: center;
-    }
-    .menu button .numero { display: none; }
-    .conteudo { padding: 16px 14px 30px; }
-    .indicadores { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .grade-form, .filtros { grid-template-columns: 1fr; }
-}
-
-@media (max-width: 570px) {
-    .topo { flex-wrap: wrap; }
-    .acoes-topo { justify-content: flex-start; }
-    .indicadores { gap: 8px; }
-    .indicadores span { font-size: .82rem; }
-    .indicadores strong { font-size: 1.9rem; }
-    .produto-cabecalho { flex-direction: column; }
-    .precos-grade { grid-template-columns: 1fr; }
-}
+/* O bloco responsivo fica no fim do arquivo, para
+   prevalecer sobre as regras de pedidos/serviços/selo. */
 
 /* ---------- Pedidos e entregas ---------- */
 .itens-pedido-admin {
@@ -613,4 +638,230 @@ body[data-area="funcionario"] .selo-perfil {
     height: 100%;
     object-fit: cover;
     display: block;
+}
+
+/* ==========================================================
+   RESPONSIVO — 360px, 390px, 768px e desktop
+
+   Desktop (>900px): sidebar fixa como sempre.
+   Celular/tablet (<=900px): a sidebar vira barra no topo
+   (marca + hambúrguer + nome/selo sempre visíveis) e as
+   seções abrem num painel recolhível; o conteúdo fica em
+   uma coluna, sem rolagem horizontal da página.
+   ========================================================== */
+
+@media (max-width: 1050px) {
+    .central { grid-template-columns: 215px minmax(0, 1fr); }
+    .par { grid-template-columns: 1fr; }
+    .par .cartao { margin-bottom: 0; }
+}
+
+/* ---------- Tablet e celular: menu móvel recolhível ---------- */
+@media (max-width: 900px) {
+    /* Bloco (não grade) para a barra do topo poder ficar
+       fixa (sticky) enquanto o conteúdo rola. */
+    .central { display: block; }
+
+    .sidebar {
+        position: sticky;
+        top: 0;
+        z-index: 60;
+        height: auto;
+        max-height: 100dvh;
+        padding: 12px 14px;
+        box-shadow: 0 2px 10px rgba(53, 77, 62, .25);
+    }
+
+    .marca { margin-bottom: 0; }
+    .marca img { width: 40px; height: 40px; flex: none; }
+    .marca strong { font-size: 1.45rem; }
+
+    .botao-menu {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        flex: none;
+        min-width: 48px;
+        min-height: 48px;
+        padding: 9px 13px;
+        border: 1px solid var(--color-green);
+        border-radius: 9px;
+        background: transparent;
+        color: var(--color-cream);
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+    }
+    .botao-menu:hover { background: var(--color-green); }
+
+    .botao-menu-icone {
+        display: grid;
+        gap: 4px;
+        width: 20px;
+    }
+    .botao-menu-icone span {
+        display: block;
+        height: 3px;
+        border-radius: 2px;
+        background: var(--color-cream);
+        transition: transform .18s ease, opacity .18s ease;
+    }
+    /* Aberto: o hambúrguer vira um X. */
+    .sidebar.menu-aberto .botao-menu-icone span:nth-child(1) {
+        transform: translateY(7px) rotate(45deg);
+    }
+    .sidebar.menu-aberto .botao-menu-icone span:nth-child(2) { opacity: 0; }
+    .sidebar.menu-aberto .botao-menu-icone span:nth-child(3) {
+        transform: translateY(-7px) rotate(-45deg);
+    }
+
+    /* Nome + selo de perfil: sempre visíveis, mesmo com o
+       menu fechado (ficam fora do painel recolhível). */
+    .sidebar-rodape {
+        order: 2;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 10px;
+        margin: 10px 2px 0;
+        padding-top: 10px;
+    }
+    .sidebar-rodape strong {
+        flex: 1 1 auto;
+        margin: 0;
+        font-size: .95rem;
+    }
+    .sidebar-rodape .selo-perfil { flex: none; margin: 0; }
+    .sidebar-rodape small {
+        flex: 1 1 100%;
+        margin: 0;
+    }
+    .sidebar-rodape small:empty { display: none; }
+
+    /* Painel de seções: fechado por padrão, abre no hambúrguer. */
+    .sidebar-painel {
+        order: 3;
+        display: none;
+        margin-top: 12px;
+        padding-top: 12px;
+        border-top: 1px solid var(--color-green);
+    }
+    .sidebar.menu-aberto .sidebar-painel {
+        display: block;
+        animation: painel-menu .18s ease;
+    }
+    .menu button {
+        min-height: 50px;
+        padding: 11px 12px;
+        font-size: 1rem;
+    }
+
+    .conteudo { padding: 18px 16px 34px; }
+    .indicadores { gap: 10px; }
+}
+
+@keyframes painel-menu {
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sidebar.menu-aberto .sidebar-painel { animation: none; }
+    .botao-menu-icone span { transition: none; }
+}
+
+/* ---------- Celular: uma coluna e toque confortável ---------- */
+@media (max-width: 700px) {
+    .indicadores { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+    /* Formulários e filtros em uma coluna: produto, serviço
+       (preços por porte), entrega, funcionário, configurações. */
+    .grade-form, .filtros { grid-template-columns: minmax(0, 1fr); }
+    .precos-grade { grid-template-columns: minmax(0, 1fr); }
+    .caixa-form { padding: 14px; }
+
+    /* 16px evita o zoom automático do iOS ao focar o campo. */
+    input, select, textarea {
+        min-height: 48px;
+        font-size: 16px;
+    }
+    textarea { min-height: auto; }
+
+    .botao, .acoes-topo .botao, .acoes-topo a.botao {
+        min-height: 48px;
+        padding: 11px 16px;
+    }
+
+    .campo-check {
+        min-height: 48px;
+        padding: 6px 0;
+    }
+    .campo-check input {
+        width: 22px;
+        height: 22px;
+        flex: none;
+        accent-color: var(--color-green);
+    }
+
+    /* Título + botão de ação (Novo produto/serviço/área) empilham. */
+    .titulo-linha { flex-direction: column; }
+    .titulo-linha > .botao { width: 100%; }
+
+    /* Ações dos cards dividem a largura, sem estourar. */
+    .item .acoes .botao, .registro .acoes .botao {
+        flex: 1 1 140px;
+    }
+    .acoes-form .botao { flex: 1 1 150px; }
+}
+
+/* ---------- Celular estreito (360px/390px) ---------- */
+@media (max-width: 520px) {
+    .sidebar { padding: 10px 12px; }
+    .marca strong { font-size: 1.3rem; }
+    .marca small { font-size: .65rem; }
+    .botao-menu { padding: 9px 11px; }
+
+    .conteudo { padding: 14px 12px 28px; }
+
+    .topo { gap: 8px; margin-bottom: 8px; }
+    .kicker { flex: 1 1 auto; }
+    .acoes-topo {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        width: 100%;
+        gap: 8px;
+    }
+    .acoes-topo .botao, .acoes-topo a.botao {
+        justify-content: center;
+        padding: 10px 6px;
+        font-size: .85rem;
+        text-align: center;
+    }
+
+    .saudacao { font-size: 2.05rem; }
+    .subtitulo { font-size: .95rem; margin-bottom: 16px; }
+
+    /* Cards da visão geral empilham em uma coluna. */
+    .indicadores { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .indicadores article { min-height: auto; padding: 13px 15px; }
+    .indicadores strong { font-size: 2.1rem; }
+
+    .cartao { padding: 14px; }
+    .item { padding: .9rem; }
+    .dica { padding: 14px; }
+    .estado { padding: 1rem .5rem; }
+
+    /* Produto: foto menor ao lado do texto, que quebra. */
+    .produto-cabecalho { gap: .8rem; }
+    .produto-cabecalho img, .foto-preview, .sem-foto {
+        width: 72px;
+        height: 72px;
+        flex: none;
+    }
+
+    /* Registros (pedidos/estoque em espera) empilham. */
+    .registro { flex-direction: column; }
+    .registro .acoes { margin-left: 0; width: 100%; }
+
+    .avatar-pet { width: 44px; height: 44px; }
 }
