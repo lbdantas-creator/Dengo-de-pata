@@ -4223,8 +4223,18 @@ h2 {
 }
 
 /* Destaque para o valor do transporte. */
-#valor-taxi {
+#resultado-taxi #valor-taxi {
+    margin-top: 4px;
+    color: var(--color-dark-green, #354d3e);
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 26px;
     font-weight: 700;
+    line-height: 1.2;
+}
+
+#resultado-taxi #distancia-taxi {
+    font-size: 15px;
+    font-weight: 600;
 }
 
 /* Botão de cálculo. */
@@ -5077,12 +5087,18 @@ main section[id],
 }
 
 .sugestoes-taxi {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    z-index: 30;
     display: grid;
-    max-height: 240px;
+    max-height: 260px;
     overflow-y: auto;
     border: 1px solid var(--color-border);
-    border-radius: 6px;
+    border-radius: 8px;
     background: var(--color-white);
+    box-shadow: 0 14px 30px rgba(53, 77, 62, 0.18);
 }
 
 .sugestoes-taxi[hidden] {
@@ -5116,6 +5132,16 @@ main section[id],
 .sugestao-taxi-opcao:hover,
 .sugestao-taxi-opcao:focus-visible {
     background: var(--color-beige);
+    outline: none;
+}
+
+.ajuda-endereco-taxi {
+    display: block;
+    margin-top: 6px;
+    color: var(--color-brown);
+    font-size: 12px;
+    line-height: 1.5;
+    opacity: 0.85;
 }
 
 /* WhatsApp flutuante: acima do conteúdo, abaixo das janelas
