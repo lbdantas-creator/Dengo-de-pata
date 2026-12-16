@@ -131,7 +131,7 @@ if (header && botaoMenuMovel && navegacaoPrincipal) {
 const servicos = [
     {
         nome: 'Banho e tosa',
-        imagem: 'img/banho.jpg',
+        imagem: 'img/inicio-banho-tosa.png',
         descricao: 'Banho cuidadoso e tosa para manter a pelagem limpa, saudável e confortável, sempre respeitando as características de cada pet.'
     },
     {
@@ -360,7 +360,7 @@ function mostrarServicoUniverso(indice) {
             const agendar = document.createElement('button');
             agendar.type = 'button';
             agendar.className = 'botao-agendar-servico-novo';
-            agendar.textContent = 'Agendar';
+            agendar.textContent = 'Agendar ' + servico.nome.toLocaleLowerCase('pt-BR');
             agendar.setAttribute('aria-label', 'Agendar ' + servico.nome);
             agendar.addEventListener('click', () => {
                 /* Nome exato da opção no seletor do agendamento
@@ -428,7 +428,7 @@ function mostrarServicoUniverso(indice) {
     const agendar = document.createElement('button');
     agendar.type = 'button';
     agendar.className = 'botao-agendar-servico-novo';
-    agendar.textContent = 'Agendar';
+    agendar.textContent = 'Agendar ' + servico.nome.toLocaleLowerCase('pt-BR');
     agendar.setAttribute('aria-label', 'Agendar ' + servico.nome);
     agendar.addEventListener('click', () => {
         abrirJanelaAgendamento(servico.nome);
@@ -437,6 +437,25 @@ function mostrarServicoUniverso(indice) {
 
     corpo.appendChild(rodape);
     destaqueServico.appendChild(corpo);
+}
+
+/* Ícones e chamadas curtas dos serviços; nomes e valores continuam vindo
+   das fontes existentes. Serviços novos recebem o ícone da marca. */
+function apresentacaoServico(nome) {
+    const opcoes = {
+        'banho e tosa': ['M3 12h18v3a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5v-3ZM6 12V5a2 2 0 0 1 4 0M6 22v-2m12 2v-2M14 5v2m4 0v2', 'Higiene, conforto e muito carinho.'],
+        'tosa higienica': ['M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6l-8-3Zm0 5v8m-4-4h8', 'Mais higiene e conforto no dia a dia.'],
+        'hidratacao e estetica': ['m4 18 12-12 4 4L8 22Zm2-2 4 4m-1-7 4 4m-1-7 4 4m-1-7 4 4', 'Pelagem macia, saudável e bem cuidada.'],
+        'atendimento veterinario': ['M5 3v6a5 5 0 0 0 10 0V3M3 3h4m6 0h4M10 14v3a4 4 0 0 0 8 0v-3m0-6a3 3 0 1 0 0 6 3 3 0 0 0 0-6', 'Atenção à saúde em cada fase da vida.'],
+        'vacinacao': ['m4 20 3-3m-1-3 8-8 4 4-8 8-4-4Zm7-10 7 7m-2-9 4 4m-4-1-2 2M9 11l4 4', 'Prevenção e proteção para seu pet.'],
+        'hospedagem': ['m3 11 9-8 9 8M5 10v11h14V10M9 16h6v5', 'Uma segunda casa, segura e acolhedora.'],
+        'creche day care': ['M4 5h16v14H4ZM8 2v6m8-6v6M4 10h16m-8 3v3m-3-3v3m6-3v3', 'Brincadeiras, companhia e cuidado diário.'],
+        'adestramento': ['M3 8h3v8H3Zm15 0h3v8h-3ZM6 12h12M8 6v12m8-12v12', 'Bons hábitos e conexão com a família.'],
+        'taxi pet': ['m3 10 2-6h14l2 6v9h-3v-3H6v3H3v-9Zm0 0h18M6 13h2m8 0h2', 'Cuidado também no caminho.'],
+        'racoes e acessorios': ['M4 7h16l1 14H3L4 7Zm4 0V5a4 4 0 0 1 8 0v2', 'Escolhas especiais para a rotina.']
+    };
+    const item = opcoes[normalizarNomeServico(nome)];
+    return item ? { icone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + item[0] + '"/></svg>', texto: item[1] } : { icone: PATA_SERVICO_SVG, texto: 'Um cuidado especial para o seu pet.' };
 }
 
 function renderizarListaServicosUniverso() {
@@ -449,19 +468,28 @@ function renderizarListaServicosUniverso() {
         botao.className = 'item-servico';
         botao.setAttribute('aria-pressed', 'false');
 
-        const numero = document.createElement('span');
-        numero.className = 'numero-item';
-        numero.textContent = String(indice + 1).padStart(2, '0');
+        const apresentacao = apresentacaoServico(servico.nome);
+        const icone = document.createElement('span');
+        icone.className = 'servico-icone';
+        icone.setAttribute('aria-hidden', 'true');
+        icone.innerHTML = apresentacao.icone;
+        const textos = document.createElement('span');
+        textos.className = 'servico-textos';
 
         const nome = document.createElement('span');
         nome.textContent = servico.nome;
+        nome.className = 'servico-nome';
+        const chamada = document.createElement('span');
+        chamada.className = 'servico-chamada';
+        chamada.textContent = apresentacao.texto;
+        textos.append(nome, chamada);
 
         const seta = document.createElement('span');
         seta.className = 'seta-servico';
         seta.setAttribute('aria-hidden', 'true');
         seta.innerHTML = SETA_SERVICO_SVG;
 
-        botao.append(numero, document.createTextNode(' '), nome, seta);
+        botao.append(icone, textos, seta);
         botao.addEventListener('click', () => {
             mostrarServicoUniverso(indice);
             /* No celular a lista fica acima do painel: rola o

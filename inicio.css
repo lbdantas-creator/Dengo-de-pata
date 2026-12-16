@@ -323,3 +323,57 @@
     #sobre .about-onda--topo { height: 40px; }
     #sobre .about-onda--base { height: 65px; }
 }
+
+/* Nossos serviços: seleção em cartões e painel de cuidado. */
+#servicos { position: relative; isolation: isolate; display: grid; grid-template-columns: 1fr 1.08fr; grid-template-rows: auto 1fr; gap: 24px 48px; padding: 72px 7% 100px; background: #fcf3e7; overflow: hidden; }
+#servicos .cabecalho-secao { display: block; grid-column: 1; margin: 0; min-width: 0; }
+#servicos .servicos-rotulo { display: flex; align-items: center; gap: 12px; color: #285c32; font-size: 18px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; }
+#servicos .cabecalho-secao h2 { margin: 16px 0 22px; font: 700 clamp(32px, 3.15vw, 58px)/1.08 Georgia, serif; font-size: clamp(32px, 3.15vw, 58px) !important; letter-spacing: -1.4px; color: #272b25; }
+#servicos .cabecalho-secao h2 em { color: #245e32; font-style: normal; }
+#servicos .cabecalho-secao p { font-size: 14px; line-height: 1.6; color: #394332; max-width: 480px; }
+#servicos .servicos-nota { display: block; font-size: 11px; line-height: 1.6; color: #6d7360; margin-top: 10px; }
+#servicos .grade-servicos { display: contents; }
+#servicos .lista-servicos { grid-column: 1; grid-row: 2; gap: 8px; justify-content: flex-start; min-width: 0; }
+#servicos .lista-servicos button { padding: 12px 16px; min-height: 70px; gap: 16px; border: 1px solid #e7e0d2; border-radius: 22px; background: #fffaf1; color: #1e4129; cursor: pointer; box-shadow: 0 3px 6px #3e382a0a; transition: background .2s, border-color .2s, box-shadow .2s; }
+#servicos .lista-servicos button:hover { background: #f0f2df; border-color: #afc291; }
+#servicos .lista-servicos button.ativo { background: linear-gradient(110deg, #075329, #4e7d2f); color: #fffdf1; border-color: #769d47; box-shadow: 0 4px 12px #2852281a; }
+#servicos .servico-icone { display: grid; place-items: center; width: 36px; flex: 0 0 36px; }
+#servicos .servico-icone svg { width: 32px; height: 32px; }
+#servicos .servico-textos { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+#servicos .servico-nome { font: 700 18px/1.2 Georgia, serif; }
+#servicos .servico-chamada { font: 400 11px/1.5 'DM Sans', sans-serif; }
+#servicos .seta-servico { display: grid; place-items: center; flex: 0 0 30px; height: 30px; border-radius: 50%; background: #eee5d45c; }
+#servicos button.ativo .seta-servico { background: #a3c76170; }
+#servicos .seta-servico svg { width: 17px; height: 17px; }
+#servicos .destaque-servico { position: relative; top: auto; align-self: start; grid-column: 2; grid-row: 1 / span 2; padding: 10px; min-width: 0; border: 1px solid #e2dbca; border-radius: 50px 50px 46px 46px; background: linear-gradient(145deg, #fffdf8, #f5eedc); box-shadow: 0 12px 32px #52472916, 7px 9px 0 #d8e5b2; overflow: hidden; scroll-margin-top: 105px; }
+#servicos .destaque-servico > img { width: 100%; height: auto; aspect-ratio: 1.35; object-fit: cover; clip-path: none; border-radius: 40px 40px 35% 12%; }
+#servicos .destaque-servico > div:not(.imagem-servico-novo) { padding: 22px 22px 18px; }
+#servicos .destaque-servico .texto-superior { font-size: 10px; color: #68764c; letter-spacing: .6px; }
+#servicos .destaque-servico h3 { font: 700 clamp(27px, 2.6vw, 40px)/1.12 Georgia, serif; color: #24582f; margin: 12px 0 16px; }
+#servicos .destaque-servico p { font-size: 14px; line-height: 1.7; color: #39432f; }
+#servicos .destaque-servico footer { display: flex; flex-direction: column; align-items: stretch; gap: 20px; margin-top: 24px; border-top: 1px solid #dedfc8; padding-top: 20px; }
+#servicos .destaque-servico footer > span { flex: none; display: block; color: #667151; font-size: 12px; line-height: 1.7; }
+#servicos .botao-agendar-servico-novo { display: flex; justify-content: center; align-items: center; gap: 10px; width: 100%; padding: 16px 20px; min-height: 52px; border: 1px solid #47723f; border-radius: 999px; background: linear-gradient(120deg, #326738, #064b28); color: #fffdf0; font: 600 14px/1.4 'DM Sans', sans-serif; }
+#servicos .botao-agendar-servico-novo::after { content: '→'; font-size: 23px; font-weight: 400; }
+#servicos .botao-agendar-servico-novo:hover { background: #194d2b; }
+#servicos .botao-redondo { align-self: center; background: #245a32; color: #fffdf0; }
+#servicos .imagem-servico-novo { border-radius: 40px 40px 35% 12%; background: #e6ebce; min-height: 300px; }
+#servicos button:focus-visible, #servicos a:focus-visible { outline: 3px solid #ab7c44; outline-offset: 3px; }
+#servicos .servicos-onda { position: absolute; bottom: -1px; left: 0; width: 100%; height: 60px; pointer-events: none; z-index: -1; }
+@media (min-width: 1600px) { #servicos { padding-right: max(7%, calc((100vw - 1540px) / 2)); padding-left: max(7%, calc((100vw - 1540px) / 2)); } }
+@media (max-width: 1000px) { #servicos { padding: 60px 5% 85px; column-gap: 28px; } #servicos .servico-nome { font-size: 16px; } #servicos .servico-icone { flex-basis: 28px; } #servicos .lista-servicos button { gap: 10px; padding: 12px; } }
+@media (max-width: 768px) {
+    #servicos { display: block; padding: 48px 20px 80px; }
+    #servicos .cabecalho-secao { margin-bottom: 28px; }
+    #servicos .cabecalho-secao h2 { font-size: clamp(32px, 6.6vw, 46px) !important; }
+    #servicos .lista-servicos { gap: 9px; margin-bottom: 28px; }
+    #servicos .lista-servicos button { min-height: 72px; padding: 13px 15px; border-radius: 20px; gap: 14px; }
+    #servicos .servico-nome { font-size: 17px; }
+    #servicos .servico-chamada { font-size: 11px; }
+    #servicos .destaque-servico { position: relative; top: auto; border-radius: 35px; box-shadow: 0 10px 25px #52472912, 4px 6px 0 #d8e5b2; }
+    #servicos .destaque-servico > img { border-radius: 26px 26px 32% 10%; aspect-ratio: 1.35; }
+    #servicos .destaque-servico > div:not(.imagem-servico-novo) { padding: 20px 16px 16px; }
+    #servicos .destaque-servico h3 { font-size: 30px; }
+    #servicos .imagem-servico-novo { min-height: 240px; }
+}
+@media (prefers-reduced-motion: reduce) { #servicos .lista-servicos button { transition: none; } }
