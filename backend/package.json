@@ -12,7 +12,8 @@
     "dev": "node --watch server.js",
     "test": "node --test test/*.test.js",
     "promover-dono": "node scripts/promover-dono.js",
-    "migrar-cpf": "node scripts/migrar-cpf.js"
+    "migrar-cpf": "node scripts/migrar-cpf.js",
+    "cadastrar-veterinarios-site": "node scripts/cadastrar-veterinarios-site.js"
   },
   "keywords": [],
   "dependencies": {

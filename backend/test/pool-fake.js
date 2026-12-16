@@ -3,7 +3,9 @@
 //
 // Ele reconhece cada consulta pelo começo do SQL (normalizado) e aplica
 // as mesmas regras importantes do PostgreSQL: unicidade de e-mail/CPF,
-// um agendamento ativo por serviço/horário, sessões expiradas, etc.
+// um agendamento ativo por horário (consulta com veterinário é
+// única por veterinário+horário; os demais, por serviço+horário),
+// sessões expiradas, etc.
 // Assim os testes exercitam as rotas de verdade, sem precisar de um
 // PostgreSQL instalado.
 //
@@ -471,12 +473,18 @@ class PoolFake {
         }
 
         // ---------- agendamentos ----------
-        // Disponibilidade pública do dia (só horários ocupados).
+        // Disponibilidade pública do dia (só horários ocupados):
+        // por veterinário, quando ele foi escolhido na consulta;
+        // senão, por serviço, como sempre.
         if (consulta.startsWith('SELECT data_hora FROM appointments')) {
-            const [servico, inicio, fim] = params;
+            const [chave, inicio, fim] = params;
+            const porVeterinario =
+                consulta.includes('WHERE veterinario_id = $1');
             const rows = this.agendamentos
                 .filter(item =>
-                    item.servico === servico &&
+                    (porVeterinario
+                        ? mesmoId(item.veterinario_id, chave)
+                        : item.servico === chave) &&
                     item.status !== 'cancelado' &&
                     new Date(item.data_hora) >= new Date(inicio) &&
                     new Date(item.data_hora) < new Date(fim))
@@ -484,10 +492,18 @@ class PoolFake {
             return { rows };
         }
 
+        // Conflito ao agendar: consulta com veterinário conflita
+        // só com o mesmo veterinário; os demais, por
+        // serviço+horário entre agendamentos sem veterinário.
         if (consulta.startsWith('SELECT id FROM appointments')) {
-            const [servico, data_hora] = params;
+            const [chave, data_hora] = params;
+            const porVeterinario =
+                consulta.includes('WHERE veterinario_id = $1');
             const conflito = this.agendamentos.find(item =>
-                item.servico === servico &&
+                (porVeterinario
+                    ? mesmoId(item.veterinario_id, chave)
+                    : item.servico === chave &&
+                        (item.veterinario_id ?? null) === null) &&
                 new Date(item.data_hora).getTime() ===
                     new Date(data_hora).getTime() &&
                 item.status !== 'cancelado'
@@ -497,18 +513,26 @@ class PoolFake {
 
         if (consulta.startsWith('INSERT INTO appointments')) {
             const [customer_id, pet_id, servico, data_hora, observacoes,
-                veterinario_id, valor_consulta_centavos] = params;
+                veterinario_id, valor_consulta_centavos,
+                modalidade_consulta] = params;
 
+            // Índices únicos parciais: com veterinário, único por
+            // veterinário+horário; sem, por serviço+horário.
             const conflito = this.agendamentos.some(item =>
-                item.servico === servico &&
                 new Date(item.data_hora).getTime() ===
                     new Date(data_hora).getTime() &&
-                item.status !== 'cancelado'
+                item.status !== 'cancelado' &&
+                (veterinario_id != null
+                    ? mesmoId(item.veterinario_id, veterinario_id)
+                    : item.servico === servico &&
+                        (item.veterinario_id ?? null) === null)
             );
 
             if (conflito) {
                 throw this.erroDuplicado(
-                    'appointments_servico_horario_ativo_unique'
+                    veterinario_id != null
+                        ? 'appointments_veterinario_horario_ativo_unique'
+                        : 'appointments_servico_horario_ativo_unique'
                 );
             }
 
@@ -523,6 +547,7 @@ class PoolFake {
                 veterinario_id: veterinario_id ?? null,
                 valor_consulta_centavos:
                     valor_consulta_centavos ?? null,
+                modalidade_consulta: modalidade_consulta ?? null,
                 created_at: new Date(),
                 updated_at: new Date()
             };
@@ -563,6 +588,8 @@ class PoolFake {
                             : null,
                         valor_consulta_centavos:
                             item.valor_consulta_centavos ?? null,
+                        modalidade_consulta:
+                            item.modalidade_consulta ?? null,
                         pet_id: pet.id,
                         pet_nome: pet.nome,
                         pet_especie: pet.especie,
@@ -600,6 +627,8 @@ class PoolFake {
                             : null,
                         valor_consulta_centavos:
                             item.valor_consulta_centavos ?? null,
+                        modalidade_consulta:
+                            item.modalidade_consulta ?? null,
                         pet_nome: pet.nome,
                         pet_especie: pet.especie,
                         pet_foto_url: pet.foto_url ?? null,
@@ -1105,6 +1134,14 @@ class PoolFake {
         if (consulta.includes('FROM veterinarians') ||
             consulta.startsWith('INSERT INTO veterinarians') ||
             consulta.startsWith('UPDATE veterinarians')) {
+            // horarios é JSONB: a rota grava texto JSON e o pg
+            // devolve objeto; o falso faz o mesmo.
+            const grade = valor => {
+                if (!valor) return {};
+                return typeof valor === 'string'
+                    ? JSON.parse(valor)
+                    : valor;
+            };
             const projetar = veterinario => ({
                 id: veterinario.id,
                 nome: veterinario.nome,
@@ -1112,7 +1149,9 @@ class PoolFake {
                 valor_consulta_centavos:
                     veterinario.valor_consulta_centavos,
                 ativo: veterinario.ativo !== false,
-                ordem: veterinario.ordem ?? 0
+                ordem: veterinario.ordem ?? 0,
+                modalidade: veterinario.modalidade ?? 'presencial',
+                horarios: grade(veterinario.horarios)
             });
             const ordenados = lista => [...lista]
                 .sort((a, b) =>
@@ -1122,7 +1161,7 @@ class PoolFake {
 
             if (consulta.startsWith('INSERT INTO veterinarians')) {
                 const [nome, especialidade, valor_consulta_centavos,
-                    ativo, ordem] = params;
+                    ativo, ordem, modalidade, horarios] = params;
 
                 const veterinario = {
                     id: this.novoId('veterinarios'),
@@ -1131,6 +1170,8 @@ class PoolFake {
                     valor_consulta_centavos,
                     ativo,
                     ordem,
+                    modalidade: modalidade ?? 'presencial',
+                    horarios: grade(horarios),
                     created_at: new Date(),
                     updated_at: new Date()
                 };

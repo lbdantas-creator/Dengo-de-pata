@@ -55,7 +55,14 @@ quilômetro (base, valor por km e coordenadas da loja em
 `store_settings`; `distancia_entrega_km` em `orders`), sem apagar as
 zonas antigas, que viram legado. A `007-veterinarios.sql` cria a
 tabela `veterinarians` (vazia — quem cadastra é a dona) e as colunas
-`veterinario_id`/`valor_consulta_centavos` em `appointments`:
+`veterinario_id`/`valor_consulta_centavos` em `appointments`. A
+`008-servico-novo-agendavel.sql` libera o agendamento de serviço novo
+cadastrado pela dona. A `009-veterinarios-modalidade-horarios.sql`
+adiciona `modalidade`/`horarios` em `veterinarians` e
+`modalidade_consulta` em `appointments`, e troca o índice único de
+horário: consulta com veterinário passa a ser única por
+veterinário+horário (dois veterinários podem atender ao mesmo tempo)
+e os demais agendamentos continuam únicos por serviço+horário:
 
 ```bash
 psql "$DATABASE_URL" -f db/migrations/002-papeis-pets-agendamentos-produtos.sql
@@ -64,6 +71,8 @@ psql "$DATABASE_URL" -f db/migrations/004-servicos-precos-porte.sql
 psql "$DATABASE_URL" -f db/migrations/005-seguranca.sql
 psql "$DATABASE_URL" -f db/migrations/006-frete-por-km.sql
 psql "$DATABASE_URL" -f db/migrations/007-veterinarios.sql
+psql "$DATABASE_URL" -f db/migrations/008-servico-novo-agendavel.sql
+psql "$DATABASE_URL" -f db/migrations/009-veterinarios-modalidade-horarios.sql
 ```
 
 ### Colocando a fase 2 em produção (passo a passo)
@@ -229,6 +238,47 @@ enviado é ignorado. `DELETE /api/admin/veterinarios/:id` **desativa**
 (`ativo = false`, preserva o histórico); reativar é
 `PATCH { ativo: true }`.
 
+### Modalidade e grade de horários do veterinário (migração 009)
+
+Nesta ordem:
+
+1. **Aplique a migração 009 no Neon, depois da 008** (comando acima),
+   **antes de subir o backend novo**: o backend novo lê e grava
+   `modalidade`/`horarios`/`modalidade_consulta`, então sem a
+   migração listar veterinários e agendar respondem erro. Ela é
+   idempotente e não apaga dados: a veterinária já cadastrada fica
+   `presencial` com grade padrão (`horarios = {}` = segunda a sábado,
+   das 08:00 às 17:00), atendendo como sempre.
+2. **Suba o backend novo no Render** e confira `GET /health` e
+   `GET /api/veterinarios` (agora com `modalidade` e `horarios`).
+3. **A dona define modalidade e grade** de cada veterinário na área
+   dela (`PATCH /api/admin/veterinarios/:id`, só dono):
+   `modalidade` é `presencial`, `teleconsulta` ou `ambos`;
+   `horarios` é objeto dia → horas cheias de início,
+   `{"1":[8,9,10],"6":[9,10]}` com 1 = segunda e 6 = sábado
+   (dias 1–6, horas inteiras de 8 a 17; `{}` volta para a grade
+   padrão).
+4. **Cadastro inicial dos três veterinários do site** (Dra. Marina
+   Alves, Dr. Rafael Martins, Dra. Camila Rocha), se a dona quiser:
+   `scripts/cadastrar-veterinarios-site.js`, idempotente pelo nome.
+   Especialidade e valor de cada um são definidos pela dona e
+   passados por variável de ambiente — sem eles o script se recusa
+   a rodar e não grava nada. Passo a passo em
+   [`scripts/README-cadastrar-veterinarios.md`](scripts/README-cadastrar-veterinarios.md).
+
+**Regra da grade e da modalidade.** A disponibilidade da consulta
+com `veterinario_id` mostra só os horários da grade daquele
+veterinário naquele dia (dia fora da grade devolve lista vazia com
+aviso), ocupado só se ele já tiver consulta ativa no horário —
+outro veterinário continua livre no mesmo horário, e os dois podem
+ser agendados ao mesmo tempo; o mesmo veterinário, não (`409`).
+Agendar fora da grade responde `400`. Quem atende `ambos`, o cliente
+escolhe `modalidade_consulta` (`presencial` ou `teleconsulta`) —
+sem escolher, `400`; modalidade fixa pode vir omitida (grava a do
+veterinário) e incompatível responde `400`. A modalidade escolhida
+fica em `modalidade_consulta` e volta em `GET /api/agendamentos` e
+na agenda da equipe.
+
 ## Variáveis de ambiente
 
 Veja [`.env.example`](.env.example). Resumo:
@@ -273,7 +323,7 @@ a mensagem genérica sem enviar e-mail.
 | `POST /api/auth/redefinir-senha` | Troca a senha com `{ token, nova_senha }` (mesma regra do cadastro); encerra todas as sessões da conta |
 | `GET /api/produtos` | Vitrine: só produtos publicados com preço (inclui indisponível, para mostrar esgotado). Equipe logada vê todos |
 | `GET /api/servicos` | Vitrine de serviços: `{ servicos: [...] }` só com os ativos, ordenados por `ordem` e `id` |
-| `GET /api/veterinarios` | Veterinários para a consulta: `{ veterinarios: [{ id, nome, especialidade, valor_consulta_centavos, ativo, ordem }] }` só com os ativos, ordenados por `ordem` e `nome` |
+| `GET /api/veterinarios` | Veterinários para a consulta: `{ veterinarios: [{ id, nome, especialidade, valor_consulta_centavos, ativo, ordem, modalidade, horarios }] }` só com os ativos, ordenados por `ordem` e `nome`. `modalidade`: `presencial`/`teleconsulta`/`ambos`; `horarios`: grade dia→horas (`{"1":[8,9]}`, 1 = segunda … 6 = sábado; `{}` = grade padrão seg–sáb 08:00–17:00) |
 | `GET /api/entregas/config` | Configuração da loja: `{ retirada: { ativa, orientacao }, whatsapp_loja, frete: { base_centavos, por_km_centavos } }` |
 | `POST /api/entregas/cotar` | Simula o frete por quilômetro (`{ cep }`, só Salvador 400–425): `{ atende: true, frete_centavos, prazo_min, distancia_km, frete: { base_centavos, por_km_centavos, distancia_km, valor_distancia_centavos }, origem }`, `{ atende: false, mensagem }` fora da área ou `503` se a cotação estiver indisponível |
 
@@ -286,9 +336,9 @@ a mensagem genérica sem enviar e-mail.
 | `GET /api/pets/:id` | Um pet meu (de outra pessoa responde `404`) |
 | `PATCH /api/pets/:id` | Edita um pet meu, incluindo trocar/remover a foto (`foto_url`: data URL JPEG/PNG/WebP de até ~400 KB de texto, ou `null`) e o modelo de avatar por raça (`avatar_modelo` da lista conhecida, ou `null`); foto real tem prioridade na exibição |
 | `DELETE /api/pets/:id` | Arquiva o pet (não apaga o histórico) |
-| `GET /api/agendamentos/disponibilidade?servico=&data=AAAA-MM-DD` | Público: inícios 08:00–17:00 (seg–sáb, America/Bahia) com `ocupado` por serviço; domingo devolve lista vazia com aviso; sem dados de clientes/pets |
-| `POST /api/agendamentos` | Agenda (`pet_id`, `servico`, `data_hora` ISO, `observacoes`); nasce `aguardando_confirmacao`. Consulta veterinária leva `veterinario_id` (obrigatório havendo veterinário ativo) e grava a foto do valor dele em `valor_consulta_centavos` |
-| `GET /api/agendamentos` | Meus agendamentos (filtro opcional `?status=`), com `veterinario_id`, `veterinario_nome` e `valor_consulta_centavos` |
+| `GET /api/agendamentos/disponibilidade?servico=&data=AAAA-MM-DD` | Público: inícios 08:00–17:00 (seg–sáb, America/Bahia) com `ocupado` por serviço; domingo devolve lista vazia com aviso; sem dados de clientes/pets. Na Consulta veterinária, `&veterinario_id=` mostra só a grade daquele veterinário no dia, `ocupado` só pelas consultas dele (dia fora da grade: lista vazia com aviso; inexistente `404`, inativo `409`) |
+| `POST /api/agendamentos` | Agenda (`pet_id`, `servico`, `data_hora` ISO, `observacoes`); nasce `aguardando_confirmacao`. Consulta veterinária leva `veterinario_id` (obrigatório havendo veterinário ativo) e grava a foto do valor dele em `valor_consulta_centavos`. Horário precisa estar na grade do veterinário (fora da grade, `400`); veterinário `ambos` exige `modalidade_consulta` (`presencial`/`teleconsulta`), fixa pode omitir e incompatível responde `400`; mesmo veterinário no mesmo horário responde `409` |
+| `GET /api/agendamentos` | Meus agendamentos (filtro opcional `?status=`), com `veterinario_id`, `veterinario_nome`, `valor_consulta_centavos` e `modalidade_consulta` |
 | `PATCH /api/agendamentos/:id/cancelar` | Cancela até 2 horas antes |
 | `POST /api/pedidos` | Cria pedido da loja (ver fluxo abaixo); nasce `aguardando_confirmacao` |
 | `GET /api/pedidos` | Meus pedidos, mais recentes primeiro |
@@ -297,9 +347,10 @@ a mensagem genérica sem enviar e-mail.
 
 Regras de agendamento: segunda a sábado, inícios de hora em hora das
 08:00 às 17:00 no fuso **America/Bahia** (horário sem fuso é lido como
-horário de Salvador), um agendamento ativo por serviço/horário
-(conflito responde `409`, garantido também por índice único parcial no
-banco). Serviços: Banho, Tosa, Banho e tosa, Tosa higiênica,
+horário de Salvador), um agendamento ativo por horário (consulta com
+veterinário é única por veterinário+horário; os demais, por
+serviço+horário; conflito responde `409`, garantido também por
+índices únicos parciais no banco). Serviços: Banho, Tosa, Banho e tosa, Tosa higiênica,
 Hidratação e estética, Consulta veterinária (aceita o nome antigo
 "Atendimento veterinário"), Vacinação, Creche/Day Care e
 Adestramento. Táxi Pet e Hospedagem ficam para depois. Na Consulta
@@ -350,7 +401,7 @@ automático pelo servidor.
 
 | Método e rota | Quem | Descrição |
 | --- | --- | --- |
-| `GET /api/admin/agendamentos?status=&data=` | dono e funcionário | Agenda com pet, contato do tutor e veterinário/valor da consulta (`veterinario_id`, `veterinario_nome`, `valor_consulta_centavos`); `data` é `AAAA-MM-DD` em Salvador |
+| `GET /api/admin/agendamentos?status=&data=` | dono e funcionário | Agenda com pet, contato do tutor e veterinário/valor/modalidade da consulta (`veterinario_id`, `veterinario_nome`, `valor_consulta_centavos`, `modalidade_consulta`); `data` é `AAAA-MM-DD` em Salvador |
 | `PATCH /api/admin/agendamentos/:id/status` | dono e funcionário | Muda o status pelas transições válidas (aguardando → confirmado/cancelado; confirmado → concluído/cancelado; concluído/cancelado são finais, tentativa responde `409`) |
 | `POST /api/produtos` | dono e funcionário | Cadastra produto/variação (ver modelo abaixo) |
 | `PATCH /api/produtos/:id` | dono e funcionário | Edita produto/variação |
@@ -365,8 +416,8 @@ automático pelo servidor.
 | `POST /api/admin/servicos` | só dono | Cadastra serviço (`nome` obrigatório e único — repetido responde `409`); ver modelo abaixo |
 | `PATCH /api/admin/servicos/:id` | só dono | Edita serviço (nome, espécie, cobrança, preços, duração, ordem, ativo); funcionário recebe `403` |
 | `GET /api/admin/veterinarios` | dono e funcionário | Todos os veterinários (inclusive inativos), na ordem da vitrine |
-| `POST /api/admin/veterinarios` | só dono | Cadastra veterinário (`nome`, `especialidade` e `valor_consulta_centavos` inteiro maior que zero obrigatórios; `ativo`/`ordem` opcionais); funcionário recebe `403` |
-| `PATCH /api/admin/veterinarios/:id` | só dono | Edita veterinário (nome, especialidade, valor da consulta, ordem, ativo — inclusive reativar); funcionário recebe `403` |
+| `POST /api/admin/veterinarios` | só dono | Cadastra veterinário (`nome`, `especialidade` e `valor_consulta_centavos` inteiro maior que zero obrigatórios; `ativo`/`ordem`/`modalidade`/`horarios` opcionais — padrão presencial e grade padrão `{}`); funcionário recebe `403` |
+| `PATCH /api/admin/veterinarios/:id` | só dono | Edita veterinário (nome, especialidade, valor da consulta, modalidade, grade de horários, ordem, ativo — inclusive reativar); funcionário recebe `403` |
 | `DELETE /api/admin/veterinarios/:id` | só dono | Desativa o veterinário (não apaga: preserva o histórico de consultas); funcionário recebe `403` |
 | `GET /api/admin/entregas/config` | dono e funcionário | Configuração completa: retirada, WhatsApp e frete (`base_centavos`, `por_km_centavos`, `loja_latitude`, `loja_longitude`) |
 | `PATCH /api/admin/entregas/config` | só dono | Altera parcial: `{ ativa, orientacao, whatsapp_loja, frete_base_centavos, frete_por_km_centavos, loja_latitude, loja_longitude }` (centavos inteiros 0–100000; funcionário recebe `403`) |

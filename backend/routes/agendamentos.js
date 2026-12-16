@@ -4,9 +4,13 @@
 // utils/agendamento.js. O agendamento nasce "aguardando_confirmacao" e a
 // equipe confirma/conclui pela área dela (routes/admin.js).
 //
-// Um agendamento ativo por serviço/horário é garantido em duas camadas: a
-// consulta de conflito aqui (resposta 409 amigável) e um índice único
-// parcial no banco (para duas pessoas clicando no mesmo instante).
+// Um agendamento ativo por horário é garantido em duas camadas: a
+// consulta de conflito aqui (resposta 409 amigável) e índices únicos
+// parciais no banco (para duas pessoas clicando no mesmo instante):
+// consulta com veterinário é única por veterinário+horário (dois
+// veterinários podem atender no mesmo horário, o mesmo não pode ter
+// duas consultas); os demais agendamentos, únicos por
+// serviço+horário, como sempre.
 //
 // Consulta veterinária tem veterinário: havendo veterinários ativos
 // cadastrados pela dona, o cliente precisa escolher um
@@ -16,6 +20,13 @@
 // veterinário, como antes — a loja não trava esperando cadastro.
 // Nos outros serviços, veterinario_id enviado é ignorado (gravado
 // como null): só a consulta tem veterinário.
+//
+// Cada veterinário tem modalidade (presencial, teleconsulta ou
+// ambos) e grade própria de horários, definidos pela dona: a
+// disponibilidade com veterinario_id mostra só a grade dele
+// naquele dia, e agendar fora da grade ou em modalidade que ele
+// não atende é recusado. Quem atende nos dois formatos, o cliente
+// escolhe em modalidade_consulta, que fica gravada no agendamento.
 //
 // Serviço novo cadastrado pela dona na Central também é agendável:
 // além da lista canônica de utils/agendamento.js, qualquer serviço
@@ -39,6 +50,13 @@ const {
     limitesDoDia,
     horariosDoDia
 } = require('../utils/agendamento');
+const {
+    MODALIDADES_CONSULTA,
+    horasDoVeterinarioNoDia,
+    diaSemanaDaData,
+    diaSemanaEHoraEmSalvador,
+    validarModalidadeConsulta
+} = require('../utils/veterinarios');
 
 const COLUNAS_AGENDAMENTO = `
     appointments.id,
@@ -49,6 +67,7 @@ const COLUNAS_AGENDAMENTO = `
     appointments.observacoes,
     appointments.veterinario_id,
     appointments.valor_consulta_centavos,
+    appointments.modalidade_consulta,
     appointments.created_at,
     appointments.updated_at
 `;
@@ -94,6 +113,14 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
     // serviço — assim o cliente vê o horário ocupado antes de tentar,
     // e não só recebe o erro ao confirmar. Horário que já passou
     // também vem ocupado. Domingo devolve lista vazia com aviso.
+    //
+    // Consulta com veterinario_id: mostra só os horários da grade
+    // daquele veterinário naquele dia da semana (grade vazia é a
+    // padrão de segunda a sábado, 08:00-17:00), ocupado só se ELE
+    // já tiver consulta ativa no horário — outro veterinário livre
+    // no mesmo horário continua livre. Dia fora da grade dele
+    // devolve lista vazia com aviso. Sem veterinario_id, vale o
+    // comportamento de sempre, por serviço.
     router.get('/disponibilidade', limitarDisponibilidade,
         async (req, res) => {
             let servico;
@@ -125,6 +152,58 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                 });
             }
 
+            // Veterinário escolhido (só na consulta; nos outros
+            // serviços, veterinario_id é ignorado, como no POST).
+            let veterinario = null;
+
+            if (servico === SERVICO_CONSULTA &&
+                req.query.veterinario_id !== undefined &&
+                req.query.veterinario_id !== '') {
+                const veterinarioId = idValido(req.query.veterinario_id);
+
+                if (!veterinarioId) {
+                    return res.status(400).json({
+                        mensagem: 'Escolha um veterinário válido ' +
+                            'para a consulta.'
+                    });
+                }
+
+                try {
+                    const encontrado = await pool.query(
+                        `SELECT id, nome, ativo, modalidade, horarios
+                         FROM veterinarians
+                         WHERE id = $1`,
+                        [veterinarioId]
+                    );
+
+                    if (encontrado.rows.length === 0) {
+                        return res.status(404).json({
+                            mensagem: 'Veterinário não encontrado. ' +
+                                'Escolha um veterinário da lista.'
+                        });
+                    }
+
+                    if (!encontrado.rows[0].ativo) {
+                        return res.status(409).json({
+                            mensagem: 'Este veterinário não está mais ' +
+                                'disponível para novas consultas. ' +
+                                'Escolha outro veterinário.'
+                        });
+                    }
+
+                    veterinario = encontrado.rows[0];
+
+                } catch (erro) {
+                    console.error(
+                        'Erro ao consultar disponibilidade:',
+                        erro.message
+                    );
+                    return res.status(500).json({
+                        mensagem: 'Não foi possível consultar os horários.'
+                    });
+                }
+            }
+
             if (horarios.length === 0) {
                 return res.status(200).json({
                     servico,
@@ -135,15 +214,55 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                 });
             }
 
-            try {
-                const resultado = await pool.query(
-                    `SELECT data_hora FROM appointments
-                     WHERE servico = $1
-                       AND data_hora >= $2
-                       AND data_hora < $3
-                       AND status <> 'cancelado'`,
-                    [servico, limites.inicio, limites.fim]
+            // Horários do dia: os da grade do veterinário, quando
+            // ele foi escolhido; senão, os da loja (08:00-17:00).
+            let horariosDoDiaEscolhido = horarios;
+
+            if (veterinario) {
+                const horasDaGrade = horasDoVeterinarioNoDia(
+                    veterinario.horarios, diaSemanaDaData(data)
                 );
+
+                if (horasDaGrade.length === 0) {
+                    return res.status(200).json({
+                        servico,
+                        data,
+                        veterinario_id: veterinario.id,
+                        horarios: [],
+                        aviso: 'Este veterinário não atende neste ' +
+                            'dia. Escolha outro dia ou outro ' +
+                            'veterinário.'
+                    });
+                }
+
+                horariosDoDiaEscolhido = horarios.filter(item =>
+                    horasDaGrade.includes(
+                        Number(item.horario.slice(0, 2))
+                    )
+                );
+            }
+
+            try {
+                // Ocupado: consulta ativa DESTE veterinário, quando
+                // ele foi escolhido; senão, agendamento ativo do
+                // serviço, como sempre.
+                const resultado = veterinario
+                    ? await pool.query(
+                        `SELECT data_hora FROM appointments
+                         WHERE veterinario_id = $1
+                           AND data_hora >= $2
+                           AND data_hora < $3
+                           AND status <> 'cancelado'`,
+                        [veterinario.id, limites.inicio, limites.fim]
+                    )
+                    : await pool.query(
+                        `SELECT data_hora FROM appointments
+                         WHERE servico = $1
+                           AND data_hora >= $2
+                           AND data_hora < $3
+                           AND status <> 'cancelado'`,
+                        [servico, limites.inicio, limites.fim]
+                    );
 
                 const ocupados = new Set(resultado.rows.map(linha =>
                     new Date(linha.data_hora).getTime()
@@ -153,7 +272,10 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                 return res.status(200).json({
                     servico,
                     data,
-                    horarios: horarios.map(item => ({
+                    ...(veterinario
+                        ? { veterinario_id: veterinario.id }
+                        : {}),
+                    horarios: horariosDoDiaEscolhido.map(item => ({
                         horario: item.horario,
                         ocupado: ocupados.has(item.instante.getTime()) ||
                             item.instante.getTime() <= agora
@@ -237,8 +359,10 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
             }
 
             // Veterinário da consulta (só nesse serviço; nos outros,
-            // veterinario_id enviado é ignorado e gravado como null).
+            // veterinario_id e modalidade_consulta enviados são
+            // ignorados e gravados como null).
             let veterinario = null;
+            let modalidadeConsulta = null;
 
             if (servico === SERVICO_CONSULTA) {
                 const veterinarioIdBruto = req.body.veterinario_id;
@@ -258,7 +382,8 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                     }
 
                     const encontrado = await pool.query(
-                        `SELECT id, nome, valor_consulta_centavos, ativo
+                        `SELECT id, nome, valor_consulta_centavos, ativo,
+                                modalidade, horarios
                          FROM veterinarians
                          WHERE id = $1`,
                         [veterinarioId]
@@ -280,6 +405,41 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                     }
 
                     veterinario = encontrado.rows[0];
+
+                    // Modalidade: 'ambos' exige a escolha do
+                    // cliente; modalidade fixa pode vir omitida
+                    // (grava a do veterinário) e incompatível é
+                    // recusada.
+                    const modalidade = validarModalidadeConsulta(
+                        veterinario.modalidade,
+                        req.body.modalidade_consulta
+                    );
+
+                    if (modalidade.erro) {
+                        return res.status(400).json({
+                            mensagem: modalidade.erro
+                        });
+                    }
+
+                    modalidadeConsulta = modalidade.valor;
+
+                    // Grade do veterinário: o horário precisa ser
+                    // um dos dias/horas em que ele atende (grade
+                    // vazia é a padrão de segunda a sábado,
+                    // 08:00-17:00).
+                    const { diaSemana, hora } =
+                        diaSemanaEHoraEmSalvador(horario.data);
+                    const horasDaGrade = horasDoVeterinarioNoDia(
+                        veterinario.horarios, diaSemana
+                    );
+
+                    if (!horasDaGrade.includes(hora)) {
+                        return res.status(400).json({
+                            mensagem: 'Este veterinário não atende ' +
+                                'neste dia e horário. Escolha um ' +
+                                'horário da grade dele.'
+                        });
+                    }
                 } else {
                     // Sem escolha: havendo veterinário ativo, a
                     // escolha é obrigatória; sem nenhum ativo, a
@@ -297,23 +457,56 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                                 'atender a consulta.'
                         });
                     }
+
+                    // Consulta sem veterinário (nenhum ativo): a
+                    // modalidade, se enviada, precisa ser válida e
+                    // fica gravada; omitida fica null, como antes.
+                    const escolhida = req.body.modalidade_consulta;
+
+                    if (escolhida !== undefined &&
+                        escolhida !== null && escolhida !== '') {
+                        if (!MODALIDADES_CONSULTA.includes(escolhida)) {
+                            return res.status(400).json({
+                                mensagem: 'Escolha a modalidade da ' +
+                                    'consulta: presencial ou ' +
+                                    'teleconsulta.'
+                            });
+                        }
+
+                        modalidadeConsulta = escolhida;
+                    }
                 }
             }
 
-            // Conflito: já existe agendamento ativo deste serviço neste
-            // horário (de qualquer cliente).
-            const conflito = await pool.query(
-                `SELECT id FROM appointments
-                 WHERE servico = $1
-                   AND data_hora = $2
-                   AND status <> 'cancelado'`,
-                [servico, horario.data]
-            );
+            // Conflito: consulta com veterinário só conflita com
+            // outra consulta ativa DO MESMO veterinário no horário
+            // (outro veterinário pode atender ao mesmo tempo); os
+            // demais agendamentos conflitam por serviço+horário,
+            // como sempre (de qualquer cliente).
+            const conflito = veterinario
+                ? await pool.query(
+                    `SELECT id FROM appointments
+                     WHERE veterinario_id = $1
+                       AND data_hora = $2
+                       AND status <> 'cancelado'`,
+                    [veterinario.id, horario.data]
+                )
+                : await pool.query(
+                    `SELECT id FROM appointments
+                     WHERE servico = $1
+                       AND veterinario_id IS NULL
+                       AND data_hora = $2
+                       AND status <> 'cancelado'`,
+                    [servico, horario.data]
+                );
 
             if (conflito.rows.length > 0) {
                 return res.status(409).json({
-                    mensagem: 'Este horário já está ocupado para este ' +
-                        'serviço. Escolha outro horário.'
+                    mensagem: veterinario
+                        ? 'Este veterinário já tem uma consulta ' +
+                            'neste horário. Escolha outro horário.'
+                        : 'Este horário já está ocupado para este ' +
+                            'serviço. Escolha outro horário.'
                 });
             }
 
@@ -321,12 +514,13 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                 `INSERT INTO appointments
                     (customer_id, pet_id, servico, data_hora, status,
                      observacoes, veterinario_id,
-                     valor_consulta_centavos)
+                     valor_consulta_centavos, modalidade_consulta)
                  VALUES ($1, $2, $3, $4, 'aguardando_confirmacao', $5,
-                         $6, $7)
+                         $6, $7, $8)
                  RETURNING id, pet_id, servico, data_hora, status,
                            observacoes, veterinario_id,
                            valor_consulta_centavos,
+                           modalidade_consulta,
                            created_at, updated_at`,
                 [
                     req.cliente.id,
@@ -340,7 +534,8 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                     veterinario ? veterinario.id : null,
                     veterinario
                         ? veterinario.valor_consulta_centavos
-                        : null
+                        : null,
+                    modalidadeConsulta
                 ]
             );
 
@@ -356,12 +551,14 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
             });
 
         } catch (erro) {
-            // Corrida entre duas solicitações simultâneas: o índice único
-            // parcial do banco barra a segunda.
+            // Corrida entre duas solicitações simultâneas: o índice
+            // único parcial do banco barra a segunda (por
+            // veterinário+horário na consulta com veterinário, por
+            // serviço+horário nos demais).
             if (erro.code === '23505') {
                 return res.status(409).json({
-                    mensagem: 'Este horário já está ocupado para este ' +
-                        'serviço. Escolha outro horário.'
+                    mensagem: 'Este horário já está ocupado. ' +
+                        'Escolha outro horário.'
                 });
             }
 
@@ -419,6 +616,7 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                 veterinario_nome: linha.veterinario_nome ?? null,
                 valor_consulta_centavos:
                     linha.valor_consulta_centavos ?? null,
+                modalidade_consulta: linha.modalidade_consulta ?? null,
                 created_at: linha.created_at,
                 updated_at: linha.updated_at
             }));
@@ -490,6 +688,7 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                  RETURNING id, pet_id, servico, data_hora, status,
                            observacoes, veterinario_id,
                            valor_consulta_centavos,
+                           modalidade_consulta,
                            created_at, updated_at`,
                 [id, req.cliente.id]
             );
