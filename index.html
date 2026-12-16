@@ -431,6 +431,23 @@
                         consulta é o do veterinário escolhido.
                     </p>
                     <div class="lista-veterinarios" id="lista-veterinarios" role="radiogroup" aria-label="Veterinários disponíveis"></div>
+                    <!-- Modalidade: só aparece quando o veterinário
+                         escolhido atende presencial e por teleconsulta. -->
+                    <div id="campos-modalidade-consulta" hidden>
+                        <p class="ajuda-veterinario" id="ajuda-modalidade-consulta">
+                            Como você quer ser atendido?
+                        </p>
+                        <div class="opcoes-modalidade-consulta" role="radiogroup" aria-label="Modalidade da consulta">
+                            <label class="modalidade-opcao">
+                                <input type="radio" name="modalidade-consulta" value="presencial">
+                                <span>Presencial</span>
+                            </label>
+                            <label class="modalidade-opcao">
+                                <input type="radio" name="modalidade-consulta" value="teleconsulta">
+                                <span>Teleconsulta</span>
+                            </label>
+                        </div>
+                    </div>
                     <small class="ajuda-horario-agendamento" id="aviso-veterinario" aria-live="polite"></small>
                 </div>
 

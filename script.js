@@ -1291,6 +1291,133 @@ let veterinariosApi = null; // null = ainda não carregou
 let veterinariosApiErro = false;
 let veterinariosCarregando = false;
 let veterinarioSelecionadoId = null;
+// Modalidade escolhida quando o veterinário atende das duas
+// formas ('presencial' | 'teleconsulta'); null = ainda não escolheu.
+let modalidadeConsultaSelecionada = null;
+
+const camposModalidadeConsulta =
+    document.querySelector('#campos-modalidade-consulta');
+
+/* Modalidade do veterinário conforme o contrato da API:
+   'presencial' | 'teleconsulta' | 'ambos'. Registro antigo,
+   sem o campo, é tratado como presencial. */
+function modalidadeVeterinario(veterinario) {
+    const modalidade = veterinario && veterinario.modalidade;
+    return ['presencial', 'teleconsulta', 'ambos'].includes(modalidade)
+        ? modalidade : 'presencial';
+}
+
+function rotuloModalidadeVeterinario(veterinario) {
+    const modalidade = modalidadeVeterinario(veterinario);
+    if (modalidade === 'teleconsulta') return 'Teleconsulta';
+    if (modalidade === 'ambos') return 'Presencial ou teleconsulta';
+    return 'Presencial';
+}
+
+function rotuloModalidadeConsulta(modalidade) {
+    return modalidade === 'teleconsulta' ? 'Teleconsulta' : 'Presencial';
+}
+
+/* Modalidade que vale para a consulta: a do veterinário de
+   modalidade única, ou a que o cliente escolheu quando ele
+   atende das duas formas (null enquanto não escolheu). */
+function modalidadeConsultaEfetiva() {
+    const veterinario = veterinarioSelecionadoAgendamento();
+    if (!veterinario) return null;
+    const modalidade = modalidadeVeterinario(veterinario);
+    if (modalidade !== 'ambos') return modalidade;
+    return modalidadeConsultaSelecionada;
+}
+
+const DIAS_VETERINARIO = {
+    1: 'Segunda', 2: 'Terça', 3: 'Quarta',
+    4: 'Quinta', 5: 'Sexta', 6: 'Sábado'
+};
+const DIAS_VETERINARIO_CURTO = {
+    1: 'Seg', 2: 'Ter', 3: 'Qua', 4: 'Qui', 5: 'Sex', 6: 'Sáb'
+};
+
+/* Horários de início válidos de um dia (8 a 17), ordenados. */
+function horasValidasVeterinario(horas) {
+    if (!Array.isArray(horas)) return [];
+    return [...new Set(horas.map(Number))]
+        .filter(hora => Number.isInteger(hora) && hora >= 8 && hora <= 17)
+        .sort((a, b) => a - b);
+}
+
+/* Grade do veterinário normalizada: { '1': [8, 9], ... }.
+   Objeto vazio (ou ausente) = padrão seg–sáb, inícios 08h–17h. */
+function gradeHorariosVeterinario(veterinario) {
+    const horarios = (veterinario && veterinario.horarios) || {};
+    const grade = {};
+    Object.keys(DIAS_VETERINARIO).forEach(dia => {
+        const horas = horasValidasVeterinario(horarios[dia]);
+        if (horas.length) grade[dia] = horas;
+    });
+    return grade;
+}
+
+function formatarHoraVeterinario(hora) {
+    return String(hora).padStart(2, '0') + 'h';
+}
+
+/* Resumo curto da grade, ex.: "Seg e Qua: inícios das 08h às
+   11h · Sáb: 09h, 10h". Grade vazia mostra o padrão. */
+function resumoHorariosVeterinario(veterinario) {
+    const grade = gradeHorariosVeterinario(veterinario);
+    const dias = Object.keys(grade);
+    if (!dias.length) {
+        return 'Segunda a sábado, inícios das 08h às 17h';
+    }
+    const porHorario = new Map();
+    dias.forEach(dia => {
+        const chave = grade[dia].join(',');
+        if (!porHorario.has(chave)) porHorario.set(chave, []);
+        porHorario.get(chave).push(dia);
+    });
+    return [...porHorario.entries()].map(([chave, diasDoGrupo]) => {
+        const horas = chave.split(',').map(Number);
+        const rotuloDias = diasDoGrupo.length === 6
+            ? 'Segunda a sábado'
+            : diasDoGrupo
+                .map(dia => DIAS_VETERINARIO_CURTO[dia]).join(', ');
+        const seguidas = horas.every((hora, indice) =>
+            indice === 0 || hora === horas[indice - 1] + 1);
+        const rotuloHoras = seguidas && horas.length > 2
+            ? 'inícios das ' + formatarHoraVeterinario(horas[0]) +
+              ' às ' + formatarHoraVeterinario(horas[horas.length - 1])
+            : horas.map(formatarHoraVeterinario).join(', ');
+        return rotuloDias + ': ' + rotuloHoras;
+    }).join(' · ');
+}
+
+/* Mostra a escolha Presencial/Teleconsulta só quando o
+   veterinário escolhido atende das duas formas. */
+function renderizarModalidadeConsulta() {
+    if (!camposModalidadeConsulta) return;
+    const veterinario = veterinarioSelecionadoAgendamento();
+    const ambos = veterinario &&
+        modalidadeVeterinario(veterinario) === 'ambos';
+    camposModalidadeConsulta.hidden = !ambos;
+    camposModalidadeConsulta
+        .querySelectorAll('input[name="modalidade-consulta"]')
+        .forEach(radio => {
+            radio.checked =
+                radio.value === modalidadeConsultaSelecionada;
+            radio.closest('.modalidade-opcao')?.classList.toggle(
+                'selecionado', radio.checked);
+        });
+}
+
+if (camposModalidadeConsulta) {
+    camposModalidadeConsulta.addEventListener('change', evento => {
+        if (evento.target.name !== 'modalidade-consulta') return;
+        modalidadeConsultaSelecionada = evento.target.value;
+        if (avisoVeterinario) avisoVeterinario.textContent = '';
+        renderizarModalidadeConsulta();
+        atualizarCaixaPrecoConsulta();
+    });
+}
 
 function ehConsultaVeterinaria(nome) {
     const normalizado = normalizarNomeServico(nome);
@@ -1367,16 +1494,23 @@ async function carregarVeterinariosAgendamento() {
         if (veterinarioSelecionadoId !== null &&
             !veterinarioSelecionadoAgendamento()) {
             veterinarioSelecionadoId = null;
+            modalidadeConsultaSelecionada = null;
         }
     } catch (erro) {
         console.error('Veterinários indisponíveis:', erro.message);
         veterinariosApi = [];
         veterinariosApiErro = true;
         veterinarioSelecionadoId = null;
+        modalidadeConsultaSelecionada = null;
     } finally {
         veterinariosCarregando = false;
     }
     renderizarVeterinariosAgendamento();
+    // Os horários da consulta dependem do veterinário escolhido.
+    if (servicoAgendamento &&
+        ehConsultaVeterinaria(servicoAgendamento.value)) {
+        atualizarDisponibilidadeAgendamento();
+    }
 }
 
 /* Caixa de preço da consulta: valor do veterinário escolhido,
@@ -1420,11 +1554,16 @@ function atualizarCaixaPrecoConsulta() {
             if (valor) valorGrande(valor);
             const resumo = document.createElement('p');
             resumo.className = 'preco-servico-resumo';
+            const modalidade = modalidadeConsultaEfetiva();
             resumo.textContent = 'Consulta com ' +
                 nomeVeterinarioExibicao(escolhido.nome) +
                 (escolhido.especialidade
                     ? ' — ' + escolhido.especialidade : '') +
-                (valor ? '.' : ': valor a confirmar pela loja.');
+                ' · ' + (modalidade
+                    ? rotuloModalidadeConsulta(modalidade)
+                    : 'escolha presencial ou teleconsulta abaixo') +
+                ' · ' + resumoHorariosVeterinario(escolhido) +
+                (valor ? '.' : ' · Valor a confirmar pela loja.');
             caixaPrecoServico.appendChild(resumo);
             return;
         }
@@ -1506,13 +1645,19 @@ function renderizarVeterinariosAgendamento() {
             radio.checked = selecionado;
             radio.addEventListener('change', () => {
                 veterinarioSelecionadoId = veterinario.id;
+                // Trocar de veterinário zera a modalidade: quem
+                // atende das duas formas pede escolha de novo.
+                modalidadeConsultaSelecionada = null;
                 listaVeterinarios
                     .querySelectorAll('.veterinario-opcao')
                     .forEach(item => item.classList.toggle(
                         'selecionado',
                         item.querySelector('input').checked));
                 if (avisoVeterinario) avisoVeterinario.textContent = '';
+                renderizarModalidadeConsulta();
                 atualizarCaixaPrecoConsulta();
+                // Horários livres são os daquele veterinário.
+                atualizarDisponibilidadeAgendamento();
             });
 
             const icone = document.createElement('span');
@@ -1531,6 +1676,15 @@ function renderizarVeterinariosAgendamento() {
                 especialidade.textContent = veterinario.especialidade;
                 dados.appendChild(especialidade);
             }
+            const modalidade = document.createElement('small');
+            modalidade.className = 'veterinario-modalidade';
+            modalidade.textContent =
+                rotuloModalidadeVeterinario(veterinario);
+            dados.appendChild(modalidade);
+            const horarios = document.createElement('small');
+            horarios.className = 'veterinario-horarios';
+            horarios.textContent = resumoHorariosVeterinario(veterinario);
+            dados.appendChild(horarios);
 
             const preco = document.createElement('span');
             preco.className = 'veterinario-preco';
@@ -1550,6 +1704,7 @@ function renderizarVeterinariosAgendamento() {
         }
     }
 
+    renderizarModalidadeConsulta();
     atualizarCaixaPrecoConsulta();
 }
 
@@ -1799,13 +1954,29 @@ async function atualizarDisponibilidadeAgendamento() {
         return;
     }
 
+    // Consulta: os horários são os do veterinário escolhido.
+    const consultaVeterinaria =
+        ehConsultaVeterinaria(servicoAgendamento.value);
+    const veterinarioConsulta = consultaVeterinaria
+        ? veterinarioSelecionadoAgendamento() : null;
+    if (consultaVeterinaria && Array.isArray(veterinariosApi) &&
+        veterinariosApi.length && !veterinarioConsulta) {
+        preencherHorariosAgendamento([],
+            'Escolha o veterinário acima para ver os horários dele.');
+        return;
+    }
+
     preencherHorariosAgendamento([], 'Consultando os horários deste dia…');
 
     try {
         const resposta = await fetch(
             API_BASE_URL + '/api/agendamentos/disponibilidade' +
             '?servico=' + encodeURIComponent(servico) +
-            '&data=' + encodeURIComponent(data)
+            '&data=' + encodeURIComponent(data) +
+            (veterinarioConsulta
+                ? '&veterinario_id=' +
+                  encodeURIComponent(veterinarioConsulta.id)
+                : '')
         );
 
         if (!resposta.ok) throw new Error('disponibilidade');
@@ -1822,10 +1993,27 @@ async function atualizarDisponibilidadeAgendamento() {
         );
     } catch (erro) {
         if (consulta !== consultaDisponibilidadeAtual) return;
+        // Sem resposta da API, a consulta mostra só os inícios
+        // da grade daquele veterinário naquele dia da semana —
+        // sem inventar horário fora da grade dele.
+        let horariosReserva = HORARIOS_AGENDAMENTO;
+        if (veterinarioConsulta) {
+            const grade = gradeHorariosVeterinario(veterinarioConsulta);
+            const diaSemana = new Date(data + 'T12:00:00Z').getUTCDay();
+            const horas = Object.keys(grade).length
+                ? (grade[diaSemana] || [])
+                : (diaSemana >= 1 && diaSemana <= 6
+                    ? [8, 9, 10, 11, 12, 13, 14, 15, 16, 17] : []);
+            horariosReserva = horas.map(hora =>
+                String(hora).padStart(2, '0') + ':00');
+        }
         preencherHorariosAgendamento(
-            HORARIOS_AGENDAMENTO.map(horario => ({ horario, ocupado: false })),
-            'Não foi possível consultar os horários agora. ' +
-            'Escolha um horário e a loja confirma se ele está livre.'
+            horariosReserva.map(horario => ({ horario, ocupado: false })),
+            horariosReserva.length
+                ? 'Não foi possível consultar os horários agora. ' +
+                  'Escolha um horário e a loja confirma se ele está livre.'
+                : 'Este veterinário não atende neste dia. ' +
+                  'Escolha outra data ou outro veterinário.'
         );
     }
 }
@@ -3040,6 +3228,11 @@ function obterDadosAgendamento() {
             nomeVeterinarioExibicao(veterinario.nome) +
                 (veterinario.especialidade
                     ? ' — ' + veterinario.especialidade : '')
+        ], [
+            'Modalidade',
+            modalidadeConsultaEfetiva()
+                ? rotuloModalidadeConsulta(modalidadeConsultaEfetiva())
+                : rotuloModalidadeVeterinario(veterinario)
         ]] : []),
         [consulta ? 'Valor da consulta' : 'Preço do serviço',
             textoPrecoResumoAgendamento()],
@@ -3140,6 +3333,27 @@ formularioAgendamento.addEventListener('submit', async event => {
                 });
             }
             if (primeiro) primeiro.focus();
+            return;
+        }
+        // Veterinário que atende das duas formas: o cliente
+        // precisa dizer se quer presencial ou teleconsulta.
+        const escolhido = veterinarioSelecionadoAgendamento();
+        if (escolhido &&
+            modalidadeVeterinario(escolhido) === 'ambos' &&
+            !modalidadeConsultaSelecionada) {
+            renderizarVeterinariosAgendamento();
+            if (avisoVeterinario) {
+                avisoVeterinario.textContent =
+                    'Escolha se a consulta será presencial ou por ' +
+                    'teleconsulta antes de continuar.';
+            }
+            if (camposModalidadeConsulta) {
+                camposModalidadeConsulta.scrollIntoView({
+                    behavior: 'smooth', block: 'center'
+                });
+                camposModalidadeConsulta
+                    .querySelector('input[type="radio"]')?.focus();
+            }
             return;
         }
     }
@@ -3298,6 +3512,9 @@ botaoConfirmarAgendamento.addEventListener('click', async () => {
                 // grava o valor da consulta dele.
                 ...(veterinario
                     ? { veterinario_id: Number(veterinario.id) } : {}),
+                ...(veterinario && modalidadeConsultaEfetiva()
+                    ? { modalidade_consulta: modalidadeConsultaEfetiva() }
+                    : {}),
                 // Sem fuso: o backend interpreta no horário de Salvador.
                 data_hora: data + 'T' + horario + ':00',
                 observacoes: observacoes || null
@@ -3326,8 +3543,19 @@ botaoConfirmarAgendamento.addEventListener('click', async () => {
                 return [titulo, formatarPreco(
                     Number(agendamento.valor_consulta_centavos) / 100)];
             }
+            if (titulo === 'Modalidade' &&
+                agendamento.modalidade_consulta) {
+                return [titulo, rotuloModalidadeConsulta(
+                    agendamento.modalidade_consulta)];
+            }
             return [titulo, valor];
         });
+        if (agendamento.modalidade_consulta &&
+            !dadosSucesso.some(([titulo]) => titulo === 'Modalidade')) {
+            dadosSucesso.splice(2, 0, ['Modalidade',
+                rotuloModalidadeConsulta(
+                    agendamento.modalidade_consulta)]);
+        }
         if (agendamento.veterinario_nome &&
             !dadosSucesso.some(([titulo]) => titulo === 'Veterinário')) {
             dadosSucesso.splice(1, 0, ['Veterinário',
@@ -3405,6 +3633,7 @@ if (botaoConcluirAgendamento) {
         fecharJanelaAgendamento();
         formularioAgendamento.reset();
         veterinarioSelecionadoId = null;
+        modalidadeConsultaSelecionada = null;
         petCriadoNoFluxo = null;
         fotoPetAtual = null;
         avatarModeloAtual = null;
