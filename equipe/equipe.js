@@ -1,8 +1,13 @@
 // ==========================================================
-// DENGO DE PATA — ÁREAS DA EQUIPE (DONO E FUNCIONÁRIO)
+// DENGO DE PATA — CENTRAL DO LOJISTA (DONO E FUNCIONÁRIO)
 //
-// Lógica compartilhada das duas áreas internas. A página
-// informa o papel esperado em <body data-area="...">.
+// Mesmo desenho para os dois papéis, conforme o protótipo
+// aprovado pela Ellen, com a identidade visual do index.
+// A página informa o papel esperado em <body data-area="...">
+// e o menu mostra só o que esse papel pode usar. Seções sem
+// backend ainda (pedidos, serviços editáveis, entregas,
+// planos do Clube e configurações) são apenas visuais, com
+// estado vazio honesto: nenhum dado fictício é exibido.
 //
 // IMPORTANTE: esconder tela não é segurança. Quem protege
 // de verdade é o backend, validando o papel em cada rota.
@@ -16,6 +21,9 @@
 //   GET    /api/produtos
 //   POST   /api/produtos            (funcionário sem preço)
 //   PATCH  /api/produtos/:id        (preço/publicado: dono)
+//   Produto: { id, nome, marca, categoria, para,
+//     tamanho_volume, descricao, preco_centavos, imagem_url,
+//     disponivel, estoque, publicado }
 //   GET    /api/admin/funcionarios  (dono)
 //   POST   /api/admin/funcionarios  (dono)
 //   PATCH  /api/admin/funcionarios/:id { ativo } (dono)
@@ -35,6 +43,8 @@
     const areaEsperada = document.body.dataset.area; // 'dono' ou 'funcionario'
     let usuario = null;
     let produtosCache = [];
+    let clientesCache = [];
+    let produtosCarregados = false;
 
     const elementoMensagem = document.getElementById('mensagem');
 
@@ -123,6 +133,14 @@
         }
     }
 
+    function atualizarSaudacao() {
+        const elemento = document.getElementById('saudacao');
+        if (!elemento) return;
+        const hora = new Date().getHours();
+        const periodo = hora < 12 ? 'Bom dia' : (hora < 18 ? 'Boa tarde' : 'Boa noite');
+        elemento.textContent = periodo + ', equipe Dengo!';
+    }
+
     // ---------- Acesso ----------
 
     function paginaDaArea(papel) {
@@ -154,6 +172,14 @@
 
         document.getElementById('nome-usuario').textContent =
             usuario.full_name || usuario.nome || usuario.email || '';
+        // Papéis do protótipo viram referência visual: dono é a
+        // Gestão e funcionário cobre Atendimento e Estoque.
+        const rotuloPapel = document.getElementById('papel-usuario');
+        if (rotuloPapel) {
+            rotuloPapel.textContent = papel === 'dono'
+                ? 'Gestão da loja'
+                : (papel === 'funcionario' ? 'Atendimento e Estoque' : papel);
+        }
 
         if (papel !== areaEsperada) {
             document.getElementById('acesso-negado').hidden = false;
@@ -167,25 +193,48 @@
         return true;
     }
 
-    document.getElementById('botao-sair').addEventListener('click', async () => {
+    async function sair() {
         try {
             await chamarApi('/api/auth/logout', { method: 'POST' });
             window.location.href = '../index.html';
         } catch (erro) {
             mostrarMensagem(erro.message, 'erro');
         }
+    }
+
+    document.getElementById('botao-sair').addEventListener('click', sair);
+
+    // Trocar de perfil não troca o papel da conta (quem manda é
+    // o backend): encerra a sessão e volta para entrar de novo.
+    const botaoTrocarPerfil = document.getElementById('botao-trocar-perfil');
+    if (botaoTrocarPerfil) {
+        botaoTrocarPerfil.addEventListener('click', async () => {
+            if (window.confirm('Encerrar esta sessão para entrar com outra conta?')) {
+                await sair();
+            }
+        });
+    }
+
+    // ---------- Navegação da sidebar ----------
+
+    function irParaSecao(chave) {
+        document.querySelectorAll('[data-secao-alvo]').forEach(botao => {
+            botao.setAttribute('aria-pressed',
+                String(botao.dataset.secaoAlvo === chave));
+        });
+        document.querySelectorAll('[data-secao]').forEach(secao => {
+            secao.hidden = secao.dataset.secao !== chave;
+        });
+        window.scrollTo({ top: 0 });
+    }
+
+    document.querySelectorAll('[data-secao-alvo]').forEach(botao => {
+        botao.addEventListener('click', () => irParaSecao(botao.dataset.secaoAlvo));
     });
 
-    // ---------- Abas ----------
-
-    document.querySelectorAll('[data-aba]').forEach(botao => {
-        botao.addEventListener('click', () => {
-            document.querySelectorAll('[data-aba]').forEach(outro => {
-                outro.setAttribute('aria-selected', String(outro === botao));
-                const secao = document.getElementById('secao-' + outro.dataset.aba);
-                if (secao) secao.hidden = outro !== botao;
-            });
-        });
+    // Atalhos dos cards da Visão geral (Ver pedidos, Gerenciar estoque).
+    document.querySelectorAll('[data-ir-secao]').forEach(botao => {
+        botao.addEventListener('click', () => irParaSecao(botao.dataset.irSecao));
     });
 
     // ---------- Agenda ----------
@@ -290,6 +339,51 @@
     const botaoFiltrar = document.getElementById('botao-filtrar-agenda');
     if (botaoFiltrar) botaoFiltrar.addEventListener('click', carregarAgenda);
 
+    // ---------- Indicadores da Visão geral ----------
+
+    function definirIndicador(id, valor) {
+        const elemento = document.getElementById(id);
+        if (elemento) elemento.textContent =
+            valor === null || valor === undefined ? '—' : String(valor);
+    }
+
+    function produtoEsgotado(produto) {
+        return produto.disponivel === false ||
+            (produto.estoque !== undefined && produto.estoque !== null &&
+                Number(produto.estoque) <= 0);
+    }
+
+    function atualizarIndicadoresProdutos() {
+        if (!produtosCarregados) return;
+        definirIndicador('indicador-produtos-vitrine',
+            produtosCache.filter(produto => produto.publicado).length);
+        definirIndicador('indicador-esgotados',
+            produtosCache.filter(produtoEsgotado).length);
+
+        const atencao = document.getElementById('estoque-atencao');
+        if (!atencao) return;
+        const problemas = produtosCache.filter(produto =>
+            produtoEsgotado(produto) ||
+            produto.preco_centavos === null || produto.preco_centavos === undefined);
+        if (!problemas.length) {
+            estadoVazio(atencao, produtosCache.length
+                ? 'Nenhum produto esgotado ou aguardando preço.'
+                : 'Nenhum produto cadastrado ainda.');
+            return;
+        }
+        atencao.replaceChildren(...problemas.slice(0, 5).map(produto => {
+            const linha = criarElemento('div', 'registro');
+            const textos = criarElemento('div');
+            textos.appendChild(criarElemento('strong', null, produto.nome || 'Produto'));
+            textos.appendChild(criarElemento('p', null,
+                produtoEsgotado(produto)
+                    ? 'Esgotado ou marcado como não tem'
+                    : 'Aguardando preço do dono'));
+            linha.appendChild(textos);
+            return linha;
+        }));
+    }
+
     // ---------- Produtos ----------
 
     function montarCartaoProduto(produto) {
@@ -308,12 +402,14 @@
         }
 
         const textos = criarElemento('div');
-        textos.appendChild(criarElemento('h3', null, produto.nome || 'Produto'));
+        textos.appendChild(criarElemento('h4', null, produto.nome || 'Produto'));
         textos.appendChild(criarElemento('p', null,
-            [produto.categoria, formatarPreco(produto.preco_centavos)]
+            [produto.marca, produto.categoria, produto.para, produto.tamanho_volume]
                 .filter(Boolean).join(' · ')));
+        textos.appendChild(criarElemento('p', null,
+            formatarPreco(produto.preco_centavos)));
 
-        const tem = produto.disponivel !== false && (produto.estoque === undefined || produto.estoque > 0);
+        const tem = !produtoEsgotado(produto);
         textos.appendChild(criarElemento('p', null,
             (tem ? 'Tem no estoque' : 'Não tem no estoque') +
             (produto.estoque !== undefined && produto.estoque !== null
@@ -353,6 +449,36 @@
         return cartao;
     }
 
+    function renderizarProdutos() {
+        const lista = document.getElementById('lista-produtos');
+        if (!lista) return;
+        const busca = (document.getElementById('busca-produto').value || '')
+            .trim().toLowerCase();
+        const situacao = document.getElementById('filtro-situacao-produto').value;
+
+        const filtrados = produtosCache.filter(produto => {
+            const texto = [produto.nome, produto.marca, produto.categoria]
+                .filter(Boolean).join(' ').toLowerCase();
+            if (busca && !texto.includes(busca)) return false;
+            if (situacao === 'vitrine') return Boolean(produto.publicado);
+            if (situacao === 'aguardando_preco') {
+                return produto.preco_centavos === null ||
+                    produto.preco_centavos === undefined;
+            }
+            if (situacao === 'esgotados') return produtoEsgotado(produto);
+            if (situacao === 'nao_publicados') return !produto.publicado;
+            return true;
+        });
+
+        if (!filtrados.length) {
+            estadoVazio(lista, produtosCache.length
+                ? 'Nenhum produto encontrado para esta busca/filtro.'
+                : 'Nenhum produto cadastrado ainda.');
+            return;
+        }
+        lista.replaceChildren(...filtrados.map(montarCartaoProduto));
+    }
+
     async function carregarProdutos() {
         const lista = document.getElementById('lista-produtos');
         if (!lista) return;
@@ -360,28 +486,51 @@
         try {
             const resultado = await chamarApi('/api/produtos', { method: 'GET' });
             produtosCache = resultado.produtos || [];
-            if (!produtosCache.length) {
-                estadoVazio(lista, 'Nenhum produto cadastrado ainda.');
-                return;
-            }
-            lista.replaceChildren(...produtosCache.map(montarCartaoProduto));
+            produtosCarregados = true;
+            renderizarProdutos();
+            atualizarIndicadoresProdutos();
         } catch (erro) {
             estadoVazio(lista, 'Não foi possível carregar os produtos: ' + erro.message);
+            const atencao = document.getElementById('estoque-atencao');
+            if (atencao) estadoVazio(atencao, 'Não foi possível carregar o estoque.');
         }
+    }
+
+    ['busca-produto', 'filtro-situacao-produto'].forEach(id => {
+        const campo = document.getElementById(id);
+        if (campo) campo.addEventListener('input', renderizarProdutos);
+    });
+
+    function atualizarPreviewFoto() {
+        const url = imagemSegura(document.getElementById('produto-imagem').value.trim());
+        const preview = document.getElementById('produto-foto-preview');
+        const semPreview = document.getElementById('produto-sem-preview');
+        if (!preview) return;
+        preview.hidden = !url;
+        if (url) preview.src = url;
+        if (semPreview) semPreview.hidden = Boolean(url);
     }
 
     function limparFormularioProduto() {
         const formulario = document.getElementById('formulario-produto');
         formulario.reset();
+        formulario.hidden = true;
         document.getElementById('produto-id').value = '';
+        document.getElementById('titulo-formulario-produto').textContent = 'Novo produto';
         document.getElementById('botao-salvar-produto').textContent = 'Cadastrar produto';
-        document.getElementById('botao-cancelar-produto').hidden = true;
+        atualizarPreviewFoto();
     }
 
     function preencherFormularioProduto(produto) {
+        const formulario = document.getElementById('formulario-produto');
+        formulario.hidden = false;
+        document.getElementById('titulo-formulario-produto').textContent = 'Editar produto';
         document.getElementById('produto-id').value = produto.id;
         document.getElementById('produto-nome').value = produto.nome || '';
+        document.getElementById('produto-marca').value = produto.marca || '';
         document.getElementById('produto-categoria').value = produto.categoria || '';
+        document.getElementById('produto-para').value = produto.para || 'Cães e gatos';
+        document.getElementById('produto-tamanho').value = produto.tamanho_volume || '';
         document.getElementById('produto-imagem').value = produto.imagem_url || '';
         document.getElementById('produto-estoque').value =
             produto.estoque === undefined || produto.estoque === null ? 0 : produto.estoque;
@@ -400,7 +549,8 @@
         if (campoPublicado) campoPublicado.checked = Boolean(produto.publicado);
 
         document.getElementById('botao-salvar-produto').textContent = 'Salvar alterações';
-        document.getElementById('botao-cancelar-produto').hidden = false;
+        atualizarPreviewFoto();
+        formulario.scrollIntoView({ behavior: 'smooth', block: 'start' });
         document.getElementById('produto-nome').focus();
     }
 
@@ -408,6 +558,14 @@
     if (formularioProduto) {
         document.getElementById('botao-cancelar-produto')
             .addEventListener('click', limparFormularioProduto);
+        document.getElementById('botao-novo-produto')
+            .addEventListener('click', () => {
+                limparFormularioProduto();
+                formularioProduto.hidden = false;
+                document.getElementById('produto-nome').focus();
+            });
+        document.getElementById('produto-imagem')
+            .addEventListener('input', atualizarPreviewFoto);
 
         formularioProduto.addEventListener('submit', async evento => {
             evento.preventDefault();
@@ -415,7 +573,10 @@
             const id = document.getElementById('produto-id').value;
             const dados = {
                 nome: document.getElementById('produto-nome').value.trim(),
+                marca: document.getElementById('produto-marca').value.trim() || null,
                 categoria: document.getElementById('produto-categoria').value,
+                para: document.getElementById('produto-para').value,
+                tamanho_volume: document.getElementById('produto-tamanho').value.trim() || null,
                 descricao: document.getElementById('produto-descricao').value.trim(),
                 imagem_url: document.getElementById('produto-imagem').value.trim() || null,
                 estoque: Number(document.getElementById('produto-estoque').value || 0),
@@ -498,26 +659,44 @@
     }
 
     async function carregarResumo() {
-        const container = document.getElementById('resumo-conteudo');
-        if (!container) return;
         try {
             const resultado = await chamarApi('/api/admin/resumo', { method: 'GET' });
-            const linhas = achatarResumo(resultado.resumo || resultado, '', []);
-            if (!linhas.length) {
-                estadoVazio(container, 'O resumo ainda não retornou números.');
-                return;
-            }
-            const grade = criarElemento('div', 'resumo-grade');
-            linhas.forEach(([rotulo, valor]) => {
-                const bloco = criarElemento('div', 'resumo-numero');
-                bloco.appendChild(criarElemento('strong', null, String(valor)));
-                bloco.appendChild(criarElemento('span', null, rotulo));
-                grade.appendChild(bloco);
-            });
-            container.replaceChildren(grade);
+            const resumo = resultado.resumo || resultado || {};
+            const linhas = achatarResumo(resumo, '', []);
+            const clientes = linhas.find(([rotulo]) => rotulo === 'Clientes cadastrados');
+            if (clientes) definirIndicador('indicador-clientes', clientes[1]);
+            // Pedidos e planos do Clube ainda não têm backend:
+            // os indicadores deles ficam como "—", sem número inventado.
         } catch (erro) {
-            estadoVazio(container, 'Não foi possível carregar o resumo: ' + erro.message);
+            // Sem resumo, os indicadores seguem com os dados de
+            // produtos/agenda; nada de número fictício no lugar.
+            console.error('Resumo indisponível:', erro.message);
         }
+    }
+
+    function renderizarClientes() {
+        const lista = document.getElementById('lista-clientes');
+        if (!lista) return;
+        const busca = (document.getElementById('busca-cliente').value || '')
+            .trim().toLowerCase();
+        const filtrados = clientesCache.filter(cliente =>
+            [cliente.full_name, cliente.email, cliente.whatsapp]
+                .filter(Boolean).join(' ').toLowerCase().includes(busca));
+        if (!filtrados.length) {
+            estadoVazio(lista, clientesCache.length
+                ? 'Nenhum cliente encontrado para esta busca.'
+                : 'Nenhum cliente com agendamento ainda.');
+            return;
+        }
+        lista.replaceChildren(...filtrados.map(cliente => {
+            const cartao = criarElemento('article', 'item');
+            cartao.appendChild(criarElemento('h4', null, cliente.full_name || 'Cliente'));
+            const contato = [cliente.whatsapp, cliente.email].filter(Boolean).join(' · ');
+            if (contato) cartao.appendChild(criarElemento('p', null, contato));
+            const selo = criarElemento('span', 'chip', 'Plano: em breve');
+            cartao.appendChild(selo);
+            return cartao;
+        }));
     }
 
     async function carregarClientesDosAgendamentos() {
@@ -531,21 +710,15 @@
                 const chave = cliente.email || cliente.whatsapp || cliente.full_name;
                 if (chave && !porCliente.has(chave)) porCliente.set(chave, cliente);
             });
-            if (!porCliente.size) {
-                estadoVazio(lista, 'Nenhum cliente com agendamento ainda.');
-                return;
-            }
-            lista.replaceChildren(...[...porCliente.values()].map(cliente => {
-                const cartao = criarElemento('article', 'item');
-                cartao.appendChild(criarElemento('h3', null, cliente.full_name || 'Cliente'));
-                const contato = [cliente.whatsapp, cliente.email].filter(Boolean).join(' · ');
-                if (contato) cartao.appendChild(criarElemento('p', null, contato));
-                return cartao;
-            }));
+            clientesCache = [...porCliente.values()];
+            renderizarClientes();
         } catch (erro) {
             estadoVazio(lista, 'Não foi possível carregar os clientes: ' + erro.message);
         }
     }
+
+    const buscaCliente = document.getElementById('busca-cliente');
+    if (buscaCliente) buscaCliente.addEventListener('input', renderizarClientes);
 
     async function carregarFuncionarios() {
         const lista = document.getElementById('lista-funcionarios');
@@ -627,6 +800,7 @@
     // ---------- Início ----------
 
     (async function iniciar() {
+        atualizarSaudacao();
         if (!(await verificarAcesso())) return;
         carregarAgenda();
         carregarProdutos();

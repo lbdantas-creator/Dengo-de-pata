@@ -3,175 +3,455 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Área do dono — Dengo de Pata</title>
+    <title>Central do lojista — Dengo de Pata</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="../equipe/equipe.css">
 </head>
 <body data-area="dono">
-    <header class="cabecalho">
-        <img src="../img/logo.png" alt="Logo Dengo de Pata">
-        <div class="titulo">
-            <h1>Área do dono</h1>
-            <p><span id="nome-usuario">Carregando…</span> · <span class="selo-papel">dono</span></p>
-        </div>
-        <button class="botao secundario" id="botao-sair" type="button">Sair</button>
-    </header>
-
-    <main>
-        <p class="mensagem" id="mensagem" role="status" aria-live="polite" hidden></p>
-
-        <section class="cartao" id="acesso-negado" hidden>
-            <h2>Acesso negado</h2>
-            <p id="acesso-negado-texto">Esta área é só para o dono.</p>
-            <p><a id="link-area-certa" href="../index.html">Ir para a minha área</a></p>
-        </section>
-
-        <div id="conteudo" hidden>
-            <nav class="abas" aria-label="Seções da área do dono">
-                <button type="button" data-aba="resumo" aria-selected="true">Resumo</button>
-                <button type="button" data-aba="agenda" aria-selected="false">Agenda</button>
-                <button type="button" data-aba="produtos" aria-selected="false">Produtos</button>
-                <button type="button" data-aba="funcionarios" aria-selected="false">Funcionários</button>
-            </nav>
-
-            <!-- Resumo do negócio -->
-            <section id="secao-resumo" class="cartao">
-                <h2>Resumo</h2>
-                <div id="resumo-conteudo" aria-live="polite">
-                    <p class="estado">Carregando resumo…</p>
+    <!-- Central do lojista: mesmo desenho para dono e funcionário;
+         o menu mostra só o que o papel pode usar e quem protege
+         de verdade é o backend, validando o papel em cada rota. -->
+    <div class="central">
+        <nav class="sidebar" aria-label="Operação da loja">
+            <div class="marca">
+                <img src="../img/logo.png" alt="Logo Dengo de Pata">
+                <div>
+                    <strong>Dengo de Pata</strong>
+                    <small>Central do lojista</small>
                 </div>
-                <h3>Clientes com agendamento</h3>
-                <p class="ajuda">Lista montada a partir dos agendamentos retornados pela agenda.</p>
-                <div class="lista" id="lista-clientes">
-                    <p class="estado">Carregando clientes…</p>
+            </div>
+            <span class="sidebar-rotulo">OPERAÇÃO DA LOJA</span>
+            <div class="menu">
+                <button type="button" data-secao-alvo="visao" aria-pressed="true"><span class="numero" aria-hidden="true">01</span> Visão geral</button>
+                <button type="button" data-secao-alvo="produtos" aria-pressed="false"><span class="numero" aria-hidden="true">02</span> Produtos e estoque</button>
+                <button type="button" data-secao-alvo="pedidos" aria-pressed="false"><span class="numero" aria-hidden="true">03</span> Pedidos</button>
+                <button type="button" data-secao-alvo="servicos" aria-pressed="false"><span class="numero" aria-hidden="true">04</span> Serviços</button>
+                <button type="button" data-secao-alvo="entregas" aria-pressed="false"><span class="numero" aria-hidden="true">05</span> Entregas</button>
+                <button type="button" data-secao-alvo="clientes" aria-pressed="false"><span class="numero" aria-hidden="true">06</span> Clientes e Clube</button>
+                <button type="button" data-secao-alvo="equipe" aria-pressed="false"><span class="numero" aria-hidden="true">07</span> Equipe e acessos</button>
+                <button type="button" data-secao-alvo="config" aria-pressed="false"><span class="numero" aria-hidden="true">08</span> Configurações</button>
+            </div>
+            <footer class="sidebar-rodape">
+                <strong id="nome-usuario">Carregando…</strong>
+                <small id="papel-usuario">Gestão da loja</small>
+            </footer>
+        </nav>
+
+        <main class="conteudo">
+            <header class="topo">
+                <span class="kicker">Dengo de Pata / Administração</span>
+                <div class="acoes-topo">
+                    <a class="botao secundario" href="../index.html">Ver vitrine ↗</a>
+                    <button class="botao secundario" id="botao-trocar-perfil" type="button" title="Encerra a sessão e volta para entrar com outra conta">Trocar perfil</button>
+                    <button class="botao secundario" id="botao-sair" type="button">Sair</button>
                 </div>
+            </header>
+
+            <h1 class="saudacao" id="saudacao">Bom dia, equipe Dengo!</h1>
+            <p class="subtitulo">Acompanhe o que precisa de atenção na sua loja.</p>
+
+            <p class="mensagem" id="mensagem" role="status" aria-live="polite" hidden></p>
+
+            <section class="cartao" id="acesso-negado" hidden>
+                <h3>Acesso negado</h3>
+                <p id="acesso-negado-texto">Esta área não é para o seu perfil.</p>
+                <p><a id="link-area-certa" href="../index.html">Ir para a minha área</a></p>
             </section>
 
-            <!-- Agenda de agendamentos -->
-            <section id="secao-agenda" class="cartao" hidden>
-                <h2>Agenda</h2>
-                <p>Atendimento de segunda a sábado, das 8h às 18h, de hora em hora.</p>
-                <div class="filtros">
-                    <div>
-                        <label for="filtro-data">Data</label>
-                        <input type="date" id="filtro-data">
-                    </div>
-                    <div>
-                        <label for="filtro-status">Situação</label>
-                        <select id="filtro-status">
-                            <option value="">Todas</option>
-                            <option value="aguardando_confirmacao">Aguardando confirmação</option>
-                            <option value="confirmado">Confirmado</option>
-                            <option value="concluido">Concluído</option>
-                            <option value="cancelado">Cancelado</option>
-                        </select>
-                    </div>
-                    <button class="botao secundario" id="botao-filtrar-agenda" type="button">Filtrar</button>
-                </div>
-                <div class="lista" id="lista-agendamentos" aria-live="polite">
-                    <p class="estado">Carregando agendamentos…</p>
-                </div>
-            </section>
+            <div id="conteudo" hidden>
 
-            <!-- Produtos: só o dono define preço e publica. -->
-            <section id="secao-produtos" class="cartao" hidden>
-                <h2>Produtos</h2>
-                <p>Produtos cadastrados pela equipe aguardam seu preço para serem publicados na vitrine.</p>
+            <!-- 01 · Visão geral -->
+            <section data-secao="visao">
+                <div class="indicadores">
+                    <article><span>Pedidos pendentes</span><strong id="indicador-pedidos">—</strong><small>Pedidos ainda em breve</small></article>
+                    <article><span>Produtos na vitrine</span><strong id="indicador-produtos-vitrine">—</strong><small>Produtos publicados</small></article>
+                    <article><span>Clientes ativos</span><strong id="indicador-clientes">—</strong><small>Base de clientes</small></article>
+                    <article><span>Clube Grátis</span><strong id="indicador-clube-gratis">—</strong><small>Planos ainda em breve</small></article>
+                    <article><span>Premium</span><strong id="indicador-premium">—</strong><small>Planos ainda em breve</small></article>
+                    <article><span>Produtos esgotados</span><strong id="indicador-esgotados">—</strong><small>Estoque monitorado</small></article>
+                </div>
 
-                <form id="formulario-produto">
-                    <input type="hidden" id="produto-id">
-                    <div class="grade">
-                        <div>
-                            <label for="produto-nome">Nome do produto *</label>
-                            <input id="produto-nome" required maxlength="120">
+                <div class="par">
+                    <section class="cartao">
+                        <h3>Pedidos que aguardam a loja</h3>
+                        <p><span class="selo-em-breve">Em breve</span></p>
+                        <p>A área de pedidos entra quando o backend de pedidos estiver pronto. Nenhum pedido é inventado aqui.</p>
+                        <button type="button" class="botao" data-ir-secao="pedidos">Ver pedidos</button>
+                    </section>
+                    <section class="cartao">
+                        <h3>Atenção ao estoque</h3>
+                        <div id="estoque-atencao" aria-live="polite">
+                            <p class="estado">Carregando estoque…</p>
                         </div>
+                        <button type="button" class="botao" data-ir-secao="produtos">Gerenciar estoque</button>
+                    </section>
+                </div>
+
+                <!-- Agendamentos reais ficam na Visão geral, como no protótipo,
+                     sem quebrar a numeração das 8 seções. -->
+                <section class="cartao" id="bloco-agendamentos">
+                    <div class="titulo-linha">
                         <div>
-                            <label for="produto-categoria">Categoria *</label>
+                            <h3>Agendamentos</h3>
+                            <p>Atendimento de segunda a sábado, das 8h às 18h, de hora em hora. Confirme, conclua ou cancele por aqui.</p>
+                        </div>
+                    </div>
+                    <div class="filtros">
+                        <label for="filtro-data">Data
+                            <input type="date" id="filtro-data">
+                        </label>
+                        <label for="filtro-status">Situação
+                            <select id="filtro-status">
+                                <option value="">Todas</option>
+                                <option value="aguardando_confirmacao">Aguardando confirmação</option>
+                                <option value="confirmado">Confirmado</option>
+                                <option value="concluido">Concluído</option>
+                                <option value="cancelado">Cancelado</option>
+                            </select>
+                        </label>
+                    </div>
+                    <p><button class="botao secundario" id="botao-filtrar-agenda" type="button">Filtrar agendamentos</button></p>
+                    <div class="lista" id="lista-agendamentos" aria-live="polite">
+                        <p class="estado">Carregando agendamentos…</p>
+                    </div>
+                </section>
+
+                <aside class="dica">
+                    <strong>Agendamentos da loja</strong>
+                    <p>A equipe confirma a disponibilidade nesta central. Se precisar falar com o tutor, use o WhatsApp informado no agendamento.</p>
+                </aside>
+            </section>
+            <!-- 02 · Produtos e estoque -->
+            <section data-secao="produtos" hidden>
+                <div class="cartao">
+                    <div class="titulo-linha">
+                        <div>
+                            <h3>Catálogo e disponibilidade</h3>
+                            <p>Altere preço, quantidade e publicação. Produtos cadastrados pela equipe aguardam seu preço para entrar na vitrine.</p>
+                        </div>
+                        <button type="button" class="botao" id="botao-novo-produto">＋ Novo produto</button>
+                    </div>
+
+                    <form id="formulario-produto" class="grade-form caixa-form" hidden>
+                        <h4 class="inteiro" id="titulo-formulario-produto">Novo produto</h4>
+                        <input type="hidden" id="produto-id">
+                        <label for="produto-nome">Nome do produto *
+                            <input id="produto-nome" required maxlength="120" placeholder="Ex.: Ração Premium">
+                        </label>
+                        <label for="produto-marca">Marca
+                            <input id="produto-marca" maxlength="60" placeholder="Marca do fabricante">
+                        </label>
+                        <label for="produto-categoria">Categoria *
                             <select id="produto-categoria" required>
                                 <option value="">Selecione</option>
                                 <option>Alimentação</option>
                                 <option>Brinquedos</option>
                                 <option>Acessórios</option>
-                                <option>Higiene e beleza</option>
-                                <option>Saúde</option>
-                                <option>Outros</option>
+                                <option>Higiene</option>
                             </select>
-                        </div>
-                        <div>
-                            <label for="produto-preco">Preço (R$)</label>
+                        </label>
+                        <label for="produto-para">Para
+                            <select id="produto-para">
+                                <option value="Cães e gatos">Cães e gatos</option>
+                                <option value="Cães">Cães</option>
+                                <option value="Gatos">Gatos</option>
+                            </select>
+                        </label>
+                        <label for="produto-tamanho">Tamanho ou volume
+                            <input id="produto-tamanho" maxlength="40" placeholder="Ex.: 1 kg, 20 cm, 500 ml">
+                        </label>
+                        <label for="produto-preco">Preço (R$)
                             <input id="produto-preco" type="number" min="0" step="0.01" placeholder="Ex.: 49,90">
-                        </div>
-                        <div>
-                            <label for="produto-imagem">URL da imagem</label>
-                            <input id="produto-imagem" type="url" placeholder="https://…">
-                        </div>
-                        <div>
-                            <label for="produto-estoque">Quantidade em estoque</label>
+                        </label>
+                        <label for="produto-estoque">Estoque
                             <input id="produto-estoque" type="number" min="0" step="1" value="0">
-                        </div>
+                        </label>
+                        <label for="produto-imagem">Foto (URL da imagem)
+                            <input id="produto-imagem" type="url" placeholder="https://…">
+                            <span class="ajuda">Upload de foto entra depois; por enquanto, informe a URL ou o caminho da imagem.</span>
+                        </label>
                         <div>
-                            <label for="produto-descricao">Descrição</label>
+                            <img class="foto-preview" id="produto-foto-preview" alt="Pré-visualização da foto do produto" hidden>
+                            <p class="ajuda" id="produto-sem-preview">Sem foto ainda</p>
+                        </div>
+                        <label class="inteiro" for="produto-descricao">Descrição
                             <textarea id="produto-descricao" rows="3" maxlength="500"></textarea>
-                        </div>
+                        </label>
                         <div>
-                            <label class="campo-check">
+                            <label class="campo-check" for="produto-disponivel">
                                 <input type="checkbox" id="produto-disponivel" checked>
                                 Tem no estoque (disponível)
                             </label>
-                            <label class="campo-check">
+                            <p class="ajuda">Desmarque quando não tiver.</p>
+                        </div>
+                        <div>
+                            <label class="campo-check" for="produto-publicado">
                                 <input type="checkbox" id="produto-publicado">
                                 Publicado na vitrine
                             </label>
-                            <p class="ajuda">Para publicar, informe o preço.</p>
+                            <p class="ajuda">Para publicar, informe o preço. Produto da equipe nasce aguardando seu preço.</p>
                         </div>
-                    </div>
-                    <p>
-                        <button class="botao" type="submit" id="botao-salvar-produto">Cadastrar produto</button>
-                        <button class="botao secundario" type="button" id="botao-cancelar-produto" hidden>Cancelar edição</button>
-                    </p>
-                </form>
+                        <div class="inteiro acoes-form">
+                            <button class="botao" type="submit" id="botao-salvar-produto">Cadastrar produto</button>
+                            <button class="botao secundario" type="button" id="botao-cancelar-produto">Cancelar</button>
+                        </div>
+                    </form>
 
-                <div class="lista" id="lista-produtos" aria-live="polite">
-                    <p class="estado">Carregando produtos…</p>
+                    <div class="filtros">
+                        <label for="busca-produto">Buscar produto
+                            <input id="busca-produto" type="search" placeholder="Nome, marca ou categoria">
+                        </label>
+                        <label for="filtro-situacao-produto">Situação
+                            <select id="filtro-situacao-produto">
+                                <option value="">Todos</option>
+                                <option value="vitrine">Na vitrine</option>
+                                <option value="aguardando_preco">Aguardando preço</option>
+                                <option value="esgotados">Esgotados</option>
+                                <option value="nao_publicados">Não publicados</option>
+                            </select>
+                        </label>
+                    </div>
+
+                    <div class="lista" id="lista-produtos" aria-live="polite">
+                        <p class="estado">Carregando produtos…</p>
+                    </div>
                 </div>
             </section>
-
-            <!-- Funcionários: só o dono cria e ativa/desativa. -->
-            <section id="secao-funcionarios" class="cartao" hidden>
-                <h2>Funcionários</h2>
-                <p>Ninguém vira funcionário pelo cadastro público: as contas são criadas aqui.</p>
-
-                <form id="formulario-funcionario">
-                    <div class="grade">
+            <!-- 03 · Pedidos (aguardando backend) -->
+            <section data-secao="pedidos" hidden>
+                <div class="cartao">
+                    <h3>Pedidos da loja</h3>
+                    <p><span class="selo-em-breve">Em breve · aguardando backend</span></p>
+                    <p>Quando os pedidos entrarem, confirmar um pedido vai baixar o estoque monitorado uma única vez, e recusar não altera o estoque. Por enquanto, nenhum pedido real é recebido por aqui.</p>
+                    <div class="filtros" aria-hidden="true">
+                        <label>Buscar pedido
+                            <input type="search" placeholder="Nome do cliente ou número do pedido" disabled>
+                        </label>
+                        <label>Situação
+                            <select disabled>
+                                <option>Todos</option>
+                                <option>Aguardando a loja</option>
+                                <option>Confirmados</option>
+                                <option>Recusados</option>
+                            </select>
+                        </label>
+                    </div>
+                    <p class="estado">Nenhum pedido para mostrar ainda.</p>
+                    <p class="nota">Os agendamentos de serviços já funcionam na Visão geral. Pedidos de produtos são a próxima etapa.</p>
+                </div>
+            </section>
+            <!-- 04 · Serviços (consulta; edição aguardando backend) -->
+            <section data-secao="servicos" hidden>
+                <div class="cartao">
+                    <div class="titulo-linha">
                         <div>
-                            <label for="funcionario-nome">Nome completo *</label>
+                            <h3>Serviços da loja</h3>
+                            <p>Serviços que podem ser agendados hoje, de segunda a sábado, das 8h às 18h, de hora em hora.</p>
+                        </div>
+                        <button type="button" class="botao" disabled title="Aguardando backend de serviços">＋ Novo serviço</button>
+                    </div>
+                    <p><span class="selo-em-breve">Preços por espécie e porte · em breve</span></p>
+                    <div class="lista" id="lista-servicos">
+                        <article class="item"><h4>Banho e tosa</h4><p>Preço por espécie e porte a definir.</p></article>
+                        <article class="item"><h4>Tosa higiênica</h4><p>Preço por espécie e porte a definir.</p></article>
+                        <article class="item"><h4>Hidratação e estética</h4><p>Preço por espécie e porte a definir.</p></article>
+                        <article class="item"><h4>Consulta veterinária</h4><p>Preço por espécie e porte a definir.</p></article>
+                        <article class="item"><h4>Vacinação</h4><p>Preço por espécie e porte a definir.</p></article>
+                        <article class="item"><h4>Creche / Day Care</h4><p>Preço por espécie e porte a definir.</p></article>
+                        <article class="item"><h4>Adestramento</h4><p>Preço por espécie e porte a definir.</p></article>
+                    </div>
+
+                    <form class="grade-form caixa-form" aria-describedby="nota-servicos">
+                        <h4 class="inteiro">Novo serviço (visual)</h4>
+                        <label>Nome do serviço
+                            <input maxlength="64" placeholder="Ex.: Banho e tosa" disabled>
+                        </label>
+                        <label>Preço cobrado por
+                            <select disabled><option>Atendimento</option><option>Diária</option></select>
+                        </label>
+                        <label>Espécie
+                            <select disabled><option>Cães</option><option>Gatos</option><option>Cães e gatos</option></select>
+                        </label>
+                        <label>Duração (min, opcional)
+                            <input type="number" min="5" max="720" step="5" placeholder="Ex.: 60" disabled>
+                        </label>
+                        <fieldset class="inteiro">
+                            <legend>Preços por porte (R$)</legend>
+                            <p class="ajuda">Deixe em branco os portes que a loja não atende.</p>
+                            <div class="precos-grade">
+                                <strong>Cães</strong>
+                                <label>Pequeno <input type="number" min="0" step="0.01" disabled></label>
+                                <label>Médio <input type="number" min="0" step="0.01" disabled></label>
+                                <label>Grande <input type="number" min="0" step="0.01" disabled></label>
+                            </div>
+                            <div class="precos-grade">
+                                <strong>Gatos</strong>
+                                <label>Pequeno <input type="number" min="0" step="0.01" disabled></label>
+                                <label>Médio <input type="number" min="0" step="0.01" disabled></label>
+                                <label>Grande <input type="number" min="0" step="0.01" disabled></label>
+                            </div>
+                        </fieldset>
+                        <div class="inteiro acoes-form">
+                            <button type="button" class="botao" disabled>Salvar serviço</button>
+                        </div>
+                    </form>
+                    <p class="nota" id="nota-servicos">A edição de serviços e preços por espécie e porte entra com o backend de serviços. Táxi Pet e Hospedagem entram depois, porque precisam de endereços e período.</p>
+                </div>
+            </section>
+            <!-- 05 · Entregas (aguardando backend) -->
+            <section data-secao="entregas" hidden>
+                <div class="par">
+                    <div class="cartao">
+                        <h3>Retirada na loja</h3>
+                        <p><span class="selo-em-breve">Em breve · aguardando backend</span></p>
+                        <form class="grade-form caixa-form">
+                            <label>Disponibilidade
+                                <select disabled><option>Ativa · grátis</option><option>Desativada</option></select>
+                            </label>
+                            <label>Orientação para retirada
+                                <input maxlength="90" placeholder="Ex.: aguarde a confirmação da loja" disabled>
+                            </label>
+                            <div class="inteiro acoes-form">
+                                <button type="button" class="botao" disabled>Salvar retirada</button>
+                            </div>
+                        </form>
+                        <h3>Simular por CEP</h3>
+                        <form class="grade-form">
+                            <label>CEP
+                                <input inputmode="numeric" maxlength="9" placeholder="00000-000" disabled>
+                            </label>
+                            <div class="inteiro acoes-form">
+                                <button type="button" class="botao" disabled>Calcular frete</button>
+                            </div>
+                        </form>
+                    </div>
+                    <div class="cartao">
+                        <div class="titulo-linha">
+                            <div>
+                                <h3>Áreas de entrega</h3>
+                                <p>Faixas por prefixo de CEP, com tarifa e prazo.</p>
+                            </div>
+                            <button type="button" class="botao" disabled>＋ Nova área</button>
+                        </div>
+                        <form class="grade-form caixa-form">
+                            <label>Nome da área
+                                <input maxlength="50" placeholder="Ex.: Centro" disabled>
+                            </label>
+                            <label>Prefixo do CEP
+                                <input inputmode="numeric" maxlength="8" placeholder="Ex.: 40000" disabled>
+                            </label>
+                            <label>Tipo de frete
+                                <select disabled><option>Valor fixo</option><option>Grátis</option></select>
+                            </label>
+                            <label>Valor do frete (R$)
+                                <input type="number" min="0" step="0.01" disabled>
+                            </label>
+                            <label>Prazo estimado (min)
+                                <input type="number" min="10" step="5" value="60" disabled>
+                            </label>
+                            <div class="inteiro acoes-form">
+                                <button type="button" class="botao" disabled>Salvar área</button>
+                            </div>
+                        </form>
+                        <p class="estado">Nenhuma área de entrega cadastrada ainda.</p>
+                    </div>
+                </div>
+                <p class="nota">As regras de entrega passam a valer no checkout quando o backend de pedidos e entregas estiver pronto. Nenhuma entrega real é solicitada por aqui.</p>
+            </section>
+            <!-- 06 · Clientes e Clube -->
+            <section data-secao="clientes" hidden>
+                <div class="cartao">
+                    <h3>Clientes e planos</h3>
+                    <p>Clientes abaixo vêm dos agendamentos reais. Os planos Clube Grátis e Premium ainda estão em breve — nada é vendido por aqui.</p>
+                    <div class="filtros">
+                        <label for="busca-cliente">Buscar cliente
+                            <input id="busca-cliente" type="search" placeholder="Nome, e-mail ou WhatsApp">
+                        </label>
+                        <label>Plano
+                            <select disabled title="Planos ainda em breve">
+                                <option>Todos</option><option>Grátis</option><option>Premium</option>
+                            </select>
+                        </label>
+                        <label>Situação
+                            <select disabled title="Planos ainda em breve">
+                                <option>Todos</option><option>Ativo</option><option>Inativo</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div class="lista" id="lista-clientes" aria-live="polite">
+                        <p class="estado">Carregando clientes…</p>
+                    </div>
+                    <p class="nota">Quando o Clube tiver backend próprio, plano, pontos e situação aparecem nesta lista.</p>
+                </div>
+            </section>
+            <!-- 07 · Equipe e acessos (só dono) -->
+            <section data-secao="equipe" hidden>
+                <div class="cartao">
+                    <h3>Equipe e acessos</h3>
+                    <p>Ninguém vira funcionário pelo cadastro público: as contas são criadas aqui e só o dono ativa ou desativa.</p>
+                    <p class="nota">No nosso sistema, <strong>dono</strong> é a Gestão da loja e <strong>funcionário</strong> cobre Atendimento e Estoque. Não há subpapéis separados no backend.</p>
+
+                    <form id="formulario-funcionario" class="grade-form caixa-form">
+                        <h4 class="inteiro">Novo funcionário</h4>
+                        <label for="funcionario-nome">Nome completo *
                             <input id="funcionario-nome" required maxlength="100" autocomplete="name">
-                        </div>
-                        <div>
-                            <label for="funcionario-email">E-mail *</label>
+                        </label>
+                        <label for="funcionario-email">E-mail *
                             <input id="funcionario-email" type="email" required maxlength="254" autocomplete="email">
-                        </div>
-                        <div>
-                            <label for="funcionario-whatsapp">WhatsApp *</label>
+                        </label>
+                        <label for="funcionario-whatsapp">WhatsApp *
                             <input id="funcionario-whatsapp" required maxlength="30" autocomplete="tel">
-                        </div>
-                        <div>
-                            <label for="funcionario-senha">Senha inicial *</label>
+                        </label>
+                        <label for="funcionario-senha">Senha inicial *
                             <input id="funcionario-senha" type="password" required minlength="8" maxlength="72" autocomplete="new-password">
-                            <p class="ajuda">Mínimo de 8 caracteres. Combine a troca no primeiro acesso.</p>
+                            <span class="ajuda">Mínimo de 8 caracteres. Combine a troca no primeiro acesso.</span>
+                        </label>
+                        <label>Papel
+                            <select disabled>
+                                <option>Atendimento e Estoque (funcionário)</option>
+                                <option>Gestão (dono)</option>
+                            </select>
+                            <span class="ajuda">Conta criada aqui é sempre de funcionário.</span>
+                        </label>
+                        <div class="inteiro acoes-form">
+                            <button class="botao" type="submit">Cadastrar funcionário</button>
                         </div>
-                    </div>
-                    <p><button class="botao" type="submit">Cadastrar funcionário</button></p>
-                </form>
+                    </form>
 
-                <div class="lista" id="lista-funcionarios" aria-live="polite">
-                    <p class="estado">Carregando funcionários…</p>
+                    <div class="lista" id="lista-funcionarios" aria-live="polite">
+                        <p class="estado">Carregando funcionários…</p>
+                    </div>
                 </div>
             </section>
-        </div>
-    </main>
+            <!-- 08 · Configurações (aguardando backend) -->
+            <section data-secao="config" hidden>
+                <div class="cartao">
+                    <h3>Identidade da loja</h3>
+                    <p><span class="selo-em-breve">Em breve · aguardando backend</span></p>
+                    <p>Nome, WhatsApp e foto da loja passam a ser editáveis aqui quando houver onde salvar. Nada fica guardado só no navegador.</p>
+                    <form class="grade-form caixa-form">
+                        <label>Nome da loja
+                            <input maxlength="45" value="Dengo de Pata" disabled>
+                        </label>
+                        <label>WhatsApp da loja
+                            <input type="tel" inputmode="tel" maxlength="24" placeholder="DDD + número" disabled>
+                        </label>
+                        <label>Foto ou logo
+                            <input type="file" accept="image/jpeg,image/png,image/webp" disabled>
+                        </label>
+                        <div class="inteiro acoes-form">
+                            <button type="button" class="botao" disabled>Salvar configuração</button>
+                        </div>
+                    </form>
+                    <h3>Senha e segurança</h3>
+                    <p>A troca e a recuperação de senha serão feitas pelo serviço de autenticação, quando ele tiver essa etapa. Por enquanto, senhas iniciais são definidas pela gestão em Equipe e acessos.</p>
+                </div>
+            </section>
+            </div>
+        </main>
+    </div>
 
     <script src="../equipe/equipe.js"></script>
 </body>
