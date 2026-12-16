@@ -231,9 +231,17 @@ function mostrarServicoUniverso(indice) {
         corpo.appendChild(descricao);
 
         const rodape = document.createElement('footer');
-        const precoApi = servico.api
+        let precoApi = servico.api
             ? textoPrecoServico(servico.api, null)
             : null;
+        const menorVetPainel =
+            normalizarNomeServico(servico.nome) ===
+                'atendimento veterinario'
+                ? menorValorVeterinarioCentavos() : null;
+        if (menorVetPainel) {
+            precoApi = 'a partir de ' +
+                formatarPreco(menorVetPainel / 100);
+        }
         if (precoApi && precoApi !== 'A confirmar pela loja') {
             const precoCaixa = document.createElement('span');
             const precoRotulo = document.createElement('small');
@@ -1111,6 +1119,17 @@ function linhaAvisoPrecos(texto) {
     return linha;
 }
 
+/* Menor valor entre os veterinários ativos, em centavos.
+   Tabela e painel da consulta mostram esse valor (o que vale
+   no agendamento); sem veterinários, vale o preço do serviço. */
+function menorValorVeterinarioCentavos() {
+    if (!Array.isArray(veterinariosApi)) return null;
+    const valores = veterinariosApi
+        .map(v => Number(v && v.valor_consulta_centavos))
+        .filter(v => Number.isFinite(v) && v > 0);
+    return valores.length ? Math.min(...valores) : null;
+}
+
 function renderizarTabelaPrecos() {
     if (!listaPrecos) return;
     listaPrecos.replaceChildren();
@@ -1148,7 +1167,12 @@ function renderizarTabelaPrecos() {
         }
         linha.appendChild(nome);
 
-        const fixo = formatarPrecoServico(servico.preco_fixo_centavos, servico);
+        let fixo = formatarPrecoServico(servico.preco_fixo_centavos, servico);
+        const menorVet = ehConsultaVeterinaria(servico.nome)
+            ? menorValorVeterinarioCentavos() : null;
+        if (menorVet) {
+            fixo = 'a partir de ' + formatarPreco(menorVet / 100);
+        }
         if (fixo && !servicoTemPrecoPorPorte(servico)) {
             const celula = document.createElement('td');
             celula.colSpan = 3;
@@ -1695,6 +1719,11 @@ async function carregarVeterinariosAgendamento() {
         veterinariosCarregando = false;
     }
     renderizarVeterinariosAgendamento();
+    renderizarTabelaPrecos();
+    if (typeof mostrarServicoUniverso === 'function' &&
+            servicosUniverso[servicoSelecionadoUniverso]) {
+        mostrarServicoUniverso(servicoSelecionadoUniverso);
+    }
     // Os horários da consulta dependem do veterinário escolhido.
     if (servicoAgendamento &&
         ehConsultaVeterinaria(servicoAgendamento.value)) {
@@ -5254,3 +5283,20 @@ document.addEventListener('keydown', (evento) => {
         }
     });
 })();
+
+
+/* Consulta na tabela/painel pelo menor valor dos veterinários:
+   carrega a lista já na abertura (sem abrir o agendamento). */
+window.addEventListener('load', () => {
+    if (veterinariosApi === null && !veterinariosCarregando) {
+        carregarVeterinariosAgendamento();
+    }
+});
+
+/* Voltar de outra página (ex.: privacidade/termos) nunca pode
+   mostrar a sacola como fantasma sobre a página. */
+window.addEventListener('pageshow', () => {
+    if (fundoCarrinho && !fundoCarrinho.classList.contains('aberto')) {
+        fundoCarrinho.setAttribute('aria-hidden', 'true');
+    }
+});
