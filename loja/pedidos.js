@@ -685,8 +685,7 @@
                 const resultado = await chamarApi('/api/pedidos', {
                     method: 'POST',
                     headers: {
-                        'Idempotency-Key': chaveIdempotencia,
-                        'X-Idempotency-Key': chaveIdempotencia
+                        'Idempotency-Key': chaveIdempotencia
                     },
                     body: JSON.stringify(dados)
                 });

@@ -29,8 +29,8 @@ const TOKENS_LINK_EMAIL = (() => {
     const parametros = new URLSearchParams(window.location.search);
     const nomes = [
         'verificar-email',
-        'confirmar-newsletter',
-        'descadastrar-newsletter',
+        'newsletter-confirmar',
+        'newsletter-descadastrar',
         'redefinir-senha'
     ];
     const tokens = {};
@@ -53,21 +53,13 @@ const TOKENS_LINK_EMAIL = (() => {
     return tokens;
 })();
 
-/* O cadastro já foi verificado? A API pode mandar o campo
-   em formatos diferentes conforme a versão; só tratamos
-   como "não verificado" quando ela diz isso explicitamente
-   (campo falso e nenhum carimbo de verificação). Sem o
-   campo (backend antigo), não mostramos aviso nenhum. */
+/* O cadastro já foi verificado? Contrato do backend:
+   cliente.email_verificado (booleano). Só tratamos como
+   "não verificado" quando ele vem explicitamente false;
+   sem o campo, nenhum aviso aparece. */
 function emailNaoVerificado(cliente) {
-    if (!cliente || typeof cliente !== 'object') return false;
-    if (cliente.email_verificado_em || cliente.email_verified_at) {
-        return false;
-    }
-    const campos = [
-        'email_verificado', 'email_verified',
-        'email_confirmado', 'verificado'
-    ];
-    return campos.some(campo => cliente[campo] === false);
+    return Boolean(cliente) && typeof cliente === 'object' &&
+        cliente.email_verificado === false;
 }
 
 /* Efeito de rolagem do cabeçalho */
@@ -1558,46 +1550,32 @@ if (formularioNewsletter && mensagemNewsletter) {
             });
             const resultado = await resposta.json().catch(() => null);
             if (!resposta.ok) {
-                /* Resposta genérica: não confirmamos nem negamos
-                   que o e-mail já esteja inscrito. */
-                const textoErro = (resultado && resultado.mensagem) || '';
-                if (resposta.status === 409 ||
-                    /já|existe|inscrit|cadastrad/i.test(textoErro)) {
-                    mensagemNewsletter.textContent =
-                        'Pedido recebido. Se este e-mail puder ser ' +
-                        'inscrito, você receberá as próximas ' +
-                        'orientações por e-mail. Confira também a ' +
-                        'caixa de spam.';
-                    mensagemNewsletter.style.color = 'var(--color-beige)';
-                    formularioNewsletter.reset();
-                    return;
-                }
                 throw new Error(
-                    textoErro || 'Não foi possível realizar o cadastro.'
+                    (resultado && resultado.mensagem) ||
+                    'Não foi possível realizar o cadastro.'
                 );
             }
-            /* Confirmação em duas etapas: enquanto a pessoa não
-               abrir o link do e-mail, a inscrição não está
-               concluída — e a tela diz exatamente isso. */
-            const aguardandoConfirmacao = Boolean(resultado) && (
-                resultado.confirmacao_pendente === true ||
-                resultado.pendente_confirmacao === true ||
-                ['pendente', 'pendente_confirmacao',
-                    'aguardando_confirmacao'].includes(
-                        resultado.status || resultado.estado));
-            if (aguardandoConfirmacao) {
+            /* Contrato: POST /api/newsletter responde 202
+               { status: 'aguardando_confirmacao',
+                 envio_disponivel }. A inscrição só se conclui
+               pelo link ?newsletter-confirmar= do e-mail; se
+               o envio estiver indisponível, a tela não finge
+               que o link foi enviado. */
+            if (resultado &&
+                resultado.status === 'aguardando_confirmacao' &&
+                resultado.envio_disponivel === false) {
+                mensagemNewsletter.textContent =
+                    'Pedido recebido, mas o envio do e-mail de ' +
+                    'confirmação está indisponível agora. Tente ' +
+                    'se inscrever novamente mais tarde ou fale ' +
+                    'com a loja pelo WhatsApp.';
+            } else if (resultado &&
+                resultado.status === 'aguardando_confirmacao') {
                 mensagemNewsletter.textContent =
                     'Quase lá: enviamos um link de confirmação ' +
                     'para o seu e-mail. Abra a mensagem e ' +
                     'confirme para concluir a inscrição. ' +
                     'Confira também a caixa de spam.';
-            } else if (resultado &&
-                (resultado.inscrito === true ||
-                    resultado.confirmado === true)) {
-                mensagemNewsletter.textContent =
-                    resultado.mensagem ||
-                    'Inscrição confirmada. Obrigado por fazer ' +
-                    'parte do Clube Dengo!';
             } else {
                 mensagemNewsletter.textContent =
                     (resultado && resultado.mensagem) ||
@@ -4399,6 +4377,17 @@ botaoConfirmarAgendamento.addEventListener('click', async () => {
                 return [titulo, formatarPreco(
                     Number(agendamento.valor_consulta_centavos) / 100)];
             }
+            /* valor_servico_centavos pode vir null (valor a
+               confirmar); quando vem, é o valor gravado. */
+            if (titulo === 'Preço do serviço') {
+                return [titulo,
+                    agendamento.valor_servico_centavos === null ||
+                    agendamento.valor_servico_centavos === undefined
+                        ? 'A confirmar pela loja'
+                        : formatarPreco(
+                            Number(agendamento
+                                .valor_servico_centavos) / 100)];
+            }
             if (titulo === 'Modalidade' &&
                 agendamento.modalidade_consulta) {
                 return [titulo, rotuloModalidadeConsulta(
@@ -4457,15 +4446,16 @@ botaoConfirmarAgendamento.addEventListener('click', async () => {
         }
 
         if (erro && erro.status === 409) {
-            // O horário ocupou no meio do caminho: volta ao
-            // formulário, recarrega a disponibilidade e avisa.
+            // 409 traz a mensagem pronta do backend (horário
+            // ocupado ou teto atingido): mostramos como veio,
+            // sem acrescentar orientação que pode não caber.
             editarAgendamento();
             atualizarDisponibilidadeAgendamento();
             if (avisoHorarioAgendamento) {
                 avisoHorarioAgendamento.textContent =
-                    (erro.mensagem ||
-                        'Este horário acabou de ser ocupado.') +
-                    ' Escolha outro horário livre acima.';
+                    erro.mensagem ||
+                    'Este horário acabou de ser ocupado. ' +
+                    'Escolha outro horário livre acima.';
             }
             campoHorarioAgendamento.focus();
             return;
@@ -5217,7 +5207,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const url = new URL(window.location.href);
         let mudou = false;
         ['redefinir-senha', 'verificar-email',
-            'confirmar-newsletter', 'descadastrar-newsletter']
+            'newsletter-confirmar', 'newsletter-descadastrar']
             .forEach(nome => {
                 if (url.searchParams.has(nome)) {
                     url.searchParams.delete(nome);
@@ -5228,37 +5218,31 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     /* ---------- Segurança da conta (pacote de segurança) ----------
-       Contrato assumido com o backend (ver
+       Contrato exato do backend (ver
        docs/seguranca-frontend-ci.md):
        - POST /api/auth/verificar-email { token }
-       - POST /api/auth/reenviar-verificacao (autenticado)
+         (link ?verificar-email=)
+       - POST /api/auth/reenviar-verificacao-email
+         (autenticado)
        - POST /api/newsletter/confirmar { token }
+         (link ?newsletter-confirmar=)
        - POST /api/newsletter/descadastrar { token }
-       Se a rota principal responder 404/405 (backend ainda
-       sem o pacote, ou nome equivalente), tentamos o nome
-       alternativo uma única vez e, persistindo, mostramos
-       um aviso honesto em vez de fingir sucesso. */
+         (link ?newsletter-descadastrar=) */
 
-    async function chamarRotaSeguranca(rotas, corpo) {
-        let ultimoErro = null;
-        for (const rota of rotas) {
-            const resposta = await fetch(API_BASE_URL + rota, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify(corpo || {})
-            });
-            const resultado = await resposta.json().catch(() => ({}));
-            if (resposta.ok) return resultado;
-            ultimoErro = new Error(
-                resultado.mensagem || resultado.erro ||
-                'Não foi possível concluir agora. Tente novamente.');
-            ultimoErro.status = resposta.status;
-            if (resposta.status !== 404 && resposta.status !== 405) {
-                throw ultimoErro;
-            }
-        }
-        throw ultimoErro || new Error('Rota indisponível.');
+    async function chamarRotaSeguranca(rota, corpo) {
+        const resposta = await fetch(API_BASE_URL + rota, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify(corpo || {})
+        });
+        const resultado = await resposta.json().catch(() => ({}));
+        if (resposta.ok) return resultado;
+        const erro = new Error(
+            resultado.mensagem ||
+            'Não foi possível concluir agora. Tente novamente.');
+        erro.status = resposta.status;
+        throw erro;
     }
 
     // Tela simples de aviso dentro da janela do Clube, com
@@ -5321,10 +5305,8 @@ document.addEventListener('DOMContentLoaded', () => {
         botaoReenviar.addEventListener('click', async () => {
             botaoReenviar.disabled = true;
             try {
-                await chamarRotaSeguranca([
-                    '/api/auth/reenviar-verificacao',
-                    '/api/auth/reenviar-email-verificacao'
-                ], {});
+                await chamarRotaSeguranca(
+                    '/api/auth/reenviar-verificacao-email', {});
                 texto.textContent =
                     'Se sua conta ainda precisar de verificação, ' +
                     'enviamos um novo link para o seu e-mail. ' +
@@ -5684,9 +5666,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const tokenVerificarEmail =
         TOKENS_LINK_EMAIL['verificar-email'] || '';
     const tokenConfirmarNewsletter =
-        TOKENS_LINK_EMAIL['confirmar-newsletter'] || '';
+        TOKENS_LINK_EMAIL['newsletter-confirmar'] || '';
     const tokenDescadastrarNewsletter =
-        TOKENS_LINK_EMAIL['descadastrar-newsletter'] || '';
+        TOKENS_LINK_EMAIL['newsletter-descadastrar'] || '';
     const chegouPorLinkEmail = Boolean(
         tokenDaUrl || tokenVerificarEmail ||
         tokenConfirmarNewsletter || tokenDescadastrarNewsletter);
@@ -5698,7 +5680,7 @@ document.addEventListener('DOMContentLoaded', () => {
             'Só um instante: estamos confirmando o link que ' +
             'você recebeu.'));
         chamarRotaSeguranca(
-            ['/api/auth/verificar-email'],
+            '/api/auth/verificar-email',
             { token: tokenVerificarEmail }
         ).then(async () => {
             avisoVerificacaoFechado = false;
@@ -5760,10 +5742,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 try {
                     await chamarRotaSeguranca(
                         descadastrando
-                            ? ['/api/newsletter/descadastrar',
-                                '/api/newsletter/cancelar']
-                            : ['/api/newsletter/confirmar',
-                                '/api/newsletter/confirmar-inscricao'],
+                            ? '/api/newsletter/descadastrar'
+                            : '/api/newsletter/confirmar',
                         { token: tokenNewsletter });
                     mostrarAvisoSeguranca(
                         descadastrando
@@ -6006,9 +5986,9 @@ document.addEventListener('DOMContentLoaded', () => {
                    se o e-mail/CPF já tem conta (isso vazaria
                    quem é cliente da loja). Erros de validação
                    dos próprios dados continuam aparecendo. */
-                const textoErro = resultado.mensagem || resultado.erro || '';
-                if (cadastrando && (resposta.status === 409 ||
-                    /já|existe|cadastrad|em uso|duplicad/i.test(textoErro))) {
+                const textoErro = resultado.mensagem || '';
+                if (cadastrando && resposta.status === 409 &&
+                    resultado.codigo === 'cadastro_nao_concluido') {
                     mostrarMensagem(
                         'Não foi possível concluir com esses dados. ' +
                         'Se você já tiver conta, entre com seu ' +
@@ -6023,10 +6003,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            /* Backend novo pode responder o cadastro de forma
-               genérica, sem criar sessão: a conta só é
-               confirmada pelo link de verificação. Nesse caso
-               não fingimos login nem redirecionamos. */
+            /* Cadastro 201 traz cliente (com email_verificado)
+               e verificacao_email { status, enviado }. Se um
+               dia vier sem cliente, não fingimos login. */
             if (cadastrando && !resultado.cliente) {
                 const emailDigitado = dados.email;
                 mostrarLogin();
@@ -6044,13 +6023,22 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
+            const verificacaoEmail = cadastrando
+                ? resultado.verificacao_email : null;
             mostrarMensagem(
                 cadastrando
-                    ? (emailNaoVerificado(resultado.cliente)
-                        ? 'Conta criada! Enviamos um link de ' +
-                            'verificação para o seu e-mail. ' +
+                    ? (emailNaoVerificado(resultado.cliente) &&
+                        verificacaoEmail &&
+                        verificacaoEmail.enviado === false
+                        ? 'Conta criada! O envio do link de ' +
+                            'verificação está indisponível agora; ' +
+                            'peça um novo link no aviso da página. ' +
                             'Estamos preparando seu Clube Dengo...'
-                        : 'Conta criada com sucesso! Estamos preparando seu Clube Dengo...')
+                        : emailNaoVerificado(resultado.cliente)
+                            ? 'Conta criada! Enviamos um link de ' +
+                                'verificação para o seu e-mail. ' +
+                                'Estamos preparando seu Clube Dengo...'
+                            : 'Conta criada com sucesso! Estamos preparando seu Clube Dengo...')
                     : 'Login realizado com sucesso! Estamos preparando seu Clube Dengo...',
                 true
             );

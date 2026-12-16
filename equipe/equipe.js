@@ -64,17 +64,21 @@
 //     modalidade ('presencial'|'teleconsulta'|'ambos'),
 //     horarios ({ '1': [8, 9], ... } 1=segunda..6=sábado,
 //     inícios 8–17; {} = padrão seg–sáb 08h–17h) }
-//   Listas paginadas (pacote de segurança):
-//   GET /api/admin/agendamentos|pedidos|clientes
-//       ?pagina=&por_pagina=&inicio=&fim= (+ filtros antigos
-//       e busca em pedidos/clientes)
-//       -> { <lista>: [...], paginacao: { pagina,
-//            por_pagina, total, total_paginas } }
+//   Listas paginadas (pacote de segurança), contrato exato:
+//   GET /api/admin/clientes|pedidos|agendamentos|pets|
+//       funcionarios|auditoria
+//       ?pagina=&por_pagina=&de=&ate= (+ filtros antigos
+//       e busca em pedidos/clientes; na agenda, data OU
+//       de/ate). Datas AAAA-MM-DD inclusivas em
+//       America/Bahia, período de no máximo 366 dias.
+//       -> { <chave antiga da lista>: [...],
+//            paginacao: { pagina, por_pagina, total,
+//            total_paginas } }
 //   Sem "paginacao" na resposta (API antiga), o período e a
 //   paginação são aplicados no navegador como fallback.
-//   GET /api/admin/auditoria?pagina=&por_pagina=&inicio=&fim=
-//       (só dono) -> { auditoria: [...], paginacao: {...} };
-//       404/403 = trilha ainda indisponível, sem dado inventado.
+//   Auditoria é só do dono e a lista vem em registros[]:
+//   { ator_nome, ator_papel, acao, entidade, entidade_id,
+//     detalhes, created_at }.
 //   Agendamento pode trazer veterinario_id, veterinario_nome,
 //   valor_consulta_centavos e modalidade_consulta
 //   ('presencial'|'teleconsulta').
@@ -169,11 +173,12 @@
     }
 
     /* ---------- Paginação e período (pacote de segurança) ----------
-       Contrato assumido: as listas aceitam
-       ?pagina=1&por_pagina=20&inicio=AAAA-MM-DD&fim=AAAA-MM-DD
-       (além dos filtros que já existiam) e devolvem
-       { <lista>: [...], paginacao: { pagina, por_pagina,
-       total, total_paginas } }.
+       Contrato exato: as listas aceitam
+       ?pagina=1&por_pagina=20&de=AAAA-MM-DD&ate=AAAA-MM-DD
+       (datas inclusivas em America/Bahia, no máximo 366
+       dias; na agenda, data OU de/ate) e devolvem a chave
+       antiga da lista mais
+       paginacao { pagina, por_pagina, total, total_paginas }.
        Fallback compatível: se a API antiga devolver a lista
        inteira sem "paginacao", filtramos o período e
        paginamos aqui no navegador, sem inventar totais do
@@ -196,16 +201,25 @@
     }
 
     function periodoValido(periodo) {
-        return !periodo.inicio || !periodo.fim ||
-            periodo.inicio <= periodo.fim;
+        if (!periodo.inicio || !periodo.fim) return true;
+        if (periodo.inicio > periodo.fim) return false;
+        // Contrato: período de no máximo 366 dias.
+        const dias = (Date.parse(periodo.fim + 'T00:00:00Z') -
+            Date.parse(periodo.inicio + 'T00:00:00Z')) / 86400000;
+        return dias <= 366;
     }
+
+    const MENSAGEM_PERIODO_INVALIDO =
+        'Período inválido: confira as datas (a inicial não ' +
+        'pode ser depois da final e o período é de no ' +
+        'máximo 366 dias).';
 
     function parametrosPaginados(chave, periodo) {
         const parametros = new URLSearchParams();
         parametros.set('pagina', String(paginacaoCentral[chave].pagina));
         parametros.set('por_pagina', String(POR_PAGINA_CENTRAL));
-        if (periodo.inicio) parametros.set('inicio', periodo.inicio);
-        if (periodo.fim) parametros.set('fim', periodo.fim);
+        if (periodo.inicio) parametros.set('de', periodo.inicio);
+        if (periodo.fim) parametros.set('ate', periodo.fim);
         return parametros;
     }
 
@@ -242,13 +256,8 @@
         const estado = paginacaoCentral[chave];
         const paginacao = resultado && resultado.paginacao;
         if (paginacao && typeof paginacao === 'object') {
-            const total = Number(
-                paginacao.total !== undefined
-                    ? paginacao.total : paginacao.total_registros);
-            const totalPaginas = Number(
-                paginacao.total_paginas !== undefined
-                    ? paginacao.total_paginas
-                    : paginacao.totalPaginas);
+            const total = Number(paginacao.total);
+            const totalPaginas = Number(paginacao.total_paginas);
             estado.total = Number.isFinite(total) ? total : null;
             estado.totalPaginas = Number.isFinite(totalPaginas) &&
                 totalPaginas > 0
@@ -745,6 +754,17 @@
                 partesVeterinario.join(' · ')));
         }
 
+        /* valor_servico_centavos pode vir null: aí o valor
+           do serviço ainda será confirmado pela loja. */
+        if (agendamento.valor_servico_centavos !== undefined &&
+            !(valorConsulta > 0)) {
+            cartao.appendChild(criarElemento('p', null,
+                agendamento.valor_servico_centavos === null
+                    ? 'Valor do serviço: a confirmar pela loja'
+                    : 'Valor do serviço: ' + formatarCentavosEquipe(
+                        agendamento.valor_servico_centavos)));
+        }
+
         if (agendamento.observacoes) {
             cartao.appendChild(criarElemento('p', null,
                 'Observações: ' + agendamento.observacoes));
@@ -781,15 +801,17 @@
         const periodo = periodoDosCampos(
             'filtro-agenda-inicio', 'filtro-agenda-fim');
         if (!periodoValido(periodo)) {
-            estadoVazio(lista,
-                'Período inválido: a data inicial é depois da final.');
+            estadoVazio(lista, MENSAGEM_PERIODO_INVALIDO);
             return;
         }
         estadoVazio(lista, 'Carregando agendamentos…');
 
-        const parametros = parametrosPaginados('agendamentos', periodo);
         const data = document.getElementById('filtro-data').value;
         const status = document.getElementById('filtro-status').value;
+        /* Contrato da agenda: data OU de/ate, nunca os dois.
+           Com uma data escolhida, o período não vai. */
+        const parametros = parametrosPaginados(
+            'agendamentos', data ? {} : periodo);
         if (data) parametros.set('data', data);
         if (status) parametros.set('status', status);
 
@@ -1417,8 +1439,7 @@
         const periodo = periodoDosCampos(
             'filtro-pedido-inicio', 'filtro-pedido-fim');
         if (!periodoValido(periodo)) {
-            estadoVazio(lista,
-                'Período inválido: a data inicial é depois da final.');
+            estadoVazio(lista, MENSAGEM_PERIODO_INVALIDO);
             return;
         }
         estadoVazio(lista, 'Carregando pedidos…');
@@ -2710,8 +2731,7 @@
             if (cliente.ativo === false) {
                 cartao.appendChild(criarElemento('span', 'chip', 'Conta inativa'));
             }
-            if (cliente.email_verificado === false ||
-                cliente.email_verified === false) {
+            if (cliente.email_verificado === false) {
                 cartao.appendChild(criarElemento(
                     'span', 'chip', 'E-mail não verificado'));
             }
@@ -2751,8 +2771,7 @@
         const periodo = periodoDosCampos(
             'filtro-cliente-inicio', 'filtro-cliente-fim');
         if (!periodoValido(periodo)) {
-            estadoVazio(lista,
-                'Período inválido: a data inicial é depois da final.');
+            estadoVazio(lista, MENSAGEM_PERIODO_INVALIDO);
             return;
         }
         const busca = (document.getElementById('busca-cliente').value || '')
@@ -2816,47 +2835,41 @@
     }
 
     /* ---------- Auditoria (só proprietário) ----------
-       GET /api/admin/auditoria?pagina=&por_pagina=&inicio=&fim=
-       -> { auditoria: [{ id, acao, ator_nome, ator_email,
+       GET /api/admin/auditoria?pagina=&por_pagina=&de=&ate=
+       -> { registros: [{ ator_nome, ator_papel, acao,
        entidade, entidade_id, detalhes, created_at }],
        paginacao: {...} }
-       Campos alternativos são aceitos defensivamente. Sem a
-       rota (404/403), a área avisa e não inventa registros.
-       Funcionário não tem esta seção no HTML. */
+       Sem a rota (404/403), a área avisa e não inventa
+       registros. Funcionário não tem esta seção no HTML. */
     function montarRegistroAuditoria(registro) {
         const cartao = criarElemento('article', 'item registro-auditoria');
-        const acao = registro.acao || registro.acao_realizada ||
-            registro.evento || registro.tipo || 'Ação registrada';
         cartao.appendChild(criarElemento('h4', null,
-            String(acao).replace(/_/g, ' ')));
-        const quando = registro.created_at || registro.criado_em ||
-            registro.data_hora || registro.quando;
-        const ator = nomeExibicao(
-            registro.ator_nome || registro.usuario_nome ||
-            registro.nome || '') ||
-            registro.ator_email || registro.usuario_email ||
-            registro.email || '';
-        const alvo = [registro.entidade || registro.recurso,
-            registro.entidade_id || registro.recurso_id ||
-            registro.alvo_id]
+            String(registro.acao || 'Ação registrada')
+                .replace(/_/g, ' ')));
+        const ator = nomeExibicao(registro.ator_nome || '');
+        const papelAtor = registro.ator_papel === 'dono'
+            ? 'proprietário'
+            : registro.ator_papel === 'funcionario'
+                ? 'funcionário' : registro.ator_papel;
+        const alvo = [registro.entidade, registro.entidade_id]
             .filter(valor => valor !== undefined && valor !== null &&
                 valor !== '')
             .join(' #');
         const linhas = [
-            quando ? formatarDataHora(quando) : '',
-            ator ? 'Por: ' + ator : '',
+            registro.created_at
+                ? formatarDataHora(registro.created_at) : '',
+            ator ? 'Por: ' + ator +
+                (papelAtor ? ' (' + papelAtor + ')' : '') : '',
             alvo ? 'Alvo: ' + alvo : ''
         ].filter(Boolean);
         if (linhas.length) {
             cartao.appendChild(criarElemento('p', null, linhas.join(' · ')));
         }
-        const detalhes = registro.detalhes || registro.detalhe ||
-            registro.descricao || registro.observacoes;
-        if (detalhes) {
+        if (registro.detalhes) {
             cartao.appendChild(criarElemento('p', null,
-                typeof detalhes === 'string'
-                    ? detalhes
-                    : JSON.stringify(detalhes)));
+                typeof registro.detalhes === 'string'
+                    ? registro.detalhes
+                    : JSON.stringify(registro.detalhes)));
         }
         return cartao;
     }
@@ -2867,8 +2880,7 @@
         const periodo = periodoDosCampos(
             'filtro-auditoria-inicio', 'filtro-auditoria-fim');
         if (!periodoValido(periodo)) {
-            estadoVazio(lista,
-                'Período inválido: a data inicial é depois da final.');
+            estadoVazio(lista, MENSAGEM_PERIODO_INVALIDO);
             return;
         }
         estadoVazio(lista, 'Carregando auditoria…');
@@ -2877,15 +2889,11 @@
             const resultado = await chamarApi(
                 '/api/admin/auditoria?' + parametros.toString(),
                 { method: 'GET' });
-            const nomeLista = ['auditoria', 'registros', 'eventos',
-                'trilha'].find(nome => Array.isArray(resultado[nome])) ||
-                'auditoria';
-            const todos = (resultado[nomeLista] || []).filter(registro =>
+            const todos = (resultado.registros || []).filter(registro =>
                 resultado.paginacao || dentroDoPeriodo(
-                    registro.created_at || registro.criado_em ||
-                    registro.data_hora, periodo));
+                    registro.created_at, periodo));
             const { itens } = normalizarListaPaginada(
-                'auditoria', resultado, nomeLista, todos);
+                'auditoria', resultado, 'registros', todos);
             if (!itens.length) {
                 estadoVazio(lista,
                     'Nenhum registro de auditoria neste período.');
@@ -2921,7 +2929,9 @@
         if (!lista) return;
         estadoVazio(lista, 'Carregando funcionários…');
         try {
-            const resultado = await chamarApi('/api/admin/funcionarios', { method: 'GET' });
+            const resultado = await chamarApi(
+                '/api/admin/funcionarios?pagina=1&por_pagina=100',
+                { method: 'GET' });
             const funcionarios = resultado.funcionarios || [];
             if (!funcionarios.length) {
                 estadoVazio(lista, 'Nenhum funcionário cadastrado ainda.');

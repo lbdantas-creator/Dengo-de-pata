@@ -5,60 +5,43 @@ backend, a ordem segura de publicação e os limites conhecidos.
 Ele acompanha o PR de frontend/CI do pacote de segurança da
 Dengo de Pata.
 
-## Contrato assumido com o backend
+## Contrato exato com o backend (PR #58)
 
-O frontend foi escrito de forma defensiva: quando a rota
-principal responde 404/405, ele tenta **uma** rota equivalente
-e, persistindo o erro, mostra um aviso honesto em vez de fingir
-sucesso. Divergências de nome devem ser corrigidas aqui e no
-código, preferencialmente mantendo a rota principal.
+O frontend usa exatamente estes nomes — sem rotas ou campos
+alternativos. Erros mostram a `mensagem` pronta do backend
+(inclusive nos tetos com 409), sem acrescentar orientação
+que pode não caber.
 
-| Fluxo | Rota principal | Alternativa tentada | Observações |
-| --- | --- | --- | --- |
-| Verificar e-mail | `POST /api/auth/verificar-email` `{ token }` | — | Link `/?verificar-email=TOKEN`; a verificação acontece ao abrir o link e o token sai da URL na hora |
-| Reenviar verificação | `POST /api/auth/reenviar-verificacao` (autenticado) | `POST /api/auth/reenviar-email-verificacao` | Resposta genérica; 429 mostra "aguarde" |
-| Confirmar newsletter | `POST /api/newsletter/confirmar` `{ token }` | `POST /api/newsletter/confirmar-inscricao` | Link `/?confirmar-newsletter=TOKEN`; só confirma no clique da pessoa |
-| Descadastrar newsletter | `POST /api/newsletter/descadastrar` `{ token }` | `POST /api/newsletter/cancelar` | Link `/?descadastrar-newsletter=TOKEN`; só descadastra no clique |
-| Excluir conta | `DELETE /api/auth/conta` `{ senha }` | `POST /api/auth/excluir-conta` `{ senha }` | 401/403 = senha incorreta; a tela avisa da retenção legal antes |
-| Sair do Clube | `POST /api/auth/logout` | — | Mesma rota da página inicial; só redireciona após a confirmação (401 = já estava fora) |
-| Encerrar outras sessões | `POST /api/auth/logout-todas-sessoes` | `POST /api/auth/encerrar-sessoes` | Sem a rota, a tela avisa que ainda não está disponível |
-| Listas da Central | `GET /api/admin/agendamentos`, `/api/admin/pedidos`, `/api/admin/clientes` com `?pagina=&por_pagina=&inicio=&fim=` | — | Ver formato abaixo |
-| Auditoria | `GET /api/admin/auditoria?pagina=&por_pagina=&inicio=&fim=` (só proprietário) | — | 404/403 = trilha indisponível, sem dado inventado |
-| Idempotência de pedido | `POST /api/pedidos` com cabeçalhos `Idempotency-Key` e `X-Idempotency-Key` | — | Mesma chave no retry com os mesmos dados; dados diferentes geram chave nova |
+| Fluxo | Contrato | Observações |
+| --- | --- | --- |
+| Verificar e-mail | `POST /api/auth/verificar-email` `{ token }` | Link `/?verificar-email=TOKEN`; a verificação acontece ao abrir o link e o token sai da URL na hora |
+| Reenviar verificação | `POST /api/auth/reenviar-verificacao-email` (autenticado) | Resposta genérica; 429 mostra "aguarde" |
+| Cadastro | `201 { cliente: { email_verificado, ... }, verificacao_email: { status, enviado } }` | `email_verificado: false` mostra o aviso com reenvio; `verificacao_email.enviado: false` avisa que o envio está indisponível. Duplicidade: `409 { codigo: 'cadastro_nao_concluido' }` vira mensagem genérica que não confirma nem nega conta existente |
+| Inscrever na newsletter | `POST /api/newsletter` → `202 { status: 'aguardando_confirmacao', envio_disponivel }` | `envio_disponivel: false` avisa que o link não pôde ser enviado, sem fingir envio |
+| Confirmar newsletter | `POST /api/newsletter/confirmar` `{ token }` | Link `/?newsletter-confirmar=TOKEN`; só confirma no clique da pessoa |
+| Descadastrar newsletter | `POST /api/newsletter/descadastrar` `{ token }` | Link `/?newsletter-descadastrar=TOKEN`; só descadastra no clique |
+| Excluir conta | `POST /api/auth/excluir-conta` `{ senha }` | Não é `DELETE`. 401/403 = senha incorreta; a tela avisa da retenção legal antes |
+| Sair do Clube | `POST /api/auth/logout` | Mesma rota da página inicial; só redireciona após a confirmação (401 = já estava fora) |
+| Encerrar outras sessões | `POST /api/auth/logout-todas-sessoes` | Sem a rota, a tela avisa que ainda não está disponível |
+| Listas da Central | `GET /api/admin/clientes`, `/pedidos`, `/agendamentos`, `/pets`, `/funcionarios`, `/auditoria` com `?pagina=&por_pagina=&de=&ate=` | Datas `AAAA-MM-DD` inclusivas em America/Bahia, período de no máximo 366 dias (a tela valida antes de pedir). Na agenda, `data` OU `de`/`ate`, nunca os dois. Filtros antigos (`status`, `busca`) seguem junto |
+| Auditoria | `GET /api/admin/auditoria` (só proprietário) | Lista em `registros[]` com `ator_nome`, `ator_papel`, `acao`, `entidade`, `entidade_id`, `detalhes`, `created_at`. 404/403 = trilha indisponível, sem dado inventado |
+| Idempotência de pedido | `POST /api/pedidos` com cabeçalho `Idempotency-Key` (o backend também aceita `chave_idempotencia` no corpo; o frontend usa só o cabeçalho) | Mesma chave no retry com os mesmos dados; dados diferentes geram chave nova |
 
-### Campos e formatos defensivos
+### Formatos
 
-- **E-mail verificado:** o aviso de "e-mail não verificado" só
-  aparece quando a sessão (`/api/auth/me`, login ou cadastro)
-  traz `email_verificado`, `email_verified`, `email_confirmado`
-  ou `verificado` explicitamente `false` e nenhum
-  `email_verificado_em`/`email_verified_at`. Sem o campo
-  (backend antigo), nenhum aviso aparece e a loja não trava.
-- **Cadastro genérico:** se o cadastro responder sucesso sem
-  `cliente` (sem criar sessão), a tela pede a verificação pelo
-  e-mail e abre o login, sem fingir que entrou. Se responder
-  409 ou uma mensagem de "já existe", a tela mostra uma
-  mensagem genérica que não confirma nem nega que o e-mail/CPF
-  já tenha conta.
-- **Newsletter:** se a inscrição responder
-  `confirmacao_pendente`/`pendente_confirmacao` ou
-  `status`/`estado` pendente, a tela diz que falta confirmar
-  pelo link do e-mail. Duplicidade (409/"já inscrito") vira
-  resposta genérica.
-- **Paginação:** resposta esperada
-  `{ <lista>: [...], paginacao: { pagina, por_pagina, total, total_paginas } }`.
-  `busca` é enviada em pedidos e clientes junto dos filtros que
-  já existiam (`status`, `data`). Se a API antiga devolver a
-  lista inteira sem `paginacao`, o período (`inicio`/`fim`,
-  datas `AAAA-MM-DD`) e a paginação de 20 em 20 são aplicados
-  no navegador como fallback.
-- **Auditoria:** lista em `auditoria` (ou `registros`,
-  `eventos`, `trilha`), com itens contendo, quando houver,
-  `acao`, `ator_nome`/`ator_email`, `entidade`/`entidade_id`,
-  `detalhes` e `created_at`. A tela mostra só o que a API
-  devolver, sempre como texto.
-- **Tokens na URL:** `verificar-email`, `confirmar-newsletter`,
-  `descadastrar-newsletter` e `redefinir-senha` são lidos uma
+- **Paginação:** a resposta mantém a chave antiga de cada
+  lista (`clientes`, `pedidos`, `agendamentos`, `pets`,
+  `funcionarios`; na auditoria, `registros`) e acrescenta
+  `paginacao: { pagina, por_pagina, total, total_paginas }`.
+  Se uma API antiga devolver a lista inteira sem
+  `paginacao`, o período e a paginação de 20 em 20 são
+  aplicados no navegador como fallback.
+- **Valor do serviço:** `agendamento.valor_servico_centavos`
+  pode vir `null`; nesse caso a tela mostra "a confirmar
+  pela loja" em vez de um valor inventado. Quando vem, é o
+  valor gravado pelo backend.
+- **Tokens na URL:** `verificar-email`, `newsletter-confirmar`,
+  `newsletter-descadastrar` e `redefinir-senha` são lidos uma
   vez, removidos da barra de endereço imediatamente e guardados
   só na memória da página.
 

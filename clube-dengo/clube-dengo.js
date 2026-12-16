@@ -39,42 +39,28 @@ const API_BASE_URL_CLUBE =
             : '';
 
 /* Segurança da conta (pacote de segurança). Contrato
-   assumido com o backend — ver docs/seguranca-frontend-ci.md:
-   - POST   /api/auth/logout
-   - POST   /api/auth/reenviar-verificacao (autenticado)
-   - DELETE /api/auth/conta { senha }
-   Nomes alternativos são tentados uma única vez se a rota
-   principal responder 404/405; persistindo, o aviso é
-   honesto e nada finge ter funcionado. */
+   exato do backend — ver docs/seguranca-frontend-ci.md:
+   - POST /api/auth/logout
+   - POST /api/auth/reenviar-verificacao-email (autenticado)
+   - POST /api/auth/excluir-conta { senha } */
 function emailNaoVerificadoClube(cliente) {
-    if (!cliente || typeof cliente !== 'object') return false;
-    if (cliente.email_verificado_em || cliente.email_verified_at) {
-        return false;
-    }
-    return ['email_verificado', 'email_verified',
-        'email_confirmado', 'verificado']
-        .some(campo => cliente[campo] === false);
+    return Boolean(cliente) && typeof cliente === 'object' &&
+        cliente.email_verificado === false;
 }
 
-async function chamarRotaSegurancaClube(rotas, opcoes) {
-    let ultimoErro = null;
-    for (const rota of rotas) {
-        const resposta = await fetch(API_BASE_URL_CLUBE + rota, {
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            ...(opcoes || {})
-        });
-        const resultado = await resposta.json().catch(() => ({}));
-        if (resposta.ok) return resultado;
-        ultimoErro = new Error(
-            resultado.mensagem || resultado.erro ||
-            'Não foi possível concluir agora. Tente novamente.');
-        ultimoErro.status = resposta.status;
-        if (resposta.status !== 404 && resposta.status !== 405) {
-            throw ultimoErro;
-        }
-    }
-    throw ultimoErro || new Error('Rota indisponível.');
+async function chamarRotaSegurancaClube(rota, opcoes) {
+    const resposta = await fetch(API_BASE_URL_CLUBE + rota, {
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        ...(opcoes || {})
+    });
+    const resultado = await resposta.json().catch(() => ({}));
+    if (resposta.ok) return resultado;
+    const erro = new Error(
+        resultado.mensagem ||
+        'Não foi possível concluir agora. Tente novamente.');
+    erro.status = resposta.status;
+    throw erro;
 }
 
 function atualizarAvisoEmailClube(cliente) {
@@ -2029,10 +2015,9 @@ if (logoutAllButton) {
         )) return;
         logoutAllButton.disabled = true;
         try {
-            await chamarRotaSegurancaClube([
+            await chamarRotaSegurancaClube(
                 "/api/auth/logout-todas-sessoes",
-                "/api/auth/encerrar-sessoes"
-            ], { method: "POST", body: JSON.stringify({}) });
+                { method: "POST", body: JSON.stringify({}) });
             alert(
                 "Sessões em outros aparelhos encerradas. " +
                 "Esta sessão continua ativa."
@@ -2067,10 +2052,9 @@ if (reenviarVerificacaoButton) {
             "textoAvisoEmailNaoVerificado");
         reenviarVerificacaoButton.disabled = true;
         try {
-            await chamarRotaSegurancaClube([
-                "/api/auth/reenviar-verificacao",
-                "/api/auth/reenviar-email-verificacao"
-            ], { method: "POST", body: JSON.stringify({}) });
+            await chamarRotaSegurancaClube(
+                "/api/auth/reenviar-verificacao-email",
+                { method: "POST", body: JSON.stringify({}) });
             if (texto) {
                 texto.textContent =
                     "Se sua conta ainda precisar de " +
@@ -2163,25 +2147,12 @@ if (deleteAccountButton && deleteAccountForm) {
         if (botaoConfirmar) botaoConfirmar.disabled = true;
         if (status) status.textContent = "Excluindo sua conta…";
         try {
-            try {
-                await chamarRotaSegurancaClube(
-                    ["/api/auth/conta"],
-                    {
-                        method: "DELETE",
-                        body: JSON.stringify({ senha })
-                    });
-            } catch (erroRota) {
-                if (erroRota.status !== 404 &&
-                    erroRota.status !== 405) {
-                    throw erroRota;
-                }
-                await chamarRotaSegurancaClube(
-                    ["/api/auth/excluir-conta"],
-                    {
-                        method: "POST",
-                        body: JSON.stringify({ senha })
-                    });
-            }
+            await chamarRotaSegurancaClube(
+                "/api/auth/excluir-conta",
+                {
+                    method: "POST",
+                    body: JSON.stringify({ senha })
+                });
             deleteAccountForm.reset();
             alert(
                 "Sua conta foi excluída. Registros que a lei " +
@@ -3515,6 +3486,16 @@ function criarCartaoAgendamentoClube(agendamento) {
     const valor = formatarCentavosAgenda(
         agendamento.valor_consulta_centavos);
     if (valor) detalhes.push("Valor da consulta: " + valor);
+    /* valor_servico_centavos pode vir null: aí o valor do
+       serviço ainda será confirmado pela loja. */
+    if (!valor &&
+        agendamento.valor_servico_centavos !== undefined) {
+        const valorServico = formatarCentavosAgenda(
+            agendamento.valor_servico_centavos);
+        detalhes.push(valorServico
+            ? "Valor do serviço: " + valorServico
+            : "Valor do serviço: a confirmar pela loja");
+    }
     if (detalhes.length) {
         const linha = document.createElement("p");
         linha.textContent = detalhes.join(" · ");
