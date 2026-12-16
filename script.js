@@ -1904,6 +1904,14 @@ const MODELOS_PET = [
     orelha
 }));
 
+/* Declarados aqui, antes da primeira renderização dos modelos
+   de raça: petSelecionadoAgendamento() lê os dois já nessa
+   chamada inicial. Quando ficavam mais abaixo no arquivo, o
+   script morria no carregamento (TDZ) e nenhum botão abaixo
+   desse ponto — Entrar, Agendar, cookies — ganhava handler. */
+const campoPetAgendamento = document.querySelector('#pet-agendamento');
+let petsAgendamento = [];
+
 let fotoPetAtual = null;      // data URL da foto real, ou null
 let avatarModeloAtual = null; // id do modelo escolhido, ou null
 let fotoOuModeloAlterado = false;
@@ -2201,7 +2209,6 @@ function mostrarErroFotoPet(mensagem) {
    o formulário volta com serviço/data/horário preservados.
 ======================================== */
 
-const campoPetAgendamento = document.querySelector('#pet-agendamento');
 const avisoPetAgendamento = document.querySelector('#aviso-pet-agendamento');
 const cadastroPetAgendamento =
     document.querySelector('#cadastro-pet-agendamento');
@@ -2209,7 +2216,6 @@ const sucessoAgendamento = document.querySelector('#sucesso-agendamento');
 const erroAgendamento = document.querySelector('#erro-agendamento');
 
 let sessaoAgendamento = null; // { cliente, papel } ou null deslogado
-let petsAgendamento = [];
 let petCriadoNoFluxo = null; // evita cadastrar o mesmo pet 2x num retry
 
 function servicoDiretoAgendamento() {
@@ -3622,3 +3628,26 @@ document.addEventListener('keydown', (evento) => {
         fecharModalPremium();
     }
 });
+
+/* Preferências de cookies (rodapé): abre o diálogo que explica
+   o único cookie do site, o de sessão do login. */
+(function ligarPreferenciasCookies() {
+    const botao = document.getElementById('preferencias-cookies');
+    const dialogo = document.getElementById('dialogo-cookies');
+    if (!botao || !dialogo) return;
+
+    botao.addEventListener('click', () => {
+        if (typeof dialogo.showModal === 'function') {
+            dialogo.showModal();
+        } else {
+            dialogo.setAttribute('open', '');
+        }
+    });
+
+    dialogo.addEventListener('click', evento => {
+        if (evento.target === dialogo ||
+            evento.target.closest('[data-fechar-cookies]')) {
+            dialogo.close();
+        }
+    });
+})();
