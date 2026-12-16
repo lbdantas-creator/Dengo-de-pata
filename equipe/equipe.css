@@ -678,6 +678,49 @@ legend { padding: 0 5px; font-weight: 700; font-size: .9rem; }
     padding: 0 4px;
 }
 
+.modalidade-veterinario {
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    padding: 12px;
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+    margin: 0;
+}
+.modalidade-veterinario legend {
+    font-size: .95rem;
+    font-weight: 700;
+    color: var(--color-dark-green);
+    padding: 0 4px;
+}
+.opcoes-modalidade {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+.opcao-modalidade {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 56px;
+    padding: 10px 12px;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: var(--color-white, #fff);
+    cursor: pointer;
+}
+.opcao-modalidade input { width: auto; min-height: auto; flex: none; }
+.opcao-modalidade span { display: grid; gap: 2px; }
+.opcao-modalidade strong { color: var(--color-dark-green); }
+.opcao-modalidade small { color: var(--color-muted, #6b6257); }
+.opcao-modalidade:has(input:checked) {
+    border-color: var(--color-dark-green);
+    box-shadow: inset 0 0 0 1px var(--color-dark-green);
+}
+@media (max-width: 640px) {
+    .opcoes-modalidade { grid-template-columns: minmax(0, 1fr); }
+}
+
 .dia-horarios-veterinario {
     display: grid;
     grid-template-columns: 84px auto 1fr;
