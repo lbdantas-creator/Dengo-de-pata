@@ -24,6 +24,8 @@ class PoolFake {
         this.clientes = [];
         this.sessoes = [];
         this.tokensRedefinicao = [];
+        this.tokensVerificacao = [];
+        this.auditoria = [];
         this.pets = [];
         this.agendamentos = [];
         this.produtos = [];
@@ -57,7 +59,8 @@ class PoolFake {
             areasEntrega: 1,
             servicos: 1,
             veterinarios: 1,
-            notificacoes: 1
+            notificacoes: 1,
+            auditoria: 1
         };
     }
 
@@ -100,6 +103,33 @@ class PoolFake {
         void primeiroParametro;
     }
 
+    // Aplica LIMIT $n OFFSET $m da consulta sobre as linhas já
+    // filtradas/ordenadas, como o PostgreSQL faria.
+    aplicarLimite(rows, consulta, params) {
+        const casamento = consulta.match(
+            /LIMIT \$(\d+) OFFSET \$(\d+)/
+        );
+        if (!casamento) {
+            return rows;
+        }
+        const limite = params[Number(casamento[1]) - 1];
+        const deslocamento = params[Number(casamento[2]) - 1];
+        return rows.slice(deslocamento, deslocamento + limite);
+    }
+
+    // Filtro de período [inicio, fim) sobre um campo de data;
+    // null em qualquer extremo é sem limite daquele lado.
+    noPeriodo(valor, inicio, fim) {
+        const instante = new Date(valor).getTime();
+        if (inicio && instante < new Date(inicio).getTime()) {
+            return false;
+        }
+        if (fim && instante >= new Date(fim).getTime()) {
+            return false;
+        }
+        return true;
+    }
+
     async query(sql, params = []) {
         if (this.bancoFora) {
             throw new Error('banco indisponível (simulado)');
@@ -116,6 +146,291 @@ class PoolFake {
             consulta.startsWith('RELEASE SAVEPOINT ') ||
             consulta.startsWith('ROLLBACK TO SAVEPOINT ')) {
             return { rows: [] };
+        }
+
+        // ---------- auditoria (migração 015) ----------
+        if (consulta.startsWith('INSERT INTO audit_log')) {
+            const [actor_customer_id, actor_role, acao, entidade,
+                entidade_id, detalhes] = params;
+            this.auditoria.push({
+                id: this.novoId('auditoria'),
+                actor_customer_id,
+                actor_role,
+                acao,
+                entidade,
+                entidade_id,
+                detalhes: typeof detalhes === 'string'
+                    ? JSON.parse(detalhes)
+                    : detalhes,
+                created_at: new Date()
+            });
+            return { rows: [] };
+        }
+
+        if (consulta.includes('FROM audit_log')) {
+            const [acao, entidade, inicio, fim] = params;
+            const filtrados = this.auditoria.filter(item =>
+                (!acao || item.acao === acao) &&
+                (!entidade || item.entidade === entidade) &&
+                this.noPeriodo(item.created_at, inicio, fim));
+
+            if (consulta.includes('COUNT')) {
+                return { rows: [{ total: filtrados.length }] };
+            }
+
+            const rows = [...filtrados]
+                .sort((a, b) =>
+                    new Date(b.created_at) - new Date(a.created_at) ||
+                    Number(b.id) - Number(a.id))
+                .map(item => {
+                    const ator = this.clientes.find(cliente =>
+                        mesmoId(cliente.id, item.actor_customer_id));
+                    return {
+                        id: item.id,
+                        ator_id: item.actor_customer_id,
+                        ator_nome: ator ? ator.full_name : null,
+                        ator_papel: item.actor_role,
+                        acao: item.acao,
+                        entidade: item.entidade,
+                        entidade_id: item.entidade_id,
+                        detalhes: item.detalhes,
+                        created_at: item.created_at
+                    };
+                });
+            return {
+                rows: this.aplicarLimite(rows, consulta, params)
+            };
+        }
+
+        // ---------- verificação de e-mail (migração 015) ----------
+        if (consulta.startsWith('UPDATE email_verification_tokens')) {
+            const [customer_id] = params;
+            for (const token of this.tokensVerificacao) {
+                if (mesmoId(token.customer_id, customer_id) &&
+                    !token.used_at) {
+                    token.used_at = new Date();
+                }
+            }
+            return { rows: [] };
+        }
+
+        if (consulta.startsWith('INSERT INTO email_verification_tokens')) {
+            const [customer_id, token_hash, expires_at] = params;
+            this.tokensVerificacao.push({
+                id: String(this.tokensVerificacao.length + 1),
+                customer_id,
+                token_hash,
+                expires_at,
+                used_at: null,
+                created_at: new Date()
+            });
+            return { rows: [] };
+        }
+
+        if (consulta.includes('FROM email_verification_tokens') &&
+            consulta.includes('token_hash = $1')) {
+            const [token_hash] = params;
+            const token = this.tokensVerificacao.find(
+                item => item.token_hash === token_hash
+            );
+            return { rows: token ? [{ ...token }] : [] };
+        }
+
+        if (consulta.startsWith('DELETE FROM email_verification_tokens')) {
+            const [customer_id] = params;
+            this.tokensVerificacao = this.tokensVerificacao.filter(
+                token => !mesmoId(token.customer_id, customer_id)
+            );
+            return { rows: [] };
+        }
+
+        if (consulta.startsWith('UPDATE customers') &&
+            consulta.includes('email_verificado_em =') &&
+            consulta.includes('COALESCE')) {
+            const [id] = params;
+            const cliente = this.clientes.find(
+                item => mesmoId(item.id, id)
+            );
+            if (cliente && !cliente.email_verificado_em) {
+                cliente.email_verificado_em = new Date();
+            }
+            return { rows: cliente ? [{ id: cliente.id }] : [] };
+        }
+
+        // ---------- exclusão LGPD (migração 015) ----------
+        if (consulta.startsWith(
+            'SELECT id, email, password_hash FROM customers')) {
+            const [id] = params;
+            const cliente = this.clientes.find(
+                item => mesmoId(item.id, id)
+            );
+            return {
+                rows: cliente
+                    ? [{
+                        id: cliente.id,
+                        email: cliente.email,
+                        password_hash: cliente.password_hash
+                    }]
+                    : []
+            };
+        }
+
+        if (consulta.startsWith('UPDATE orders') &&
+            consulta.includes("status = 'cancelado'") &&
+            consulta.includes('WHERE customer_id = $1')) {
+            const [customer_id] = params;
+            for (const pedido of this.pedidos) {
+                if (mesmoId(pedido.customer_id, customer_id) &&
+                    pedido.status === 'aguardando_confirmacao') {
+                    pedido.status = 'cancelado';
+                    pedido.updated_at = new Date();
+                }
+            }
+            return { rows: [] };
+        }
+
+        if (consulta.startsWith('UPDATE orders') &&
+            consulta.includes('endereco_cep = NULL')) {
+            const [customer_id] = params;
+            const emAndamento = [
+                'confirmado', 'preparando', 'pronto_retirada',
+                'saiu_entrega'
+            ];
+            for (const pedido of this.pedidos) {
+                if (mesmoId(pedido.customer_id, customer_id) &&
+                    !emAndamento.includes(pedido.status)) {
+                    pedido.endereco_cep = null;
+                    pedido.endereco_rua = null;
+                    pedido.endereco_numero = null;
+                    pedido.endereco_complemento = null;
+                    pedido.endereco_bairro = null;
+                    pedido.endereco_cidade = null;
+                    pedido.observacoes = null;
+                    pedido.updated_at = new Date();
+                }
+            }
+            return { rows: [] };
+        }
+
+        if (consulta.startsWith('UPDATE appointments') &&
+            consulta.includes('WHERE customer_id = $1')) {
+            const [customer_id] = params;
+            for (const item of this.agendamentos) {
+                if (!mesmoId(item.customer_id, customer_id)) {
+                    continue;
+                }
+                if (consulta.includes("status = 'cancelado'") &&
+                    ['aguardando_confirmacao', 'confirmado']
+                        .includes(item.status) &&
+                    new Date(item.data_hora) > new Date()) {
+                    item.status = 'cancelado';
+                }
+                item.observacoes = null;
+                item.updated_at = new Date();
+            }
+            return { rows: [] };
+        }
+
+        if (consulta.startsWith('UPDATE pets') &&
+            consulta.includes("nome = 'Pet'")) {
+            const [customer_id] = params;
+            for (const pet of this.pets) {
+                if (mesmoId(pet.customer_id, customer_id)) {
+                    pet.nome = 'Pet';
+                    pet.raca = null;
+                    pet.data_nascimento = null;
+                    pet.informacoes_saude = null;
+                    pet.foto_url = null;
+                    pet.avatar_modelo = null;
+                    pet.ativo = false;
+                    pet.updated_at = new Date();
+                }
+            }
+            return { rows: [] };
+        }
+
+        if (consulta.startsWith('DELETE FROM notifications')) {
+            const [customer_id] = params;
+            this.notificacoes = this.notificacoes.filter(
+                item => !mesmoId(item.customer_id, customer_id)
+            );
+            return { rows: [] };
+        }
+
+        if (consulta.startsWith('DELETE FROM newsletter')) {
+            const [email] = params;
+            this.newsletter = this.newsletter.filter(
+                item => item.email.toLowerCase() !== email
+            );
+            return { rows: [] };
+        }
+
+        if (consulta.startsWith('DELETE FROM password_reset_tokens')) {
+            const [customer_id] = params;
+            this.tokensRedefinicao = this.tokensRedefinicao.filter(
+                token => !mesmoId(token.customer_id, customer_id)
+            );
+            return { rows: [] };
+        }
+
+        if (consulta.startsWith('UPDATE customers') &&
+            consulta.includes('anonimizado_em = NOW()')) {
+            const [id, email, password_hash] = params;
+            const cliente = this.clientes.find(
+                item => mesmoId(item.id, id)
+            );
+            if (cliente) {
+                cliente.full_name = 'Conta excluída';
+                cliente.email = email;
+                cliente.whatsapp = '';
+                cliente.cpf = null;
+                cliente.cpf_hash = null;
+                cliente.cpf_ultimos_digitos = null;
+                cliente.password_hash = password_hash;
+                cliente.ativo = false;
+                cliente.ofertas_email = false;
+                cliente.ofertas_whatsapp = false;
+                cliente.preferencias_comunicacao_atualizadas_em =
+                    new Date();
+                cliente.email_verificado_em = null;
+                cliente.anonimizado_em = new Date();
+            }
+            return { rows: cliente ? [{ id: cliente.id }] : [] };
+        }
+
+        // ---------- tetos por conta (migração 015) ----------
+        if (consulta.startsWith('SELECT COUNT') &&
+            consulta.includes('FROM pets') &&
+            consulta.includes('customer_id = $1')) {
+            const [customer_id] = params;
+            const total = this.pets.filter(pet =>
+                mesmoId(pet.customer_id, customer_id) && pet.ativo
+            ).length;
+            return { rows: [{ total }] };
+        }
+
+        if (consulta.startsWith('SELECT COUNT') &&
+            consulta.includes('FROM orders') &&
+            consulta.includes('customer_id = $1')) {
+            const [customer_id] = params;
+            const total = this.pedidos.filter(pedido =>
+                mesmoId(pedido.customer_id, customer_id) &&
+                pedido.status === 'aguardando_confirmacao'
+            ).length;
+            return { rows: [{ total }] };
+        }
+
+        if (consulta.startsWith('SELECT COUNT') &&
+            consulta.includes('FROM appointments') &&
+            consulta.includes('customer_id = $1')) {
+            const [customer_id] = params;
+            const total = this.agendamentos.filter(item =>
+                mesmoId(item.customer_id, customer_id) &&
+                ['aguardando_confirmacao', 'confirmado']
+                    .includes(item.status) &&
+                new Date(item.data_hora) > new Date()
+            ).length;
+            return { rows: [{ total }] };
         }
 
 // ---------- notificações do cliente ----------
@@ -271,16 +586,116 @@ class PoolFake {
             };
         }
 
-        // ---------- newsletter ----------
+        // ---------- newsletter (double opt-in, migração 015) ----------
+        if (consulta.startsWith('SELECT id, status FROM newsletter')) {
+            const [email] = params;
+            const item = this.newsletter.find(
+                registro => registro.email.toLowerCase() === email
+            );
+            return {
+                rows: item
+                    ? [{ id: item.id, status: item.status }]
+                    : []
+            };
+        }
+
         if (consulta.startsWith('INSERT INTO newsletter')) {
-            const [nome, email, whatsapp, preferencia] = params;
+            const [nome, email, whatsapp, preferencia,
+                token_confirmacao_hash, token_confirmacao_expira_em,
+                token_descadastro_hash] = params;
 
             if (this.newsletter.some(item => item.email === email)) {
                 throw this.erroDuplicado('newsletter_email_unique');
             }
 
-            this.newsletter.push({ nome, email, whatsapp, preferencia });
+            this.newsletter.push({
+                id: String(this.newsletter.length + 1),
+                nome,
+                email,
+                whatsapp,
+                preferencia,
+                status: 'pendente',
+                confirmado_em: null,
+                descadastrado_em: null,
+                token_confirmacao_hash,
+                token_confirmacao_expira_em,
+                token_descadastro_hash,
+                created_at: new Date()
+            });
             return { rows: [] };
+        }
+
+        if (consulta.startsWith('UPDATE newsletter') &&
+            consulta.includes('nome = $2')) {
+            const [id, nome, whatsapp, preferencia,
+                token_confirmacao_hash, token_confirmacao_expira_em,
+                token_descadastro_hash] = params;
+            const item = this.newsletter.find(
+                registro => mesmoId(registro.id, id)
+            );
+            if (item) {
+                Object.assign(item, {
+                    nome,
+                    whatsapp,
+                    preferencia,
+                    status: 'pendente',
+                    confirmado_em: null,
+                    descadastrado_em: null,
+                    token_confirmacao_hash,
+                    token_confirmacao_expira_em,
+                    token_descadastro_hash
+                });
+            }
+            return { rows: item ? [{ id: item.id }] : [] };
+        }
+
+        if (consulta.startsWith('UPDATE newsletter') &&
+            consulta.includes('token_descadastro_hash = $2')) {
+            const [id, token_descadastro_hash] = params;
+            const item = this.newsletter.find(
+                registro => mesmoId(registro.id, id)
+            );
+            if (item) {
+                item.token_descadastro_hash = token_descadastro_hash;
+            }
+            return { rows: item ? [{ id: item.id }] : [] };
+        }
+
+        if (consulta.startsWith('UPDATE newsletter') &&
+            consulta.includes('confirmado_em = NOW()')) {
+            const [token_hash] = params;
+            const item = this.newsletter.find(registro =>
+                registro.token_confirmacao_hash === token_hash &&
+                registro.status === 'pendente' &&
+                new Date(registro.token_confirmacao_expira_em) >
+                    new Date()
+            );
+            if (!item) {
+                return { rows: [] };
+            }
+            item.status = 'confirmado';
+            item.confirmado_em = new Date();
+            item.token_confirmacao_hash = null;
+            item.token_confirmacao_expira_em = null;
+            return { rows: [{ id: item.id }] };
+        }
+
+        if (consulta.startsWith('UPDATE newsletter') &&
+            consulta.includes('descadastrado_em = NOW()')) {
+            const [token_hash] = params;
+            const item = this.newsletter.find(registro =>
+                registro.token_descadastro_hash === token_hash &&
+                registro.status !== 'descadastrado'
+            );
+            if (!item) {
+                return { rows: [] };
+            }
+            item.status = 'descadastrado';
+            item.descadastrado_em = new Date();
+            item.token_confirmacao_hash = null;
+            item.token_confirmacao_expira_em = null;
+            item.token_descadastro_hash = null;
+            return { rows: [{ id: item.id }] };
         }
 
         // ---------- contas (clientes, funcionários, dono) ----------
@@ -330,6 +745,12 @@ class PoolFake {
                 ofertas_email: false,
                 ofertas_whatsapp: false,
                 preferencias_comunicacao_atualizadas_em: null,
+                // Funcionário nasce verificado (NOW() na consulta);
+                // cliente nasce pendente (migração 015).
+                email_verificado_em: role === 'funcionario'
+                    ? new Date()
+                    : null,
+                anonimizado_em: null,
                 created_at: new Date()
             };
             this.clientes.push(cliente);
@@ -342,6 +763,7 @@ class PoolFake {
                     whatsapp,
                     role,
                     ativo: true,
+                    email_verificado_em: cliente.email_verificado_em,
                     created_at: cliente.created_at
                 }]
             };
@@ -422,7 +844,9 @@ class PoolFake {
                     email: cliente.email,
                     whatsapp: cliente.whatsapp,
                     role: cliente.role || 'cliente',
-                    ativo: cliente.ativo !== false
+                    ativo: cliente.ativo !== false,
+                    email_verificado_em:
+                        cliente.email_verificado_em ?? null
                 }]
             };
         }
@@ -557,22 +981,48 @@ class PoolFake {
             return { rows: [{ ...pet }] };
         }
 
-        // Checagem de posse antes de agendar.
-        if (consulta.startsWith('SELECT id FROM pets')) {
+        // Checagem de posse antes de agendar (com o peso, para a
+        // foto do preço por porte).
+        if (consulta.startsWith('SELECT id, peso_kg FROM pets') ||
+            consulta.startsWith('SELECT id FROM pets')) {
             const [id, customer_id] = params;
             const pet = this.pets.find(item =>
                 mesmoId(item.id, id) &&
                 mesmoId(item.customer_id, customer_id) &&
                 item.ativo
             );
-            return { rows: pet ? [{ id: pet.id }] : [] };
+            return {
+                rows: pet
+                    ? [{ id: pet.id, peso_kg: pet.peso_kg ?? null }]
+                    : []
+            };
+        }
+
+        // Total de pets do dono (paginação).
+        if (consulta.startsWith('SELECT COUNT') &&
+            consulta.includes('FROM pets') &&
+            consulta.includes('pets.created_at')) {
+            const [inicio, fim] = params;
+            const total = this.pets.filter(pet =>
+                this.noPeriodo(
+                    pet.created_at || new Date(), inicio, fim)
+            ).length;
+            return { rows: [{ total }] };
         }
 
         // Lista de pets do dono (com tutor).
         if (consulta.includes('FROM pets') &&
             consulta.includes('cliente_nome')) {
-            const rows = [...this.pets]
-                .sort((a, b) => a.nome.localeCompare(b.nome))
+            const [inicio, fim] = params;
+            const rows = this.aplicarLimite(
+                [...this.pets]
+                    .filter(pet => this.noPeriodo(
+                        pet.created_at || new Date(), inicio, fim))
+                    .sort((a, b) =>
+                        a.nome.localeCompare(b.nome) ||
+                        Number(a.id) - Number(b.id)),
+                consulta, params
+            )
                 .map(pet => {
                     const tutor = this.clientes.find(
                         cliente => mesmoId(cliente.id, pet.customer_id)
@@ -631,6 +1081,8 @@ class PoolFake {
                     status: item.status,
                     valor_consulta_centavos:
                         item.valor_consulta_centavos ?? null,
+                    valor_servico_centavos:
+                        item.valor_servico_centavos ?? null,
                     veterinario_nome: veterinario
                         ? veterinario.nome : null,
                     peso_kg: pet ? pet.peso_kg ?? null : null,
@@ -709,7 +1161,7 @@ class PoolFake {
         if (consulta.startsWith('INSERT INTO appointments')) {
             const [customer_id, pet_id, servico, data_hora, observacoes,
                 veterinario_id, valor_consulta_centavos,
-                modalidade_consulta] = params;
+                modalidade_consulta, valor_servico_centavos] = params;
 
             // Índices únicos parciais: com veterinário, único por
             // veterinário+horário; sem, por serviço+horário.
@@ -743,6 +1195,8 @@ class PoolFake {
                 valor_consulta_centavos:
                     valor_consulta_centavos ?? null,
                 modalidade_consulta: modalidade_consulta ?? null,
+                valor_servico_centavos:
+                    valor_servico_centavos ?? null,
                 created_at: new Date(),
                 updated_at: new Date()
             };
@@ -751,18 +1205,33 @@ class PoolFake {
             return { rows: [{ ...agendamento }] };
         }
 
+        // Total da agenda da equipe (paginação).
+        if (consulta.startsWith('SELECT COUNT') &&
+            consulta.includes('FROM appointments') &&
+            consulta.includes('appointments.status')) {
+            const [status, inicio, fim] = params;
+            const total = this.agendamentos.filter(item =>
+                (!status || item.status === status) &&
+                this.noPeriodo(item.data_hora, inicio, fim)
+            ).length;
+            return { rows: [{ total }] };
+        }
+
         // Agenda da equipe (com pet e tutor).
         if (consulta.includes('FROM appointments') &&
             consulta.includes('cliente_nome')) {
             const [status, inicio, fim] = params;
-            const rows = this.agendamentos
-                .filter(item =>
-                    (!status || item.status === status) &&
-                    (!inicio ||
-                        (new Date(item.data_hora) >= new Date(inicio) &&
-                            new Date(item.data_hora) < new Date(fim))))
-                .sort((a, b) =>
-                    new Date(a.data_hora) - new Date(b.data_hora))
+            const rows = this.aplicarLimite(
+                this.agendamentos
+                    .filter(item =>
+                        (!status || item.status === status) &&
+                        this.noPeriodo(item.data_hora, inicio, fim))
+                    .sort((a, b) =>
+                        new Date(a.data_hora) -
+                            new Date(b.data_hora) ||
+                        Number(a.id) - Number(b.id)),
+                consulta, params
+            )
                 .map(item => {
                     const pet = this.pets.find(p => mesmoId(p.id, item.pet_id));
                     const tutor = this.clientes.find(
@@ -783,6 +1252,8 @@ class PoolFake {
                             : null,
                         valor_consulta_centavos:
                             item.valor_consulta_centavos ?? null,
+                        valor_servico_centavos:
+                            item.valor_servico_centavos ?? null,
                         modalidade_consulta:
                             item.modalidade_consulta ?? null,
                         pet_id: pet.id,
@@ -1128,8 +1599,18 @@ class PoolFake {
             const [customer_id, recebimento, pagamento, subtotal_centavos,
                 frete_centavos, total_centavos, endereco_cep, endereco_rua,
                 endereco_numero, endereco_complemento, endereco_bairro,
-                endereco_cidade, observacoes, distancia_entrega_km] =
+                endereco_cidade, observacoes, distancia_entrega_km,
+                chave_idempotencia] =
                 params;
+
+            if (chave_idempotencia && this.pedidos.some(pedido =>
+                mesmoId(pedido.customer_id, customer_id) &&
+                pedido.chave_idempotencia === chave_idempotencia
+            )) {
+                throw this.erroDuplicado(
+                    'orders_idempotencia_unique'
+                );
+            }
 
             const pedido = {
                 id: this.novoId('pedidos'),
@@ -1153,6 +1634,7 @@ class PoolFake {
                 endereco_cidade,
                 observacoes,
                 estoque_baixado: false,
+                chave_idempotencia: chave_idempotencia ?? null,
                 created_at: new Date(),
                 updated_at: new Date()
             };
@@ -1202,13 +1684,43 @@ class PoolFake {
             return { rows };
         }
 
+        // Pedido pela chave de idempotência.
+        if (consulta.includes('FROM orders') &&
+            consulta.includes('chave_idempotencia = $2')) {
+            const [customer_id, chave] = params;
+            const pedido = this.pedidos.find(item =>
+                mesmoId(item.customer_id, customer_id) &&
+                item.chave_idempotencia === chave
+            );
+            return { rows: pedido ? [{ ...pedido }] : [] };
+        }
+
+        // Total de pedidos da equipe (paginação).
+        if (consulta.startsWith('SELECT COUNT') &&
+            consulta.includes('FROM orders') &&
+            consulta.includes('orders.status')) {
+            const [status, inicio, fim] = params;
+            const total = this.pedidos.filter(pedido =>
+                (!status || pedido.status === status) &&
+                this.noPeriodo(pedido.created_at, inicio, fim)
+            ).length;
+            return { rows: [{ total }] };
+        }
+
         // Lista de pedidos da equipe (com o cliente).
         if (consulta.includes('FROM orders') &&
             consulta.includes('cliente_nome')) {
-            const [status] = params;
-            const rows = this.pedidos
-                .filter(pedido => !status || mesmoId(pedido.status, status))
-                .sort((a, b) => b.created_at - a.created_at || b.id - a.id)
+            const [status, inicio, fim] = params;
+            const rows = this.aplicarLimite(
+                this.pedidos
+                    .filter(pedido =>
+                        (!status || pedido.status === status) &&
+                        this.noPeriodo(
+                            pedido.created_at, inicio, fim))
+                    .sort((a, b) =>
+                        b.created_at - a.created_at || b.id - a.id),
+                consulta, params
+            )
                 .map(pedido => {
                     const cliente = this.clientes.find(
                         item => mesmoId(item.id, pedido.customer_id)
@@ -1675,15 +2187,20 @@ class PoolFake {
                 return { rows: [projetar(servico)] };
             }
 
-            // Agendamento: serviço ativo pelo nome exato.
+            // Agendamento: serviço pelo nome exato (ativo, para
+            // resolver o nome; ou só os preços, para a foto do
+            // valor — essa consulta não filtra ativo).
             if (consulta.includes('WHERE nome = $1')) {
                 const [nomeBuscado] = params;
+                const exigeAtivo =
+                    consulta.includes('ativo = TRUE');
                 return {
                     rows: this.servicos
                         .filter(servico =>
                             servico.nome === nomeBuscado &&
-                            servico.ativo !== false)
-                        .map(servico => ({ nome: servico.nome }))
+                            (!exigeAtivo ||
+                                servico.ativo !== false))
+                        .map(projetar)
                 };
             }
 
@@ -1705,9 +2222,21 @@ class PoolFake {
         // ---------- administração ----------
         if (consulta.includes("WHERE role = 'funcionario'") &&
             consulta.startsWith('SELECT')) {
-            const rows = this.clientes
-                .filter(cliente => cliente.role === 'funcionario')
-                .sort((a, b) => a.full_name.localeCompare(b.full_name))
+            const [inicio, fim] = params;
+            const filtrados = this.clientes.filter(cliente =>
+                cliente.role === 'funcionario' &&
+                this.noPeriodo(
+                    cliente.created_at || new Date(), inicio, fim));
+
+            if (consulta.includes('COUNT')) {
+                return { rows: [{ total: filtrados.length }] };
+            }
+
+            const rows = this.aplicarLimite(
+                [...filtrados].sort((a, b) =>
+                    a.full_name.localeCompare(b.full_name)),
+                consulta, params
+            )
                 .map(cliente => ({
                     id: cliente.id,
                     full_name: cliente.full_name,
@@ -1755,10 +2284,35 @@ class PoolFake {
             };
         }
 
+        // Total de clientes do dono (paginação).
+        if (consulta.startsWith('SELECT COUNT') &&
+            consulta.includes('FROM customers') &&
+            consulta.includes("role = 'cliente'") &&
+            consulta.includes('anonimizado_em IS NULL')) {
+            const [inicio, fim] = params;
+            const total = this.clientes.filter(cliente =>
+                (cliente.role || 'cliente') === 'cliente' &&
+                !cliente.anonimizado_em &&
+                this.noPeriodo(
+                    cliente.created_at || new Date(), inicio, fim)
+            ).length;
+            return { rows: [{ total }] };
+        }
+
         if (consulta.includes('total_pets')) {
-            const rows = this.clientes
-                .filter(cliente => (cliente.role || 'cliente') === 'cliente')
-                .sort((a, b) => a.full_name.localeCompare(b.full_name))
+            const [inicio, fim] = params;
+            const rows = this.aplicarLimite(
+                this.clientes
+                    .filter(cliente =>
+                        (cliente.role || 'cliente') === 'cliente' &&
+                        !cliente.anonimizado_em &&
+                        this.noPeriodo(
+                            cliente.created_at || new Date(),
+                            inicio, fim))
+                    .sort((a, b) =>
+                        a.full_name.localeCompare(b.full_name)),
+                consulta, params
+            )
                 .map(cliente => ({
                     id: cliente.id,
                     full_name: cliente.full_name,
@@ -1767,6 +2321,8 @@ class PoolFake {
                     cpf_ultimos_digitos:
                         cliente.cpf_ultimos_digitos || null,
                     ativo: cliente.ativo !== false,
+                    email_verificado_em:
+                        cliente.email_verificado_em ?? null,
                     created_at: cliente.created_at || new Date(),
                     total_pets: this.pets.filter(pet =>
                         mesmoId(pet.customer_id, cliente.id) && pet.ativo

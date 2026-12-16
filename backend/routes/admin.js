@@ -39,6 +39,15 @@ const {
     hojeEmSalvador
 } = require('../utils/agendamento');
 const { creditarPontosAgendamento } = require('../utils/pontos');
+const {
+    analisarPaginacao,
+    analisarPeriodo,
+    montarPaginacao
+} = require('../utils/paginacao');
+const {
+    registrarAuditoria,
+    registrarAuditoriaNaTransacao
+} = require('../utils/auditoria');
 
 function criarRotasAdmin({ pool, exigirAutenticacao }) {
     const router = express.Router();
@@ -62,14 +71,36 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
     // AGENDA DA EQUIPE
     // ==========================================================
 
-    // LISTAR AGENDAMENTOS (filtros opcionais: status e data AAAA-MM-DD,
-    // no fuso de Salvador)
+    // LISTAR AGENDAMENTOS (filtros: status; data AAAA-MM-DD de um
+    // dia OU período de/ate, no fuso de Salvador; paginação
+    // pagina/por_pagina, padrão 100 por página, teto 200 — a
+    // agenda do dia cabe numa página)
     router.get('/agendamentos', somenteEquipe, async (req, res) => {
         const { status, data } = req.query;
 
         if (status !== undefined && !STATUS_AGENDAMENTO.includes(status)) {
             return res.status(400).json({
                 mensagem: 'Status de agendamento inválido.'
+            });
+        }
+
+        if (data !== undefined &&
+            (req.query.de !== undefined ||
+                req.query.ate !== undefined)) {
+            return res.status(400).json({
+                mensagem: 'Use data (um dia) ou de/ate (período), ' +
+                    'não os dois.'
+            });
+        }
+
+        const paginacao = analisarPaginacao(req.query, {
+            padrao: 100, maximo: 200
+        });
+        const periodo = analisarPeriodo(req.query);
+
+        if (paginacao.erro || periodo.erro) {
+            return res.status(400).json({
+                mensagem: paginacao.erro || periodo.erro
             });
         }
 
@@ -83,9 +114,26 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                     mensagem: 'Informe a data como AAAA-MM-DD.'
                 });
             }
+        } else if (periodo.inicio || periodo.fim) {
+            limites = { inicio: periodo.inicio, fim: periodo.fim };
         }
 
         try {
+            const totalResultado = await pool.query(
+                `SELECT COUNT(*)::int AS total
+                 FROM appointments
+                 WHERE ($1::text IS NULL OR appointments.status = $1)
+                   AND ($2::timestamptz IS NULL OR
+                        appointments.data_hora >= $2)
+                   AND ($3::timestamptz IS NULL OR
+                        appointments.data_hora < $3)`,
+                [
+                    status || null,
+                    limites ? limites.inicio : null,
+                    limites ? limites.fim : null
+                ]
+            );
+
             const resultado = await pool.query(
                 `SELECT
                     appointments.id,
@@ -95,6 +143,7 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                     appointments.observacoes,
                     appointments.veterinario_id,
                     appointments.valor_consulta_centavos,
+                    appointments.valor_servico_centavos,
                     appointments.modalidade_consulta,
                     veterinarians.nome AS veterinario_nome,
                     pets.id AS pet_id,
@@ -115,13 +164,17 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                     ON veterinarians.id = appointments.veterinario_id
                  WHERE ($1::text IS NULL OR appointments.status = $1)
                    AND ($2::timestamptz IS NULL OR
-                        (appointments.data_hora >= $2 AND
-                         appointments.data_hora < $3))
-                 ORDER BY appointments.data_hora ASC`,
+                        appointments.data_hora >= $2)
+                   AND ($3::timestamptz IS NULL OR
+                        appointments.data_hora < $3)
+                 ORDER BY appointments.data_hora ASC, appointments.id ASC
+                 LIMIT $4 OFFSET $5`,
                 [
                     status || null,
                     limites ? limites.inicio : null,
-                    limites ? limites.fim : null
+                    limites ? limites.fim : null,
+                    paginacao.limite,
+                    paginacao.deslocamento
                 ]
             );
 
@@ -135,6 +188,8 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                 veterinario_nome: linha.veterinario_nome ?? null,
                 valor_consulta_centavos:
                     linha.valor_consulta_centavos ?? null,
+                valor_servico_centavos:
+                    linha.valor_servico_centavos ?? null,
                 modalidade_consulta: linha.modalidade_consulta ?? null,
                 pet: {
                     id: linha.pet_id,
@@ -152,7 +207,12 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                 }
             }));
 
-            return res.status(200).json({ agendamentos });
+            return res.status(200).json({
+                agendamentos,
+                paginacao: montarPaginacao(
+                    paginacao, totalResultado.rows[0].total
+                )
+            });
 
         } catch (erro) {
             console.error('Erro ao listar agenda:', erro.message);
@@ -245,6 +305,7 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                      RETURNING id, pet_id, customer_id, servico,
                                data_hora, status, observacoes,
                                veterinario_id, valor_consulta_centavos,
+                               valor_servico_centavos,
                                modalidade_consulta,
                                created_at, updated_at`,
                     [id, novoStatus, statusAtual]
@@ -282,6 +343,14 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                         client, agendamento, veterinarioNome
                     );
                 }
+
+                await registrarAuditoriaNaTransacao(client, {
+                    ator: req.cliente,
+                    acao: 'agendamento_status',
+                    entidade: 'agendamento',
+                    entidadeId: id,
+                    detalhes: { de: statusAtual, para: novoStatus }
+                });
 
                 await client.query('COMMIT');
                 transacaoIniciada = false;
@@ -339,19 +408,57 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
     // FUNCIONÁRIOS (só dono)
     // ==========================================================
 
-    // LISTAR FUNCIONÁRIOS (ativos e inativos)
+    // LISTAR FUNCIONÁRIOS (ativos e inativos; paginação
+    // pagina/por_pagina, padrão 50, teto 100, e período de/ate
+    // sobre o cadastro)
     router.get('/funcionarios', somenteDono, async (req, res) => {
+        const paginacao = analisarPaginacao(req.query, {
+            padrao: 50, maximo: 100
+        });
+        const periodo = analisarPeriodo(req.query);
+
+        if (paginacao.erro || periodo.erro) {
+            return res.status(400).json({
+                mensagem: paginacao.erro || periodo.erro
+            });
+        }
+
         try {
+            const totalResultado = await pool.query(
+                `SELECT COUNT(*)::int AS total
+                 FROM customers
+                 WHERE role = 'funcionario'
+                   AND ($1::timestamptz IS NULL OR
+                        created_at >= $1)
+                   AND ($2::timestamptz IS NULL OR
+                        created_at < $2)`,
+                [periodo.inicio, periodo.fim]
+            );
+
             const resultado = await pool.query(
                 `SELECT id, full_name, email, whatsapp, role, ativo,
                         created_at
                  FROM customers
                  WHERE role = 'funcionario'
-                 ORDER BY full_name ASC`
+                   AND ($1::timestamptz IS NULL OR
+                        created_at >= $1)
+                   AND ($2::timestamptz IS NULL OR
+                        created_at < $2)
+                 ORDER BY full_name ASC
+                 LIMIT $3 OFFSET $4`,
+                [
+                    periodo.inicio,
+                    periodo.fim,
+                    paginacao.limite,
+                    paginacao.deslocamento
+                ]
             );
 
             return res.status(200).json({
-                funcionarios: resultado.rows
+                funcionarios: resultado.rows,
+                paginacao: montarPaginacao(
+                    paginacao, totalResultado.rows[0].total
+                )
             });
 
         } catch (erro) {
@@ -423,9 +530,10 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                     ? await pool.query(
                         `INSERT INTO customers
                             (full_name, cpf, cpf_hash, cpf_ultimos_digitos,
-                             email, password_hash, whatsapp, role, ativo)
+                             email, password_hash, whatsapp, role, ativo,
+                             email_verificado_em)
                          VALUES ($1, NULL, $2, $3, $4, $5, $6,
-                                 'funcionario', TRUE)
+                                 'funcionario', TRUE, NOW())
                          RETURNING id, full_name, email, whatsapp, role,
                                    ativo, created_at`,
                         [
@@ -440,12 +548,21 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                     : await pool.query(
                         `INSERT INTO customers
                             (full_name, cpf, email, password_hash, whatsapp,
-                             role, ativo)
-                         VALUES ($1, $2, $3, $4, $5, 'funcionario', TRUE)
+                             role, ativo, email_verificado_em)
+                         VALUES ($1, $2, $3, $4, $5, 'funcionario',
+                                 TRUE, NOW())
                          RETURNING id, full_name, email, whatsapp, role,
                                    ativo, created_at`,
                         [nome, cpf, email, senhaHash, whatsapp]
                     );
+
+                await registrarAuditoria(pool, {
+                    ator: req.cliente,
+                    acao: 'funcionario_criado',
+                    entidade: 'funcionario',
+                    entidadeId: resultado.rows[0].id,
+                    detalhes: {}
+                });
 
                 return res.status(201).json({
                     mensagem: 'Funcionário criado com sucesso!',
@@ -544,6 +661,16 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                     );
                 }
 
+                await registrarAuditoriaNaTransacao(client, {
+                    ator: req.cliente,
+                    acao: req.body.ativo
+                        ? 'funcionario_ativado'
+                        : 'funcionario_desativado',
+                    entidade: 'funcionario',
+                    entidadeId: id,
+                    detalhes: { ativo: req.body.ativo }
+                });
+
                 await client.query('COMMIT');
                 transacaoIniciada = false;
 
@@ -587,8 +714,34 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
     // ==========================================================
 
     // LISTAR CLIENTES, com a quantidade de pets ativos de cada um
+    // (paginação pagina/por_pagina, padrão 50, teto 100; período
+    // de/ate sobre o cadastro). Conta anonimizada (exclusão LGPD)
+    // não aparece: ela não é mais uma cliente identificável.
     router.get('/clientes', somenteDono, async (req, res) => {
+        const paginacao = analisarPaginacao(req.query, {
+            padrao: 50, maximo: 100
+        });
+        const periodo = analisarPeriodo(req.query);
+
+        if (paginacao.erro || periodo.erro) {
+            return res.status(400).json({
+                mensagem: paginacao.erro || periodo.erro
+            });
+        }
+
         try {
+            const totalResultado = await pool.query(
+                `SELECT COUNT(*)::int AS total
+                 FROM customers
+                 WHERE role = 'cliente'
+                   AND anonimizado_em IS NULL
+                   AND ($1::timestamptz IS NULL OR
+                        created_at >= $1)
+                   AND ($2::timestamptz IS NULL OR
+                        created_at < $2)`,
+                [periodo.inicio, periodo.fim]
+            );
+
             const resultado = await pool.query(
                 `SELECT
                     customers.id,
@@ -597,27 +750,50 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                     customers.whatsapp,
                     customers.cpf_ultimos_digitos,
                     customers.ativo,
+                    customers.email_verificado_em,
                     customers.created_at,
                     COUNT(pets.id) FILTER (WHERE pets.ativo = TRUE)::int
                         AS total_pets
                  FROM customers
                  LEFT JOIN pets ON pets.customer_id = customers.id
                  WHERE customers.role = 'cliente'
+                   AND customers.anonimizado_em IS NULL
+                   AND ($1::timestamptz IS NULL OR
+                        customers.created_at >= $1)
+                   AND ($2::timestamptz IS NULL OR
+                        customers.created_at < $2)
                  GROUP BY customers.id
-                 ORDER BY customers.full_name ASC`
+                 ORDER BY customers.full_name ASC
+                 LIMIT $3 OFFSET $4`,
+                [
+                    periodo.inicio,
+                    periodo.fim,
+                    paginacao.limite,
+                    paginacao.deslocamento
+                ]
             );
 
             // O CPF completo nunca sai da API: o dono vê só a forma
             // mascarada, montada dos 4 últimos dígitos guardados.
             const clientes = resultado.rows.map(linha => {
-                const { cpf_ultimos_digitos, ...cliente } = linha;
+                const {
+                    cpf_ultimos_digitos,
+                    email_verificado_em,
+                    ...cliente
+                } = linha;
                 return {
                     ...cliente,
-                    cpf_mascarado: cpfMascarado(cpf_ultimos_digitos)
+                    cpf_mascarado: cpfMascarado(cpf_ultimos_digitos),
+                    email_verificado: Boolean(email_verificado_em)
                 };
             });
 
-            return res.status(200).json({ clientes });
+            return res.status(200).json({
+                clientes,
+                paginacao: montarPaginacao(
+                    paginacao, totalResultado.rows[0].total
+                )
+            });
 
         } catch (erro) {
             console.error('Erro ao listar clientes:', erro.message);
@@ -628,9 +804,32 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
         }
     });
 
-    // LISTAR PETS, com o tutor de cada um
+    // LISTAR PETS, com o tutor de cada um (paginação
+    // pagina/por_pagina, padrão 50, teto 100; período de/ate
+    // sobre o cadastro do pet)
     router.get('/pets', somenteDono, async (req, res) => {
+        const paginacao = analisarPaginacao(req.query, {
+            padrao: 50, maximo: 100
+        });
+        const periodo = analisarPeriodo(req.query);
+
+        if (paginacao.erro || periodo.erro) {
+            return res.status(400).json({
+                mensagem: paginacao.erro || periodo.erro
+            });
+        }
+
         try {
+            const totalResultado = await pool.query(
+                `SELECT COUNT(*)::int AS total
+                 FROM pets
+                 WHERE ($1::timestamptz IS NULL OR
+                        pets.created_at >= $1)
+                   AND ($2::timestamptz IS NULL OR
+                        pets.created_at < $2)`,
+                [periodo.inicio, periodo.fim]
+            );
+
             const resultado = await pool.query(
                 `SELECT
                     pets.id,
@@ -650,7 +849,18 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                     customers.whatsapp AS cliente_whatsapp
                  FROM pets
                  INNER JOIN customers ON customers.id = pets.customer_id
-                 ORDER BY pets.nome ASC`
+                 WHERE ($1::timestamptz IS NULL OR
+                        pets.created_at >= $1)
+                   AND ($2::timestamptz IS NULL OR
+                        pets.created_at < $2)
+                 ORDER BY pets.nome ASC, pets.id ASC
+                 LIMIT $3 OFFSET $4`,
+                [
+                    periodo.inicio,
+                    periodo.fim,
+                    paginacao.limite,
+                    paginacao.deslocamento
+                ]
             );
 
             const pets = resultado.rows.map(linha => ({
@@ -674,13 +884,111 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                 }
             }));
 
-            return res.status(200).json({ pets });
+            return res.status(200).json({
+                pets,
+                paginacao: montarPaginacao(
+                    paginacao, totalResultado.rows[0].total
+                )
+            });
 
         } catch (erro) {
             console.error('Erro ao listar pets:', erro.message);
 
             return res.status(500).json({
                 mensagem: 'Não foi possível listar os pets.'
+            });
+        }
+    });
+
+    // TRILHA DE AUDITORIA (só dono): quem da equipe fez o quê.
+    // Filtros: acao, entidade, período de/ate e paginação
+    // pagina/por_pagina (padrão 50, teto 100). Mais recentes
+    // primeiro. Detalhes não levam dado pessoal (utils/auditoria).
+    router.get('/auditoria', somenteDono, async (req, res) => {
+        const { acao, entidade } = req.query;
+
+        for (const valor of [acao, entidade]) {
+            if (valor !== undefined &&
+                (typeof valor !== 'string' || valor.length > 80)) {
+                return res.status(400).json({
+                    mensagem: 'Filtro de auditoria inválido.'
+                });
+            }
+        }
+
+        const paginacao = analisarPaginacao(req.query, {
+            padrao: 50, maximo: 100
+        });
+        const periodo = analisarPeriodo(req.query);
+
+        if (paginacao.erro || periodo.erro) {
+            return res.status(400).json({
+                mensagem: paginacao.erro || periodo.erro
+            });
+        }
+
+        try {
+            const totalResultado = await pool.query(
+                `SELECT COUNT(*)::int AS total
+                 FROM audit_log
+                 WHERE ($1::text IS NULL OR acao = $1)
+                   AND ($2::text IS NULL OR entidade = $2)
+                   AND ($3::timestamptz IS NULL OR
+                        created_at >= $3)
+                   AND ($4::timestamptz IS NULL OR
+                        created_at < $4)`,
+                [
+                    acao || null,
+                    entidade || null,
+                    periodo.inicio,
+                    periodo.fim
+                ]
+            );
+
+            const resultado = await pool.query(
+                `SELECT
+                    audit_log.id,
+                    audit_log.actor_customer_id AS ator_id,
+                    customers.full_name AS ator_nome,
+                    audit_log.actor_role AS ator_papel,
+                    audit_log.acao,
+                    audit_log.entidade,
+                    audit_log.entidade_id,
+                    audit_log.detalhes,
+                    audit_log.created_at
+                 FROM audit_log
+                 LEFT JOIN customers
+                    ON customers.id = audit_log.actor_customer_id
+                 WHERE ($1::text IS NULL OR audit_log.acao = $1)
+                   AND ($2::text IS NULL OR audit_log.entidade = $2)
+                   AND ($3::timestamptz IS NULL OR
+                        audit_log.created_at >= $3)
+                   AND ($4::timestamptz IS NULL OR
+                        audit_log.created_at < $4)
+                 ORDER BY audit_log.created_at DESC, audit_log.id DESC
+                 LIMIT $5 OFFSET $6`,
+                [
+                    acao || null,
+                    entidade || null,
+                    periodo.inicio,
+                    periodo.fim,
+                    paginacao.limite,
+                    paginacao.deslocamento
+                ]
+            );
+
+            return res.status(200).json({
+                registros: resultado.rows,
+                paginacao: montarPaginacao(
+                    paginacao, totalResultado.rows[0].total
+                )
+            });
+
+        } catch (erro) {
+            console.error('Erro ao listar auditoria:', erro.message);
+
+            return res.status(500).json({
+                mensagem: 'Não foi possível listar a auditoria.'
             });
         }
     });

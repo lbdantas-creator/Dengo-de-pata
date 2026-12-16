@@ -1,8 +1,8 @@
 # Backend da Dengo de Pata 🐾
 
 API em Node.js + Express + PostgreSQL que atende o site da Dengo de Pata:
-cadastro e login (cliente, funcionário e dono), recuperação de senha
-por e-mail, pets e agendamentos do
+cadastro e login (cliente, funcionário e dono) com verificação de
+e-mail, recuperação de senha por e-mail, pets e agendamentos do
 Clube Dengo, produtos, pedidos e entregas da loja, serviços com preços
 por porte, áreas do dono/funcionário ("Central do lojista") e cadastro
 na newsletter.
@@ -95,6 +95,7 @@ psql "$DATABASE_URL" -f db/migrations/010-servico-foto.sql
 psql "$DATABASE_URL" -f db/migrations/011-preferencias-comunicacao.sql
 psql "$DATABASE_URL" -f db/migrations/013-pontos-clube.sql
 psql "$DATABASE_URL" -f db/migrations/014-pontos-conclusao.sql
+psql "$DATABASE_URL" -f db/migrations/015-seguranca-pacote.sql
 ```
 
 A `012-notificacoes.sql` cria a tabela `notifications`
@@ -106,14 +107,60 @@ ou depois dela:
 psql "$DATABASE_URL" -f db/migrations/012-notificacoes.sql
 ```
 
-A `012-notificacoes.sql` cria a tabela `notifications`
-(notificações do cliente na área do coração) e é independente
-da `011-preferencias-comunicacao.sql` — pode ser aplicada antes
-ou depois dela:
+A `015-seguranca-pacote.sql` é o pacote de segurança: verificação
+de e-mail (`email_verificado_em` + `email_verification_tokens`,
+contas existentes marcadas verificadas), newsletter com
+confirmação e descadastro por token (inscrições existentes contam
+como confirmadas), anonimização LGPD (`anonimizado_em`), trilha
+de auditoria da equipe (`audit_log`), idempotência de pedido
+(`orders.chave_idempotencia`, única por conta), foto do preço do
+serviço no agendamento (`appointments.valor_servico_centavos`) e
+índices das listas da equipe. É idempotente e rodar de novo não
+remarca conta nova como verificada.
 
-```bash
-psql "$DATABASE_URL" -f db/migrations/012-notificacoes.sql
-```
+### Colocando o pacote de segurança (015) em produção
+
+Ordem segura, sem derrubar a loja:
+
+1. **Confira as variáveis no Render** antes de publicar o código:
+   `NODE_ENV=production`, `DATABASE_URL` do Neon (com SSL, sem
+   `sslmode=disable`), `CPF_HMAC_KEY` longa (mínimo de 32
+   caracteres — a que já está lá, **nunca trocar**) e `APP_URL`
+   em https. Com `NODE_ENV=production` o servidor é
+   *fail-closed*: sem alguma dessas, ele **recusa subir** e o
+   motivo sai no log (só nomes de variáveis). `RESEND_API_KEY`/
+   `EMAIL_FROM` faltando não derrubam a loja: o log avisa alto e
+   os e-mails ficam pendentes até o domínio ser verificado no
+   Resend.
+2. **Aplique a migração 015 no Neon** (idempotente, não apaga
+   dados; contas e inscrições existentes são marcadas
+   verificadas/confirmadas).
+3. **Publique o backend** e confira `GET /health` e o log de
+   subida (sem avisos de configuração).
+4. **Publique o frontend** que lê os parâmetros dos links
+   (`?verificar-email=`, `?newsletter-confirmar=`,
+   `?newsletter-descadastrar=`) e mostra o status de verificação,
+   a exclusão de conta e a paginação das listas. Backend antes
+   do frontend é seguro: as respostas novas são aditivas, exceto
+   cadastro duplicado e newsletter, que passam a responder
+   genérico (ver Endpoints) — o front antigo continua
+   funcionando, só mostra a mensagem nova.
+5. **Verifique o domínio no Resend** quando puder: até lá, o
+   remetente temporário só entrega para o endereço da própria
+   conta Resend, então clientes novas ficam com "e-mail não
+   verificado" visível e botão de reenviar (a conta funciona
+   normalmente) e a newsletter fica aguardando confirmação.
+
+**Retenção padrão (LGPD) — ajustar com orientação jurídica.**
+Na exclusão da conta, os dados pessoais são anonimizados na hora
+e o login deixa de funcionar. Ficam retidos, **sem identificar a
+pessoa**: pedidos e itens (valores, status e datas), agendamentos
+(serviço, data e status), movimentos de pontos e a trilha de
+auditoria, pelo prazo de **5 anos** (referência fiscal e de
+defesa do consumidor), para depois serem purgados manualmente.
+Endereço de pedido em andamento só fica até a conclusão da
+entrega/retirada. A Ellen pode ajustar esse prazo; o texto da
+política de privacidade precisa dizer o mesmo número.
 
 ### Colocando a fase 2 em produção (passo a passo)
 
@@ -188,10 +235,11 @@ Nesta ordem:
      essa chave depois de usada**: os hashes já gravados não bateriam
      mais e a duplicidade de CPF deixaria de ser detectada.
 3. **Suba o backend novo no Render** e confira `GET /health` e o log de
-   subida: sem alguma variável, o servidor sobe mesmo assim e avisa no
-   log (só os nomes). Sem `CPF_HMAC_KEY`, cadastros novos ainda guardam
-   o CPF em texto; sem as variáveis de e-mail, o "esqueci minha senha"
-   responde a mensagem genérica sem enviar nada.
+   subida. (Na época desta fase o servidor subia mesmo sem alguma
+   variável, só avisando no log; desde o pacote de segurança 015 a
+   subida em produção é *fail-closed* — ver a seção do pacote acima.
+   Sem as variáveis de e-mail, o "esqueci minha senha" continua
+   respondendo a mensagem genérica sem enviar nada.)
 4. **Os CPFs já cadastrados são protegidos sozinhos**: na subida, com
    `CPF_HMAC_KEY` definida, o servidor migra quem ainda tem CPF em
    texto (preenche `cpf_hash`/`cpf_ultimos_digitos` e anula o texto),
@@ -329,17 +377,20 @@ Veja [`.env.example`](.env.example). Resumo:
 | `PORT` | Porta do servidor (no Render, a plataforma define) |
 | `DATABASE_URL` | URL completa de conexão (Neon). Se definida, as `DB_*` são ignoradas |
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | PostgreSQL local, quando não há `DATABASE_URL` |
-| `RESEND_API_KEY` | Chave da API do Resend, para o e-mail de recuperação de senha |
+| `RESEND_API_KEY` | Chave da API do Resend (recuperação de senha, verificação de e-mail, newsletter) |
 | `EMAIL_FROM` | Remetente verificado no Resend, ex.: `Dengo de Pata <contato@seudominio.com.br>` |
-| `APP_URL` | Endereço público do site, sem barra no fim; monta o link `APP_URL/?redefinir-senha=<token>` |
+| `APP_URL` | Endereço público do site, sem barra no fim, em https; monta os links `APP_URL/?redefinir-senha=<token>`, `?verificar-email=`, `?newsletter-confirmar=` e `?newsletter-descadastrar=` |
 | `CPF_HMAC_KEY` | Chave secreta do HMAC do CPF (longa e aleatória; nunca trocar depois de usada) |
+| `ORIGENS_PERMITIDAS_EXTRA` | Origens https extras permitidas, separadas por vírgula (opcional) |
 
-Se a configuração do banco estiver incompleta, o servidor não sobe e a
-mensagem de erro lista apenas os nomes das variáveis faltantes. Já as
-variáveis de segurança (`RESEND_API_KEY`, `EMAIL_FROM`, `APP_URL` e
-`CPF_HMAC_KEY`) são opcionais para subir: sem elas, o servidor avisa no
-log, o cadastro mantém o CPF em texto e a recuperação de senha responde
-a mensagem genérica sem enviar e-mail.
+Em produção (`NODE_ENV=production`) a subida é *fail-closed*: sem
+`DATABASE_URL` com SSL (o conjunto `DB_*` local não vale, e
+`sslmode=disable` é recusado), sem `CPF_HMAC_KEY` de pelo menos 32
+caracteres ou sem `APP_URL` em https, o servidor **não sobe** e o log
+diz o motivo (só nomes de variáveis). Sem `RESEND_API_KEY`/
+`EMAIL_FROM` ele sobe e avisa alto no log: a loja funciona, mas
+nenhum e-mail sai — e as respostas dizem isso sem fingir envio.
+Fora de produção, nada disso bloqueia o desenvolvimento.
 
 > ⚠️ **No Render, defina `NODE_ENV=production`.** Sem isso, o cookie de
 > sessão sai sem a proteção `secure` e com `SameSite=Lax`, o que enfraquece
@@ -354,11 +405,16 @@ a mensagem genérica sem enviar e-mail.
 | --- | --- |
 | `GET /` | Confirma que a API está respondendo |
 | `GET /health` | Verifica API + banco; responde `503` se o banco estiver fora |
-| `POST /api/newsletter` | Cadastro na newsletter (`nome`, `email`, `whatsapp` e `preferencia` opcionais) |
-| `POST /api/auth/register` | Cadastro de **cliente** (`nome`, `cpf`, `email`, `whatsapp`, `senha`); já cria a sessão. Qualquer `role` enviado é ignorado |
-| `POST /api/auth/login` | Login único de cliente, funcionário e dono, com `email` e `senha`; devolve `cliente` com o campo `role` |
-| `GET /api/auth/me` | Conta logada: `{ cliente: { id, full_name, email, whatsapp, role } }` |
+| `POST /api/newsletter` | Assinar a newsletter (`nome`, `email`, `whatsapp` e `preferencia` opcionais), com **confirmação por e-mail (double opt-in)**: responde `202` genérico igual para e-mail novo, pendente, confirmado ou descadastrado, com `{ mensagem, status: 'aguardando_confirmacao', envio_disponivel }`. Sem envio configurado, `envio_disponivel: false` e a inscrição fica pendente, sem fingir envio |
+| `POST /api/newsletter/confirmar` | Confirma a inscrição com `{ token }` do link `?newsletter-confirmar=<token>` (48h, uso único); token inválido/vencido responde `400` genérico |
+| `POST /api/newsletter/descadastrar` | Descadastrar com `{ token }` do link `?newsletter-descadastrar=<token>`; depois disso o token morre e assinar de novo exige confirmar outra vez |
+| `POST /api/auth/register` | Cadastro de **cliente** (`nome`, `cpf`, `email`, `whatsapp`, `senha`); já cria a sessão e dispara a verificação de e-mail. Devolve `{ mensagem, cliente, verificacao_email: { status: 'pendente', enviado } }` — `enviado` só é `true` se o Resend aceitou. Duplicidade de CPF **ou** e-mail responde o mesmo `409` genérico com `codigo: 'cadastro_nao_concluido'` (anti-enumeração). Qualquer `role` enviado é ignorado |
+| `POST /api/auth/verificar-email` | Verifica o e-mail com `{ token }` do link `?verificar-email=<token>` (24h, uso único, sem exigir login); inválido/usado/vencido responde `400` genérico |
+| `POST /api/auth/reenviar-verificacao-email` | Logado: reenvia o link de verificação; devolve `{ mensagem, email_verificado, enviado }` honesto sobre o envio. Já verificado não envia nada |
+| `POST /api/auth/login` | Login único de cliente, funcionário e dono, com `email` e `senha`; devolve `cliente` com `role` e `email_verificado`. Conta funciona sem verificar o e-mail |
+| `GET /api/auth/me` | Conta logada: `{ cliente: { id, full_name, email, whatsapp, role, email_verificado } }` |
 | `POST /api/auth/logout` | Encerra a sessão |
+| `POST /api/auth/excluir-conta` | Cliente logado exclui a própria conta com `{ senha }`: anonimiza os dados pessoais, cancela pedidos aguardando e agendamentos futuros, derruba sessões e impede novo login; histórico de compras/atendimentos fica sem dado pessoal (ver retenção). Equipe recebe `403` |
 | `POST /api/auth/esqueci-senha` | Pede o link de redefinição por e-mail (`email`); responde **sempre** a mesma mensagem genérica, exista a conta ou não. O link vale por 1 hora, é de uso único e um pedido novo invalida os anteriores |
 | `POST /api/auth/redefinir-senha` | Troca a senha com `{ token, nova_senha }` (mesma regra do cadastro); encerra todas as sessões da conta |
 | `GET /api/produtos` | Vitrine: só produtos publicados com preço (inclui indisponível, para mostrar esgotado). Equipe logada vê todos |
@@ -371,21 +427,21 @@ a mensagem genérica sem enviar e-mail.
 
 | Método e rota | Descrição |
 | --- | --- |
-| `POST /api/pets` | Cadastra pet (`nome`, `especie` Cachorro/Gato/Outro, `raca`, `sexo`, `data_nascimento`, `peso_kg`, `informacoes_saude`, `foto_url`, `avatar_modelo`) |
+| `POST /api/pets` | Cadastra pet (`nome`, `especie` Cachorro/Gato/Outro, `raca`, `sexo`, `data_nascimento`, `peso_kg`, `informacoes_saude`, `foto_url`, `avatar_modelo`); teto de **10 pets ativos** por conta (`409` ao passar) |
 | `GET /api/pets` | Meus pets ativos (`?incluir_arquivados=true` inclui arquivados) |
 | `GET /api/pets/:id` | Um pet meu (de outra pessoa responde `404`) |
-| `PATCH /api/pets/:id` | Edita um pet meu, incluindo trocar/remover a foto (`foto_url`: data URL JPEG/PNG/WebP de até ~400 KB de texto, ou `null`) e o modelo de avatar por raça (`avatar_modelo` da lista conhecida, ou `null`); foto real tem prioridade na exibição |
+| `PATCH /api/pets/:id` | Edita um pet meu, incluindo trocar/remover a foto (`foto_url`: data URL JPEG/PNG/WebP de até ~300 KB, conferida por magic bytes e dimensões — não só pelo prefixo —, ou `null`) e o modelo de avatar por raça (`avatar_modelo` da lista conhecida, ou `null`); foto real tem prioridade na exibição |
 | `DELETE /api/pets/:id` | Arquiva o pet (não apaga o histórico) |
 | `GET /api/agendamentos/disponibilidade?servico=&data=AAAA-MM-DD` | Público: inícios 08:00–17:00 (seg–sáb, America/Bahia) com `ocupado` por serviço; domingo devolve lista vazia com aviso; sem dados de clientes/pets. Na Consulta veterinária, `&veterinario_id=` mostra só a grade daquele veterinário no dia, `ocupado` só pelas consultas dele (dia fora da grade: lista vazia com aviso; inexistente `404`, inativo `409`) |
-| `POST /api/agendamentos` | Agenda (`pet_id`, `servico`, `data_hora` ISO, `observacoes`); nasce `aguardando_confirmacao`. Consulta veterinária leva `veterinario_id` (obrigatório havendo veterinário ativo) e grava a foto do valor dele em `valor_consulta_centavos`. Horário precisa estar na grade do veterinário (fora da grade, `400`); veterinário `ambos` exige `modalidade_consulta` (`presencial`/`teleconsulta`), fixa pode omitir e incompatível responde `400`; mesmo veterinário no mesmo horário responde `409` |
-| `GET /api/agendamentos` | Meus agendamentos (filtro opcional `?status=`), com `veterinario_id`, `veterinario_nome`, `valor_consulta_centavos` e `modalidade_consulta` |
+| `POST /api/agendamentos` | Agenda (`pet_id`, `servico`, `data_hora` ISO, `observacoes`); nasce `aguardando_confirmacao`, guarda a foto do preço em `valor_servico_centavos` e respeita o teto de **10 agendamentos futuros ativos** por conta (`409`). Consulta veterinária leva `veterinario_id` (obrigatório havendo veterinário ativo) e grava a foto do valor dele em `valor_consulta_centavos`. Horário precisa estar na grade do veterinário (fora da grade, `400`); veterinário `ambos` exige `modalidade_consulta` (`presencial`/`teleconsulta`), fixa pode omitir e incompatível responde `400`; mesmo veterinário no mesmo horário responde `409` |
+| `GET /api/agendamentos` | Meus agendamentos (filtro opcional `?status=`), com `veterinario_id`, `veterinario_nome`, `valor_consulta_centavos`, `valor_servico_centavos` e `modalidade_consulta` |
 | `PATCH /api/agendamentos/:id/cancelar` | Cancela até 2 horas antes |
 | `GET /api/notificacoes` | Minhas notificações (área do coração), mais recentes primeiro, até 50: `{ notificacoes: [{ id, tipo, titulo, mensagem, lida, created_at }], nao_lidas }`. Só cliente: deslogado `401`, equipe `403` |
 | `PATCH /api/notificacoes/:id/lida` | Marca uma notificação minha como lida: `{ ok: true, nao_lidas, notificacao }`; de outra pessoa ou inexistente, `404` |
 | `PATCH /api/notificacoes/marcar-todas-lidas` | Marca todas as minhas como lidas: `{ ok: true, nao_lidas: 0 }` |
-| `POST /api/pedidos` | Cria pedido da loja (ver fluxo abaixo); nasce `aguardando_confirmacao` |
+| `POST /api/pedidos` | Cria pedido da loja (ver fluxo abaixo); nasce `aguardando_confirmacao`. Aceita **chave de idempotência** (cabeçalho `Idempotency-Key` ou campo `chave_idempotencia`, 8–120 caracteres): repetir com a mesma chave devolve `200 { idempotente: true, pedido }` com o pedido original, sem duplicar. Teto de **5 pedidos aguardando confirmação** por conta (`409`) |
 | `GET /api/pedidos` | Meus pedidos, mais recentes primeiro |
-| `GET /api/pontos` | Meus pontos do Clube: `{ pontos: { saldo, pendentes, pendentes_detalhe, regra, historico } }`. Regra da dona: **1 ponto por R$ 1** (arredondando para baixo; R$ 377,44 = 377 pontos) e 100 pontos = R$ 10 de desconto, mas o ponto **só soma no `saldo` quando concluído** — compra concluída (sobre o total), consulta concluída (sobre o valor guardado) e qualquer outro serviço concluído (preço da tabela/porte do pet), uma única vez por pedido/agendamento (migrações `013`/`014`). Antes de concluir, fica em `pendentes`/`pendentes_detalhe` (origem `compra`/`consulta`/`servico`, descrição, pontos e status), sem somar. O histórico traz `pedido_id`/`agendamento_id` conforme a origem. Só papel `cliente` (dono/funcionário `403`, deslogado `401`) |
+| `GET /api/pontos` | Meus pontos do Clube: `{ pontos: { saldo, pendentes, pendentes_detalhe, regra, historico } }`. Regra da dona: **1 ponto por R$ 1** (arredondando para baixo; R$ 377,44 = 377 pontos) e 100 pontos = R$ 10 de desconto, mas o ponto **só soma no `saldo` quando concluído** — compra concluída (sobre o total), consulta concluída (sobre o valor guardado) e qualquer outro serviço concluído (pela foto do preço guardada no agendamento, `valor_servico_centavos`; agendamento antigo sem foto usa a tabela/porte), uma única vez por pedido/agendamento (migrações `013`/`014`/`015`). Editar o preço de um serviço não muda agendamento já feito. Antes de concluir, fica em `pendentes`/`pendentes_detalhe` (origem `compra`/`consulta`/`servico`, descrição, pontos e status), sem somar. O histórico traz `pedido_id`/`agendamento_id` conforme a origem. Só papel `cliente` (dono/funcionário `403`, deslogado `401`) |
 | `GET /api/pedidos/:id` | Um pedido meu (de outra pessoa responde `404`) |
 | `PATCH /api/pedidos/:id/cancelar` | Cancela só antes de a loja confirmar; depois, `409` orientando falar com a loja |
 | `GET /api/preferencias-comunicacao` | Minhas preferências de ofertas: `{ preferencias: { ofertas_email, ofertas_whatsapp, atualizado_em } }`. **Opt-in (LGPD): as duas nascem `false`** e `atualizado_em` é `null` até o cliente mexer (migração `011`) |
@@ -447,16 +503,17 @@ automático pelo servidor.
 
 | Método e rota | Quem | Descrição |
 | --- | --- | --- |
-| `GET /api/admin/agendamentos?status=&data=` | dono e funcionário | Agenda com pet, contato do tutor e veterinário/valor/modalidade da consulta (`veterinario_id`, `veterinario_nome`, `valor_consulta_centavos`, `modalidade_consulta`); `data` é `AAAA-MM-DD` em Salvador |
+| `GET /api/admin/agendamentos?status=&data=` | dono e funcionário | Agenda com pet, contato do tutor e veterinário/valor/modalidade da consulta; `data` é um dia `AAAA-MM-DD` em Salvador **ou** período `de`/`ate` (não os dois). Paginada (ver abaixo), padrão 100/página |
 | `PATCH /api/admin/agendamentos/:id/status` | dono e funcionário | Muda o status pelas transições válidas (aguardando → confirmado/cancelado; confirmado → concluído/cancelado; concluído/cancelado são finais, tentativa responde `409`). Concluir qualquer serviço (consulta ou outro) credita os pontos do Clube na mesma transação (migração `014`); antes de concluir, os pontos ficam só pendentes |
 | `POST /api/produtos` | dono e funcionário | Cadastra produto/variação (ver modelo abaixo) |
 | `PATCH /api/produtos/:id` | dono e funcionário | Edita produto/variação |
-| `GET /api/admin/funcionarios` | só dono | Lista funcionários (ativos e inativos) |
+| `GET /api/admin/funcionarios` | só dono | Lista funcionários (ativos e inativos), paginada e com período `de`/`ate` |
 | `POST /api/admin/funcionarios` | só dono | Cria funcionário (`nome`, `email`, `whatsapp`, `senha` inicial, `cpf` opcional) |
 | `PATCH /api/admin/funcionarios/:id` | só dono | `{ ativo: true/false }`; desativar apaga as sessões e impede login enquanto inativo. Não desativa a si mesmo nem contas que não são de funcionário |
-| `GET /api/admin/clientes` | só dono | Clientes com quantidade de pets ativos |
-| `GET /api/admin/pets` | só dono | Pets com o tutor de cada um |
-| `GET /api/admin/pedidos?status=` | dono e funcionário | Pedidos da loja, com cliente, itens, endereço e totais |
+| `GET /api/admin/clientes` | só dono | Clientes com quantidade de pets ativos e `email_verificado`, paginada e com período `de`/`ate`; conta anonimizada não aparece |
+| `GET /api/admin/pets` | só dono | Pets com o tutor de cada um, paginada e com período `de`/`ate` |
+| `GET /api/admin/pedidos?status=` | dono e funcionário | Pedidos da loja, com cliente, itens, endereço e totais, paginada e com período `de`/`ate` |
+| `GET /api/admin/auditoria?acao=&entidade=&de=&ate=` | só dono | Trilha de auditoria da equipe, mais recentes primeiro e paginada: `{ registros: [{ id, ator_id, ator_nome, ator_papel, acao, entidade, entidade_id, detalhes, created_at }], paginacao }` |
 | `PATCH /api/admin/pedidos/:id/status` | dono e funcionário | Muda o status pelas transições válidas, com baixa/devolução de estoque (ver fluxo acima) |
 | `GET /api/admin/servicos` | dono e funcionário | Todos os serviços (inclusive inativos), na ordem da vitrine |
 | `POST /api/admin/servicos` | só dono | Cadastra serviço (`nome` obrigatório e único — repetido responde `409`); ver modelo abaixo |
@@ -474,6 +531,28 @@ automático pelo servidor.
 | `DELETE /api/admin/entregas/areas/:id` | só dono | Apaga a área legada (pedidos antigos guardam o frete cobrado) |
 | `GET /api/admin/resumo` | só dono | Números do negócio (formato abaixo) |
 
+**Paginação e período das listas da equipe.** `clientes`, `pets`,
+`funcionarios`, `pedidos`, `agendamentos` e `auditoria` aceitam
+`pagina` (a partir de 1) e `por_pagina` (padrão 50, teto 100;
+agenda padrão 100, teto 200; pedir acima do teto ajusta para o
+teto) e período `de`/`ate` em `AAAA-MM-DD` no fuso de Salvador,
+inclusivo nos dois extremos e com no máximo 366 dias. A resposta
+mantém a chave de sempre (`clientes`, `pedidos`...) e ganha
+`paginacao: { pagina, por_pagina, total, total_paginas }`. Sem
+parâmetro nenhum, volta a primeira página com o padrão da lista —
+o front atual continua funcionando. Parâmetro inválido responde
+`400`.
+
+**Trilha de auditoria.** Confirmar/cancelar/avançar pedido e
+agendamento, criar/editar produto (com preço de/para), criar/
+editar/desativar serviço e veterinário, criar/ativar/desativar
+funcionário, áreas de entrega, configuração da loja (frete de/
+para) e anonimização de conta gravam em `audit_log` quem fez
+(conta e papel), a ação, a entidade e detalhes mínimos — nunca
+dado pessoal. Só o dono lê, em `GET /api/admin/auditoria`.
+Gravar é melhor esforço: se a tabela ainda não existir, a ação
+principal não quebra.
+
 **Papéis e permissões.** O login é único e o front redireciona pelo
 `role`: `cliente` → Clube Dengo, `funcionario` → área do funcionário,
 `dono` → área do dono. Funcionário cuida da agenda e dos produtos, mas
@@ -486,8 +565,11 @@ perde as sessões na hora.
 **Modelo de produto/variação.** Campos: `nome`, `marca`, `categoria`,
 `para` (`caes`, `gatos` ou `caes_e_gatos`), `tamanho_volume` (texto,
 ex.: `1kg`, `500ml`), `descricao`, `preco_centavos` (inteiro em
-centavos: `8990` = R$ 89,90), `imagem_url` (caminho ou URL; upload de
-arquivo fica para depois), `disponivel` (tem/não tem), `estoque`
+centavos: `8990` = R$ 89,90), `imagem_url` (URL `https://` válida
+ou caminho do próprio site, ex.: `img/racao.jpg`; `http://` é
+recusado — produto antigo com imagem `http://` já gravada continua
+exibido, só não dá para gravar outra assim; upload de arquivo fica
+para depois), `disponivel` (tem/não tem), `estoque`
 (quantidade **desta variação**) e `publicado`. Cada linha pode
 representar uma variação — a mesma ração em 1kg e em 3kg são duas
 linhas, cada uma com seu estoque; agrupar variações sob um produto pai
@@ -563,7 +645,11 @@ com estoque zerado. `pedidos.pendentes` é o que aguarda confirmação da
 loja.
 
 As rotas que alteram dados só aceitam requisições vindas das origens do
-site (ver `config.js`), têm limite de tentativas e respondem sempre em
+site (ver `config.js`: site oficial e GitHub Pages da Ellen em
+produção — decisão registrada no código, remover quando ela parar de
+usar o GitHub Pages —, `APP_URL` em https, extras de
+`ORIGENS_PERMITIDAS_EXTRA` e localhost **só fora de produção**), têm
+limite de tentativas e respondem sempre em
 JSON, inclusive nos erros (400/401/403/404/409/413/422/500/503). Sem sessão
 responde `401`; papel insuficiente, `403`; recurso de outra pessoa,
 `404` (sem vazar que ele existe).
@@ -574,9 +660,13 @@ banco fica guardado apenas o hash do token. Cada conta pode ter no máximo
 token de redefinição de senha segue a mesma ideia: no banco fica só o
 hash SHA-256, com validade de 1 hora e uso único.
 
+Resposta autenticada (e toda a `/api/auth`) leva
+`Cache-Control: no-store`: nada de dado de conta em cache de
+navegador ou intermediário.
+
 Com `CPF_HMAC_KEY` configurada, o CPF não fica em texto no banco: o
-cadastro grava o HMAC-SHA256 dos dígitos (que detecta duplicidade, com
-a mesma resposta 409 de antes) e os 4 últimos dígitos. Nenhuma rota
+cadastro grava o HMAC-SHA256 dos dígitos (que detecta duplicidade) e
+os 4 últimos dígitos. Nenhuma rota
 devolve o CPF completo; a lista de clientes do dono traz só
 `cpf_mascarado` (ex.: `***.***.472-5`).
 
@@ -609,7 +699,11 @@ backend/
 ├── middleware/papel.js   # exige papel (cliente/funcionario/dono)
 ├── utils/validacao.js # e-mail, CPF, WhatsApp e campos de texto
 ├── utils/cpf-protegido.js # HMAC do CPF e forma mascarada (LGPD)
-├── utils/email.js     # envio pelo Resend (recuperação de senha)
+├── utils/email.js     # envio pelo Resend (senha, verificação, newsletter)
+├── utils/imagem.js    # foto data URL: magic bytes e dimensões
+├── utils/paginacao.js # paginação e período das listas da equipe
+├── utils/auditoria.js # trilha de auditoria da equipe
+├── utils/configuracao-producao.js # fail-closed de produção
 ├── utils/agendamento.js  # serviços, horários e fuso de Salvador
 ├── utils/entrega.js   # CEP, configuração da loja (retirada/WhatsApp/frete)
 ├── utils/frete-km.js  # frete por km: BrasilAPI + OSRM, cache e conta
@@ -640,8 +734,9 @@ fase e ficam para as próximas, nesta ordem sugerida:
   e WhatsApp já entraram com os pedidos).
 - **Upload de imagens** de produtos (hoje a foto é `imagem_url`).
 - **Táxi Pet e Hospedagem** no agendamento (endereços e período).
-- **Verificação de e-mail** no cadastro (a recuperação de senha por
-  e-mail, via Resend, já entrou; falta confirmar o e-mail ao cadastrar).
-- **Frontend da recuperação de senha**: ler o parâmetro
-  `?redefinir-senha=<token>` na página inicial e mostrar o formulário
-  de nova senha (o backend já aceita o token).
+- **Frontend dos links de e-mail**: ler `?redefinir-senha=`,
+  `?verificar-email=`, `?newsletter-confirmar=` e
+  `?newsletter-descadastrar=` na página inicial e chamar as rotas
+  correspondentes (o backend já aceita os tokens), além de mostrar
+  o status de verificação com reenvio, a exclusão de conta e a
+  paginação das listas da equipe.

@@ -20,9 +20,28 @@ const ORIGEM = 'https://landing-pet-kappa.vercel.app';
 const SENHA = 'senha-segura';
 
 // Data URL válida e maior que 10kb, para provar a exceção de tamanho
-// do JSON nas rotas admin de serviços.
-const FOTO_DATA_URL =
-    'data:image/jpeg;base64,' + 'QUJD'.repeat(8000);
+// do JSON nas rotas admin de serviços. É um JPEG de verdade
+// (segmentos de comentário + SOF 1x1): desde a migração 015 os
+// magic bytes e as dimensões são conferidos.
+function jpegGrandeDataUrl() {
+    const partes = [Buffer.from([0xff, 0xd8])];
+    for (let i = 0; i < 4; i++) {
+        const segmento = Buffer.alloc(2 + 2 + 8000);
+        segmento[0] = 0xff;
+        segmento[1] = 0xfe;
+        segmento.writeUInt16BE(8002, 2);
+        segmento.fill(0x61, 4);
+        partes.push(segmento);
+    }
+    partes.push(Buffer.from([
+        0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x01, 0x00, 0x01,
+        0x03, 0x01, 0x11, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11,
+        0x01, 0xff, 0xd9
+    ]));
+    return 'data:image/jpeg;base64,' +
+        Buffer.concat(partes).toString('base64');
+}
+const FOTO_DATA_URL = jpegGrandeDataUrl();
 const FOTO_HTTPS = 'https://exemplo.com/fotos/banho.jpg';
 
 async function iniciarApi(t, pool) {

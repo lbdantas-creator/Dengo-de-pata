@@ -71,6 +71,7 @@ function criarRotasPontos({ pool, exigirAutenticacao }) {
                 `SELECT appointments.id, appointments.servico,
                         appointments.status,
                         appointments.valor_consulta_centavos,
+                        appointments.valor_servico_centavos,
                         veterinarians.nome AS veterinario_nome,
                         pets.peso_kg,
                         services.preco_pequeno_centavos,

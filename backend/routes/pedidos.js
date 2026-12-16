@@ -54,6 +54,17 @@ const {
     notificarCliente,
     notificarClienteNaTransacao
 } = require('../utils/notificacoes');
+const {
+    analisarPaginacao,
+    analisarPeriodo,
+    montarPaginacao
+} = require('../utils/paginacao');
+const {
+    registrarAuditoriaNaTransacao
+} = require('../utils/auditoria');
+
+// Teto anti-abuso: pedidos aguardando confirmação por conta.
+const MAX_PEDIDOS_PENDENTES = 5;
 
 const STATUS_PEDIDO = [
     'aguardando_confirmacao',
@@ -89,7 +100,7 @@ const COLUNAS_PEDIDO = `
     total_centavos,
     endereco_cep, endereco_rua, endereco_numero, endereco_complemento,
     endereco_bairro, endereco_cidade, observacoes, estoque_baixado,
-    created_at, updated_at
+    chave_idempotencia, created_at, updated_at
 `;
 
 const COLUNAS_ITEM = `
@@ -148,6 +159,7 @@ function montarPedido(linha, itens) {
             }
             : null,
         observacoes: linha.observacoes,
+        chave_idempotencia: linha.chave_idempotencia ?? null,
         itens: itens.map(item => ({
             id: item.id,
             produto_id: item.product_id,
@@ -272,6 +284,55 @@ function validarEndereco(enderecoBruto) {
     };
 }
 
+// Chave de idempotência do pedido: o front gera uma por tentativa
+// de compra (UUID) e manda no cabeçalho Idempotency-Key ou no
+// campo chave_idempotencia. Repetir o envio com a mesma chave
+// (clique duplo, rede caiu e tentou de novo) devolve o pedido já
+// criado em vez de criar outro. Sem chave, o comportamento é o de
+// sempre. Devolve { chave } (null sem chave) ou { erro }.
+function analisarChaveIdempotencia(req) {
+    const cabecalho = req.get('Idempotency-Key');
+    const corpo = req.body ? req.body.chave_idempotencia : undefined;
+    const bruta = cabecalho !== undefined && cabecalho !== ''
+        ? cabecalho
+        : corpo;
+
+    if (bruta === undefined || bruta === null || bruta === '') {
+        return { chave: null };
+    }
+
+    if (typeof bruta !== 'string' ||
+        !/^[A-Za-z0-9][A-Za-z0-9_-]{7,119}$/.test(bruta.trim())) {
+        return {
+            erro: 'A chave de idempotência deve ter de 8 a 120 ' +
+                'caracteres (letras, números, hífen e sublinhado).'
+        };
+    }
+
+    return { chave: bruta.trim() };
+}
+
+async function buscarPedidoPorChave(executor, clienteId, chave) {
+    const resultado = await executor.query(
+        `SELECT ${COLUNAS_PEDIDO}
+         FROM orders
+         WHERE customer_id = $1 AND chave_idempotencia = $2`,
+        [clienteId, chave]
+    );
+    return resultado.rows[0] || null;
+}
+
+async function responderPedidoIdempotente(res, pool, pedido) {
+    const itensPorPedido = await buscarItens(pool, [pedido.id]);
+    return res.status(200).json({
+        mensagem: 'Este pedido já tinha sido registrado.',
+        idempotente: true,
+        pedido: montarPedido(
+            pedido, itensPorPedido.get(String(pedido.id))
+        )
+    });
+}
+
 // buscarJson é injetável para os testes mockarem BrasilAPI/OSRM;
 // cotarFrete permite ao app compartilhar um único cotador (e o cache
 // dele) com a cotação pública.
@@ -346,6 +407,14 @@ function criarRotasPedidos({ pool, exigirAutenticacao, buscarJson, cotarFrete })
                 });
             }
 
+            const idempotencia = analisarChaveIdempotencia(req);
+
+            if (idempotencia.erro) {
+                return res.status(400).json({
+                    mensagem: idempotencia.erro
+                });
+            }
+
             let endereco = null;
 
             if (recebimento === 'entrega') {
@@ -364,6 +433,40 @@ function criarRotasPedidos({ pool, exigirAutenticacao, buscarJson, cotarFrete })
             let transacaoIniciada = false;
 
             try {
+                // Idempotência: mesma chave, mesmo pedido. Vem
+                // antes do teto e do frete para a repetição
+                // responder o pedido original mesmo se o produto
+                // tiver esgotado depois.
+                if (idempotencia.chave) {
+                    const existente = await buscarPedidoPorChave(
+                        pool, req.cliente.id, idempotencia.chave
+                    );
+                    if (existente) {
+                        return responderPedidoIdempotente(
+                            res, pool, existente
+                        );
+                    }
+                }
+
+                // Teto de pedidos aguardando confirmação.
+                const pendentes = await pool.query(
+                    `SELECT COUNT(*)::int AS total FROM orders
+                     WHERE customer_id = $1
+                       AND status = 'aguardando_confirmacao'`,
+                    [req.cliente.id]
+                );
+
+                if (Number(pendentes.rows[0].total) >=
+                    MAX_PEDIDOS_PENDENTES) {
+                    return res.status(409).json({
+                        mensagem: `Você já tem ` +
+                            `${MAX_PEDIDOS_PENDENTES} pedidos ` +
+                            'aguardando confirmação, que é o ' +
+                            'limite por conta. Aguarde a loja ' +
+                            'confirmar ou cancele um deles.'
+                    });
+                }
+
                 // Frete: retirada é grátis (se estiver ativa); entrega
                 // é cotada pelo servidor por quilômetro (base + valor
                 // por km a partir do Shopping Barra, só Salvador),
@@ -477,9 +580,10 @@ function criarRotasPedidos({ pool, exigirAutenticacao, buscarJson, cotarFrete })
                          endereco_cep, endereco_rua, endereco_numero,
                          endereco_complemento, endereco_bairro,
                          endereco_cidade, observacoes,
-                         distancia_entrega_km)
+                         distancia_entrega_km, chave_idempotencia)
                      VALUES ($1, 'aguardando_confirmacao', $2, $3, $4, $5,
-                             $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                             $6, $7, $8, $9, $10, $11, $12, $13, $14,
+                             $15)
                      RETURNING ${COLUNAS_PEDIDO}`,
                     [
                         req.cliente.id,
@@ -495,7 +599,8 @@ function criarRotasPedidos({ pool, exigirAutenticacao, buscarJson, cotarFrete })
                         endereco ? endereco.bairro : null,
                         endereco ? endereco.cidade : null,
                         observacoes.valor,
-                        distanciaEntregaKm
+                        distanciaEntregaKm,
+                        idempotencia.chave
                     ]
                 );
                 const pedido = pedidoResultado.rows[0];
@@ -552,6 +657,23 @@ function criarRotasPedidos({ pool, exigirAutenticacao, buscarJson, cotarFrete })
                     } catch (erroRollback) {
                         console.error(
                             'Erro ao desfazer pedido:', erroRollback.message
+                        );
+                    }
+                }
+
+                // Corrida de idempotência: duas repetições ao
+                // mesmo tempo, o índice único barra a segunda e
+                // ela recebe o pedido que a primeira criou.
+                if (erro.code === '23505' &&
+                    erro.constraint ===
+                        'orders_idempotencia_unique' &&
+                    idempotencia.chave) {
+                    const existente = await buscarPedidoPorChave(
+                        pool, req.cliente.id, idempotencia.chave
+                    );
+                    if (existente) {
+                        return responderPedidoIdempotente(
+                            res, pool, existente
                         );
                     }
                 }
@@ -739,7 +861,9 @@ function criarRotasAdminPedidos({ pool, exigirAutenticacao }) {
     router.use(exigirAutenticacao);
     const somenteEquipe = exigirPapel(...PAPEIS_EQUIPE);
 
-    // LISTAR PEDIDOS DA LOJA (filtro opcional por status)
+    // LISTAR PEDIDOS DA LOJA (filtros: status, período de/ate
+    // sobre a data do pedido e paginação pagina/por_pagina;
+    // padrão 50 por página, teto 100)
     router.get('/', somenteEquipe, async (req, res) => {
         const { status } = req.query;
 
@@ -749,7 +873,29 @@ function criarRotasAdminPedidos({ pool, exigirAutenticacao }) {
             });
         }
 
+        const paginacao = analisarPaginacao(req.query, {
+            padrao: 50, maximo: 100
+        });
+        const periodo = analisarPeriodo(req.query);
+
+        if (paginacao.erro || periodo.erro) {
+            return res.status(400).json({
+                mensagem: paginacao.erro || periodo.erro
+            });
+        }
+
         try {
+            const totalResultado = await pool.query(
+                `SELECT COUNT(*)::int AS total
+                 FROM orders
+                 WHERE ($1::text IS NULL OR orders.status = $1)
+                   AND ($2::timestamptz IS NULL OR
+                        orders.created_at >= $2)
+                   AND ($3::timestamptz IS NULL OR
+                        orders.created_at < $3)`,
+                [status || null, periodo.inicio, periodo.fim]
+            );
+
             const resultado = await pool.query(
                 `SELECT
                     orders.id, orders.customer_id, orders.status,
@@ -760,8 +906,8 @@ function criarRotasAdminPedidos({ pool, exigirAutenticacao }) {
                     orders.endereco_rua, orders.endereco_numero,
                     orders.endereco_complemento, orders.endereco_bairro,
                     orders.endereco_cidade, orders.observacoes,
-                    orders.estoque_baixado, orders.created_at,
-                    orders.updated_at,
+                    orders.estoque_baixado, orders.chave_idempotencia,
+                    orders.created_at, orders.updated_at,
                     customers.id AS cliente_id,
                     customers.full_name AS cliente_nome,
                     customers.whatsapp AS cliente_whatsapp,
@@ -770,8 +916,19 @@ function criarRotasAdminPedidos({ pool, exigirAutenticacao }) {
                  INNER JOIN customers
                     ON customers.id = orders.customer_id
                  WHERE ($1::text IS NULL OR orders.status = $1)
-                 ORDER BY orders.created_at DESC, orders.id DESC`,
-                [status || null]
+                   AND ($2::timestamptz IS NULL OR
+                        orders.created_at >= $2)
+                   AND ($3::timestamptz IS NULL OR
+                        orders.created_at < $3)
+                 ORDER BY orders.created_at DESC, orders.id DESC
+                 LIMIT $4 OFFSET $5`,
+                [
+                    status || null,
+                    periodo.inicio,
+                    periodo.fim,
+                    paginacao.limite,
+                    paginacao.deslocamento
+                ]
             );
 
             const itensPorPedido = await buscarItens(
@@ -788,7 +945,12 @@ function criarRotasAdminPedidos({ pool, exigirAutenticacao }) {
                 }
             }));
 
-            return res.status(200).json({ pedidos });
+            return res.status(200).json({
+                pedidos,
+                paginacao: montarPaginacao(
+                    paginacao, totalResultado.rows[0].total
+                )
+            });
 
         } catch (erro) {
             console.error('Erro ao listar pedidos da loja:', erro.message);
@@ -1041,6 +1203,16 @@ function criarRotasAdminPedidos({ pool, exigirAutenticacao }) {
                     })
                 );
 
+                // Trilha de auditoria: quem da equipe mudou o
+                // status, de qual para qual.
+                await registrarAuditoriaNaTransacao(client, {
+                    ator: req.cliente,
+                    acao: 'pedido_status',
+                    entidade: 'pedido',
+                    entidadeId: id,
+                    detalhes: { de: statusAtual, para: novoStatus }
+                });
+
                 await client.query('COMMIT');
                 transacaoIniciada = false;
 
@@ -1087,5 +1259,6 @@ module.exports = {
     criarRotasPedidos,
     criarRotasAdminPedidos,
     STATUS_PEDIDO,
-    TRANSICOES_PEDIDO
+    TRANSICOES_PEDIDO,
+    MAX_PEDIDOS_PENDENTES
 };

@@ -17,18 +17,17 @@
 //   hora de agendar). Consulta sem valor guardado (marcada sem
 //   veterinário ativo) não tem valor calculável e não gera
 //   ponto, nem pendente nem creditado;
-// - demais serviços: o agendamento NÃO guarda valor, então o
-//   preço vem da tabela services na hora de calcular (pendente
-//   e conclusão usam a mesma conta): preco_fixo_centavos
-//   quando existe (inclusive "a partir de", pelo valor
-//   tabelado), senão o preço do porte do pet. Porte pelo peso,
-//   como o site já anuncia: pequeno até 10 kg, médio até 25 kg,
-//   grande acima de 25 kg. Pet sem peso em serviço precificado
-//   por porte (ou porte sem preço na tabela) não tem valor
-//   calculável e não gera ponto. Como o preço é o da tabela no
-//   momento do cálculo, editar o preço de um serviço muda os
-//   pendentes dele e o crédito de quem concluir depois da
-//   edição; crédito já lançado nunca muda.
+// - demais serviços: desde a migração 015 o agendamento guarda
+//   uma foto do preço na hora de agendar
+//   (valor_servico_centavos: fixo/"a partir de" pelo tabelado,
+//   por porte pelo peso do pet naquele momento), e é ela que
+//   vale para pendente e crédito — editar a tabela depois não
+//   muda o que já foi agendado. Agendamento antigo, sem a foto,
+//   cai na conta antiga: preço da tabela services na hora de
+//   calcular. Porte pelo peso, como o site já anuncia: pequeno
+//   até 10 kg, médio até 25 kg, grande acima de 25 kg. Pet sem
+//   peso em serviço precificado por porte (ou porte sem preço
+//   na tabela) não tem valor calculável e não gera ponto.
 //
 // Cancelar/recusar antes de concluir não gera movimento: nada
 // foi creditado, o pendente só some. "Concluido" é status
@@ -105,6 +104,14 @@ function valorAgendamentoCentavos(linha) {
         return null;
     }
 
+    // Foto do preço guardada no agendamento (migração 015): vale
+    // para todos os serviços, inclusive a consulta, e não muda
+    // quando a tabela é editada depois.
+    const snapshot = Number(linha.valor_servico_centavos);
+    if (Number.isFinite(snapshot) && snapshot > 0) {
+        return snapshot;
+    }
+
     if (linha.servico === SERVICO_CONSULTA_VETERINARIA) {
         const valor = Number(linha.valor_consulta_centavos);
         return Number.isFinite(valor) && valor > 0 ? valor : null;
@@ -152,6 +159,7 @@ async function buscarValorAgendamento(client, agendamentoId) {
         `SELECT appointments.id, appointments.customer_id,
                 appointments.servico,
                 appointments.valor_consulta_centavos,
+                appointments.valor_servico_centavos,
                 pets.peso_kg,
                 services.preco_pequeno_centavos,
                 services.preco_medio_centavos,

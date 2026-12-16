@@ -44,7 +44,14 @@ const { criarCotadorFrete } = require('./utils/frete-km');
 // buscarJson é injetável para os testes mockarem as APIs externas do
 // frete por quilômetro (BrasilAPI/OSRM); em produção vale o fetch
 // global com timeout (utils/frete-km.js).
-function criarApp({ pool, enviarEmail, buscarJson }) {
+function criarApp({
+    pool,
+    enviarEmail,
+    enviarEmailVerificacao,
+    enviarEmailNewsletter,
+    enviarEmailNewsletterJaInscrito,
+    buscarJson
+}) {
     // Cria a aplicação
     const app = express();
 
@@ -80,6 +87,16 @@ function criarApp({ pool, enviarEmail, buscarJson }) {
         return parser(req, res, next);
     });
 
+    // Respostas de autenticação e de áreas logadas nunca vão para
+    // cache. As rotas autenticadas também marcam no-store no
+    // middleware de autenticação (routes/auth.js); aqui cobrimos
+    // /api/auth inteira, inclusive login/cadastro e erros.
+    app.use('/api/auth', (req, res, next) => {
+        res.set('Cache-Control', 'no-store');
+        res.set('Pragma', 'no-cache');
+        return next();
+    });
+
     // Endereço inicial da API, usado para verificar se o servidor está funcionando
     app.get('/', (req, res) => {
         res.send('API da Dengo de Pata funcionando!');
@@ -112,11 +129,15 @@ function criarApp({ pool, enviarEmail, buscarJson }) {
         router: authRouter,
         exigirAutenticacao,
         autenticacaoOpcional
-    } = criarRotasAuth({ pool, enviarEmail });
+    } = criarRotasAuth({ pool, enviarEmail, enviarEmailVerificacao });
     app.use('/api/auth', authRouter);
 
     // Conecta a rota de cadastro na newsletter
-    app.use('/api/newsletter', criarRotasNewsletter({ pool }));
+    app.use('/api/newsletter', criarRotasNewsletter({
+        pool,
+        enviarEmail: enviarEmailNewsletter,
+        enviarEmailJaInscrito: enviarEmailNewsletterJaInscrito
+    }));
 
     // Pets e agendamentos do cliente (Clube Dengo)
     app.use('/api/pets', criarRotasPets({ pool, exigirAutenticacao }));

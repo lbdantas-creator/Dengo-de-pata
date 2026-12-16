@@ -34,6 +34,7 @@ const {
     whatsappLojaValido
 } = require('../utils/entrega');
 const { criarCotadorFrete } = require('../utils/frete-km');
+const { registrarAuditoria } = require('../utils/auditoria');
 
 const MENSAGEM_FORA_DA_AREA =
     'Ainda não entregamos neste CEP. Entregamos em Salvador ' +
@@ -275,6 +276,17 @@ function criarRotasAdminEntregas({ pool, exigirAutenticacao }) {
                     ]
                 );
 
+                await registrarAuditoria(pool, {
+                    ator: req.cliente,
+                    acao: 'area_entrega_criada',
+                    entidade: 'area_entrega',
+                    entidadeId: resultado.rows[0].id,
+                    detalhes: {
+                        frete_centavos:
+                            resultado.rows[0].frete_centavos
+                    }
+                });
+
                 return res.status(201).json({
                     mensagem: 'Área de entrega cadastrada!',
                     area: resultado.rows[0]
@@ -351,6 +363,22 @@ function criarRotasAdminEntregas({ pool, exigirAutenticacao }) {
                     });
                 }
 
+                await registrarAuditoria(pool, {
+                    ator: req.cliente,
+                    acao: 'area_entrega_editada',
+                    entidade: 'area_entrega',
+                    entidadeId: id,
+                    detalhes: {
+                        campos,
+                        ...(dados.frete_centavos !== undefined
+                            ? {
+                                frete_centavos:
+                                    dados.frete_centavos
+                            }
+                            : {})
+                    }
+                });
+
                 return res.status(200).json({
                     mensagem: 'Área de entrega atualizada!',
                     area: resultado.rows[0]
@@ -401,6 +429,14 @@ function criarRotasAdminEntregas({ pool, exigirAutenticacao }) {
                         mensagem: 'Área de entrega não encontrada.'
                     });
                 }
+
+                await registrarAuditoria(pool, {
+                    ator: req.cliente,
+                    acao: 'area_entrega_apagada',
+                    entidade: 'area_entrega',
+                    entidadeId: id,
+                    detalhes: {}
+                });
 
                 return res.status(200).json({
                     mensagem: 'Área de entrega apagada.'
@@ -555,6 +591,26 @@ function criarRotasAdminEntregas({ pool, exigirAutenticacao }) {
 
         try {
             await salvarConfiguracaoLoja(pool, nova);
+
+            // Frete é preço: a mudança fica na trilha, com os
+            // valores de antes e depois (sem dado pessoal).
+            await registrarAuditoria(pool, {
+                ator: req.cliente,
+                acao: 'configuracao_loja_alterada',
+                entidade: 'configuracao_loja',
+                entidadeId: 1,
+                detalhes: {
+                    frete_base_centavos_de:
+                        atual.frete.base_centavos,
+                    frete_base_centavos_para:
+                        nova.frete.base_centavos,
+                    frete_por_km_centavos_de:
+                        atual.frete.por_km_centavos,
+                    frete_por_km_centavos_para:
+                        nova.frete.por_km_centavos,
+                    retirada_ativa: nova.retirada.ativa
+                }
+            });
 
             return res.status(200).json({
                 mensagem: 'Configuração da loja atualizada!',

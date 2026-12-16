@@ -30,6 +30,7 @@ const {
     idValido,
     corpoValido
 } = require('../utils/validacao');
+const { registrarAuditoria } = require('../utils/auditoria');
 
 const COLUNAS_PRODUTO = `
     id, nome, marca, categoria, para, tamanho_volume, descricao,
@@ -40,19 +41,31 @@ const COLUNAS_PRODUTO = `
 // Para quem o produto é, como nas abas/filtros da Central do lojista.
 const PUBLICOS_PRODUTO = ['caes', 'gatos', 'caes_e_gatos'];
 
-// A imagem pode ser uma URL http(s) ou um caminho do próprio site
-// (ex.: "img/racao.jpg" ou "/img/racao.jpg"). Qualquer outra coisa
-// (javascript:, data:, etc.) é rejeitada.
+// A imagem pode ser uma URL https:// válida (sem credenciais
+// embutidas) ou um caminho do próprio site (ex.: "img/racao.jpg"
+// ou "/img/racao.jpg", servido pelo mesmo https do site).
+// http:// é recusado: imagem insegura numa página https é
+// bloqueada pelo navegador e pode ser trocada no caminho.
+// Qualquer outra coisa (javascript:, data:, //outro-site, etc.)
+// também é rejeitada. Produto antigo com imagem http:// já
+// gravada continua exibido; só não dá para gravar uma nova assim.
 function imagemUrlValida(valor) {
     if (valor === null) {
         return true;
     }
 
-    if (/^https?:\/\/[^\s]+$/i.test(valor)) {
-        return true;
+    if (/^https:\/\//i.test(valor)) {
+        try {
+            const url = new URL(valor);
+            return url.protocol === 'https:' && Boolean(url.hostname) &&
+                !url.username && !url.password && !/\s/.test(valor);
+        } catch {
+            return false;
+        }
     }
 
-    return /^\/?[\w\-./]+$/.test(valor) && !valor.includes('..');
+    return /^\/?[\w\-./]+$/.test(valor) &&
+        !valor.includes('..') && !valor.startsWith('//');
 }
 
 // Valida os campos de um produto. "podePreco" indica se quem está chamando
@@ -129,7 +142,10 @@ function validarProduto(corpo, { parcial = false } = {}) {
         const imagem = textoOpcional(corpo.imagem_url, 500);
 
         if (!imagem.ok || !imagemUrlValida(imagem.valor)) {
-            return { erro: 'Informe um caminho ou URL de imagem válido.' };
+            return {
+                erro: 'Informe um caminho do site ou uma URL ' +
+                    'https:// de imagem válida.'
+            };
         }
 
         dados.imagem_url = imagem.valor;
@@ -308,6 +324,17 @@ function criarRotasProdutos({ pool, exigirAutenticacao, autenticacaoOpcional }) 
                     ]
                 );
 
+                await registrarAuditoria(pool, {
+                    ator: req.cliente,
+                    acao: 'produto_criado',
+                    entidade: 'produto',
+                    entidadeId: resultado.rows[0].id,
+                    detalhes: {
+                        preco_centavos: preco,
+                        publicado
+                    }
+                });
+
                 return res.status(201).json({
                     mensagem: preco === null
                         ? 'Produto cadastrado, aguardando o dono definir ' +
@@ -406,6 +433,27 @@ function criarRotasProdutos({ pool, exigirAutenticacao, autenticacaoOpcional }) 
                      RETURNING ${COLUNAS_PRODUTO}`,
                     [id, ...campos.map(campo => dados[campo])]
                 );
+
+                await registrarAuditoria(pool, {
+                    ator: req.cliente,
+                    acao: 'produto_editado',
+                    entidade: 'produto',
+                    entidadeId: id,
+                    detalhes: {
+                        campos,
+                        ...(dados.preco_centavos !== undefined
+                            ? {
+                                preco_centavos_de:
+                                    atual.rows[0].preco_centavos,
+                                preco_centavos_para:
+                                    dados.preco_centavos
+                            }
+                            : {}),
+                        ...(dados.publicado !== undefined
+                            ? { publicado: dados.publicado }
+                            : {})
+                    }
+                });
 
                 return res.status(200).json({
                     mensagem: 'Produto atualizado com sucesso!',

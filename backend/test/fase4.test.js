@@ -711,10 +711,19 @@ test('disponibilidade: domingo sem horários e validações', async (t) => {
 
 // ---------- foto do pet ----------
 
-const FOTO_PET = 'data:image/jpeg;base64,' + Buffer.from(
-    'foto-de-teste-do-pet').toString('base64');
-const FOTO_PET_NOVA = 'data:image/png;base64,' + Buffer.from(
-    'outra-foto-do-pet').toString('base64');
+// Imagens de verdade (1x1): desde a migração 015 a foto é
+// conferida pelos magic bytes e dimensões, não só pelo prefixo.
+const FOTO_PET = 'data:image/jpeg;base64,' +
+    '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////' +
+    '////////////////////////////////////////////////////////////' +
+    '2wBDAf//////////////////////////////////////////////////////' +
+    '////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QA' +
+    'FAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAU' +
+    'AQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwD' +
+    'AQACEQMRAD8AvwH/2Q==';
+const FOTO_PET_NOVA = 'data:image/png;base64,' +
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8' +
+    'Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=';
 
 test('foto do pet: salvar, trocar, remover e ler de volta', async (t) => {
     const { base, cookieAna, cookieDono } = await montarEquipe(t);

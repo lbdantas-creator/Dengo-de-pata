@@ -8,19 +8,43 @@ const { porta } = require('./config');
 const pool = require('./database');
 const { migrarCpfsAntigos } = require('./utils/migrar-cpfs');
 const { configuracaoEmail } = require('./utils/email');
+const {
+    validarConfiguracaoProducao
+} = require('./utils/configuracao-producao');
 
-// Avisos de configuração da segurança (só nomes de variáveis, nunca
-// valores). Nada disto derruba o servidor: sem CPF_HMAC_KEY o cadastro
-// segue guardando o CPF em texto, e sem as variáveis de e-mail a
-// recuperação de senha responde genérico sem enviar nada. Os avisos
-// existem para a falta não passar despercebida no log do Render.
+// Conferência de configuração (só nomes de variáveis, nunca
+// valores). Em produção é "fail-closed": DATABASE_URL com SSL,
+// CPF_HMAC_KEY longa e APP_URL em https são essenciais — sem elas
+// o servidor RECUSA subir, com o motivo no log, em vez de a loja
+// funcionar degradada (CPF em texto, link de e-mail inseguro).
+// E-mail (Resend) faltando não derruba a loja: avisa alto no log e
+// os fluxos de e-mail ficam pendentes até configurar. Fora de
+// produção, nada bloqueia.
+const conferencia = validarConfiguracaoProducao();
 
-const emailFaltantes = configuracaoEmail().faltantes;
-if (emailFaltantes.length > 0) {
-    console.warn(
-        'Aviso: recuperação de senha por e-mail desativada; faltam ' +
-        `as variáveis ${emailFaltantes.join(', ')} (veja o README).`
+for (const aviso of conferencia.avisos) {
+    console.warn(aviso);
+}
+
+if (conferencia.erros.length > 0) {
+    for (const erro of conferencia.erros) {
+        console.error(`Configuração de produção inválida: ${erro}`);
+    }
+    console.error(
+        'Servidor não iniciado. Corrija as variáveis acima no ' +
+        'Render e faça um novo deploy (veja o README).'
     );
+    process.exit(1);
+}
+
+if (!conferencia.emProducao) {
+    const emailFaltantes = configuracaoEmail().faltantes;
+    if (emailFaltantes.length > 0) {
+        console.warn(
+            'Aviso: e-mails desativados; faltam as variáveis ' +
+            `${emailFaltantes.join(', ')} (veja o README).`
+        );
+    }
 }
 
 const app = criarApp({ pool });
