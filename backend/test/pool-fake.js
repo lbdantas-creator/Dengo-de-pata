@@ -215,6 +215,60 @@ class PoolFake {
             return { rows: [] };
         }
 
+        // ---------- preferências de comunicação (migração 011) ----------
+        if (consulta.startsWith('SELECT ofertas_email, ofertas_whatsapp')) {
+            const [id] = params;
+            const cliente = this.clientes.find(
+                item => mesmoId(item.id, id)
+            );
+            if (!cliente) {
+                return { rows: [] };
+            }
+            return {
+                rows: [{
+                    ofertas_email: cliente.ofertas_email === true,
+                    ofertas_whatsapp: cliente.ofertas_whatsapp === true,
+                    preferencias_comunicacao_atualizadas_em:
+                        cliente.preferencias_comunicacao_atualizadas_em ??
+                        null
+                }]
+            };
+        }
+
+        if (consulta.startsWith('UPDATE customers') &&
+            consulta.includes('preferencias_comunicacao_atualizadas_em = NOW()')) {
+            const [id] = params;
+            const cliente = this.clientes.find(
+                item => mesmoId(item.id, id)
+            );
+            if (!cliente) {
+                return { rows: [] };
+            }
+            // Aplica só as atribuições ofertas_* = $n do SET.
+            const trechoSet = consulta.slice(
+                consulta.indexOf(' SET ') + 5,
+                consulta.indexOf(' WHERE ')
+            );
+            for (const atribuicao of trechoSet.split(', ')) {
+                const casamento = atribuicao.match(
+                    /^(ofertas_email|ofertas_whatsapp) = \$(\d+)$/
+                );
+                if (casamento) {
+                    cliente[casamento[1]] =
+                        params[Number(casamento[2]) - 1];
+                }
+            }
+            cliente.preferencias_comunicacao_atualizadas_em = new Date();
+            return {
+                rows: [{
+                    ofertas_email: cliente.ofertas_email === true,
+                    ofertas_whatsapp: cliente.ofertas_whatsapp === true,
+                    preferencias_comunicacao_atualizadas_em:
+                        cliente.preferencias_comunicacao_atualizadas_em
+                }]
+            };
+        }
+
         // ---------- newsletter ----------
         if (consulta.startsWith('INSERT INTO newsletter')) {
             const [nome, email, whatsapp, preferencia] = params;
@@ -269,6 +323,11 @@ class PoolFake {
                 whatsapp,
                 role,
                 ativo: true,
+                // Migração 011: opt-in, ofertas desligadas por
+                // padrão e sem carimbo de mexida.
+                ofertas_email: false,
+                ofertas_whatsapp: false,
+                preferencias_comunicacao_atualizadas_em: null,
                 created_at: new Date()
             };
             this.clientes.push(cliente);
