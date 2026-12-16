@@ -307,7 +307,8 @@ test('vitrine pública lista só ativos, ordenada por ordem e id', async (t) => 
         Object.keys(banho).sort(),
         [
             'a_partir_de', 'ativo', 'cobrado_por', 'descricao',
-            'duracao_min', 'especie', 'id', 'nome', 'ordem',
+            'duracao_min', 'especie', 'id', 'imagem_url', 'nome',
+            'ordem',
             'preco_fixo_centavos', 'preco_grande_centavos',
             'preco_medio_centavos', 'preco_pequeno_centavos'
         ]

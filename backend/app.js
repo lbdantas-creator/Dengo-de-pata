@@ -57,15 +57,19 @@ function criarApp({ pool, enviarEmail, buscarJson }) {
     }));
 
     // Limita o tamanho dos dados JSON recebidos pelo servidor.
-    // Exceção: cadastro/edição de pet aceita a foto do pet como
-    // data URL (validada e limitada na rota), então só /api/pets
-    // tem teto maior; o resto continua em 10kb.
+    // Exceções: cadastro/edição de pet aceita a foto do pet como
+    // data URL e cadastro/edição de serviço na Central aceita a foto
+    // do serviço do mesmo jeito (ambas validadas e limitadas na
+    // rota), então só /api/pets e /api/admin/servicos têm teto
+    // maior; o resto da API continua em 10kb.
     const jsonPadrao = express.json({ limit: '10kb' });
-    const jsonComFotoPet = express.json({ limit: '600kb' });
+    const jsonComFoto = express.json({ limit: '600kb' });
+    const rotaComFoto = caminho =>
+        caminho === '/api/pets' || caminho.startsWith('/api/pets/') ||
+        caminho === '/api/admin/servicos' ||
+        caminho.startsWith('/api/admin/servicos/');
     app.use((req, res, next) => {
-        const parser = req.path.startsWith('/api/pets')
-            ? jsonComFotoPet
-            : jsonPadrao;
+        const parser = rotaComFoto(req.path) ? jsonComFoto : jsonPadrao;
         return parser(req, res, next);
     });
 

@@ -73,6 +73,7 @@ psql "$DATABASE_URL" -f db/migrations/006-frete-por-km.sql
 psql "$DATABASE_URL" -f db/migrations/007-veterinarios.sql
 psql "$DATABASE_URL" -f db/migrations/008-servico-novo-agendavel.sql
 psql "$DATABASE_URL" -f db/migrations/009-veterinarios-modalidade-horarios.sql
+psql "$DATABASE_URL" -f db/migrations/010-servico-foto.sql
 ```
 
 ### Colocando a fase 2 em produção (passo a passo)
@@ -414,7 +415,7 @@ automático pelo servidor.
 | `PATCH /api/admin/pedidos/:id/status` | dono e funcionário | Muda o status pelas transições válidas, com baixa/devolução de estoque (ver fluxo acima) |
 | `GET /api/admin/servicos` | dono e funcionário | Todos os serviços (inclusive inativos), na ordem da vitrine |
 | `POST /api/admin/servicos` | só dono | Cadastra serviço (`nome` obrigatório e único — repetido responde `409`); ver modelo abaixo |
-| `PATCH /api/admin/servicos/:id` | só dono | Edita serviço (nome, espécie, cobrança, preços, duração, ordem, ativo); funcionário recebe `403` |
+| `PATCH /api/admin/servicos/:id` | só dono | Edita serviço (nome, espécie, cobrança, preços, duração, ordem, ativo, foto `imagem_url`); funcionário recebe `403` |
 | `GET /api/admin/veterinarios` | dono e funcionário | Todos os veterinários (inclusive inativos), na ordem da vitrine |
 | `POST /api/admin/veterinarios` | só dono | Cadastra veterinário (`nome`, `especialidade` e `valor_consulta_centavos` inteiro maior que zero obrigatórios; `ativo`/`ordem`/`modalidade`/`horarios` opcionais — padrão presencial e grade padrão `{}`); funcionário recebe `403` |
 | `PATCH /api/admin/veterinarios/:id` | só dono | Edita veterinário (nome, especialidade, valor da consulta, modalidade, grade de horários, ordem, ativo — inclusive reativar); funcionário recebe `403` |
@@ -456,7 +457,17 @@ não atendido), `preco_fixo_centavos` (preço fixo, com `a_partir_de`
 `true` quando é "a partir de", como a consulta e a vacinação),
 `duracao_min`
 (minutos, pode ser `null`, como na creche), `ativo` (inativo some da
-vitrine pública) e `ordem` (posição na vitrine). O seed da migração
+vitrine pública), `ordem` (posição na vitrine) e `imagem_url` (foto
+do serviço, na lateral do cartão da página principal; migração
+`010-servico-foto.sql`). A foto aceita URL `https://` válida ou data
+URL de imagem JPEG/PNG/WebP em base64 de até cerca de 400 mil
+caracteres (como a foto do pet — por isso só `/api/pets` e
+`/api/admin/servicos` têm teto de JSON maior que 10kb); qualquer
+outro valor (`http://`, `javascript:`, `data:text` etc.) responde
+`400`. No `PATCH`, `imagem_url` ausente mantém a foto atual e
+`null` (ou texto vazio) explícito remove a foto. Sem foto, a vitrine
+e a lista da equipe devolvem `imagem_url: null` — o seed dos 9
+serviços não traz foto fictícia. O seed da migração
 004 traz os 9 serviços com a tabela aprovada: banho, tosa, banho e
 tosa, tosa higiênica e hidratação para cães, com preço por porte;
 consulta (a partir de R$ 100) e vacinação (a partir de R$ 80) para
