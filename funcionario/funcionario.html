@@ -15,13 +15,22 @@
          de verdade é o backend, validando o papel em cada rota. -->
     <div class="central">
         <nav class="sidebar" aria-label="Operação da loja">
-            <div class="marca">
-                <img src="../img/logo.png" alt="Logo Dengo de Pata">
-                <div>
-                    <strong>Dengo de Pata</strong>
-                    <small>Central do lojista</small>
+            <div class="sidebar-topo">
+                <div class="marca">
+                    <img src="../img/logo.png" alt="Logo Dengo de Pata">
+                    <div>
+                        <strong>Dengo de Pata</strong>
+                        <small>Central do lojista</small>
+                    </div>
                 </div>
+                <!-- Hambúrguer: só aparece no celular/tablet (CSS);
+                     abre e fecha o painel de seções abaixo. -->
+                <button class="botao-menu" id="botao-menu" type="button" aria-expanded="false" aria-controls="painel-menu" aria-label="Abrir menu da Central do lojista">
+                    <span class="botao-menu-icone" aria-hidden="true"><span></span><span></span><span></span></span>
+                    Menu
+                </button>
             </div>
+            <div class="sidebar-painel" id="painel-menu">
             <span class="sidebar-rotulo">Operação da loja</span>
             <div class="menu">
                 <button type="button" data-secao-alvo="visao" aria-pressed="true"><span class="numero" aria-hidden="true">01</span> Visão geral</button>
@@ -30,6 +39,9 @@
                 <button type="button" data-secao-alvo="servicos" aria-pressed="false"><span class="numero" aria-hidden="true">04</span> Serviços</button>
                 <button type="button" data-secao-alvo="entregas" aria-pressed="false"><span class="numero" aria-hidden="true">05</span> Entregas</button>
             </div>
+            </div>
+            <!-- Nome e selo ficam fora do painel recolhível:
+                 visíveis mesmo com o menu móvel fechado. -->
             <footer class="sidebar-rodape">
                 <strong id="nome-usuario">Carregando…</strong>
                 <span class="selo-perfil" id="papel-usuario">Funcionário</span>

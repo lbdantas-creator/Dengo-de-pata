@@ -1586,7 +1586,7 @@ cardsTeleconsulta.forEach((card) => {
 
         areaPerfilTeleconsulta.innerHTML = `
             <div class="teleconsulta-perfil-conteudo">
-                <span class="teleconsulta-perfil-etiqueta">CONHEÇA A PROFISSIONAL</span>
+                <span class="teleconsulta-perfil-etiqueta">Conheça a profissional</span>
                 <h3>${veterinario.nome}</h3>
                 <strong>${veterinario.especialidade}</strong>
                 <p>${veterinario.descricao}</p>

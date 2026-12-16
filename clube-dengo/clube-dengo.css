@@ -29,13 +29,20 @@
 
 html {
     scroll-behavior: smooth;
+    overflow-x: clip;
+}
+
+img {
+    max-width: 100%;
+    height: auto;
 }
 
 body {
     min-height: 100vh;
+    overflow-x: clip;
     background: var(--cream);
     color: var(--brown);
-    font-family: Arial, Helvetica, sans-serif;
+    font-family: 'DM Sans', Arial, Helvetica, sans-serif;
     line-height: 1.6;
 }
 
@@ -117,13 +124,6 @@ button:disabled {
 .clube-logo {
     display: flex;
     align-items: center;
-}
-
-.clube-logo img {
-    display: block;
-    width: 145px;
-    max-height: 60px;
-    object-fit: contain;
 }
 
 .header-actions {
@@ -233,7 +233,7 @@ button:disabled {
 
 .welcome-area h1 {
     color: var(--brown);
-    font-family: Georgia, "Times New Roman", serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-size: clamp(27px, 4vw, 36px);
     font-weight: 500;
 }
@@ -252,7 +252,7 @@ button:disabled {
 
 .page-heading h1 {
     margin-bottom: 6px;
-    font-family: Georgia, "Times New Roman", serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-size: clamp(27px, 4vw, 35px);
     font-weight: 500;
 }
@@ -270,7 +270,7 @@ button:disabled {
 .section-heading h2,
 .profile-menu-section h2 {
     margin-bottom: 16px;
-    font-family: Georgia, "Times New Roman", serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-size: 21px;
     font-weight: 500;
 }
@@ -334,7 +334,7 @@ button:disabled {
 
 .points-card h2 {
     margin: 8px 0;
-    font-family: Georgia, "Times New Roman", serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-size: 34px;
     font-weight: 500;
 }
@@ -422,7 +422,7 @@ button:disabled {
 #notificacoes .page-heading h1 {
     margin-bottom: 8px;
     color: var(--brown);
-    font-family: Georgia, serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-size: 34px;
     font-weight: 500;
 }
@@ -496,7 +496,7 @@ button:disabled {
 .notifications-empty h3 {
     margin: 0 0 8px;
     color: var(--brown);
-    font-family: Georgia, serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-size: 20px;
     font-weight: 500;
 }
@@ -523,7 +523,7 @@ button:disabled {
 .notification-preferences h2 {
     margin: 0 0 9px;
     color: var(--brown);
-    font-family: Georgia, serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-size: 23px;
     font-weight: 500;
 }
@@ -718,7 +718,7 @@ button:disabled {
 
 .form-card h2 {
     margin-bottom: 20px;
-    font-family: Georgia, "Times New Roman", serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-weight: 500;
 }
 
@@ -794,7 +794,7 @@ input[type="file"] {
 
 .pet-health-section h2 {
     margin-bottom: 8px;
-    font-family: Georgia, "Times New Roman", serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-weight: 500;
 }
 
@@ -829,7 +829,7 @@ input[type="file"] {
 
 .consultation-card h2 {
     margin: 8px 0;
-    font-family: Georgia, "Times New Roman", serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-weight: 500;
 }
 
@@ -850,7 +850,7 @@ input[type="file"] {
 
 .consultation-booking h2 {
     margin-bottom: 20px;
-    font-family: Georgia, "Times New Roman", serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-weight: 500;
 }
 
@@ -910,7 +910,7 @@ input[type="file"] {
 
 .points-rules h2 {
     margin-bottom: 15px;
-    font-family: Georgia, "Times New Roman", serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-weight: 500;
 }
 
@@ -989,7 +989,7 @@ input[type="file"] {
 
 .membership-card h2 {
     margin: 10px 0 20px;
-    font-family: Georgia, "Times New Roman", serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-weight: 500;
 }
 
@@ -1013,7 +1013,7 @@ input[type="file"] {
 }
 
 .whatsapp-support h2 {
-    font-family: Georgia, "Times New Roman", serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-weight: 500;
 }
 
@@ -1050,7 +1050,7 @@ input[type="file"] {
 
 .notification-preferences h2 {
     margin-bottom: 8px;
-    font-family: Georgia, "Times New Roman", serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-weight: 500;
 }
 
@@ -1105,7 +1105,7 @@ input[type="file"] {
     border-top: 1px solid var(--border);
     background: rgba(255, 254, 250, 0.97);
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     backdrop-filter: blur(12px);
 }
 
@@ -1168,7 +1168,7 @@ input[type="file"] {
     max-width: 550px;
     margin-bottom: 10px;
     color: var(--brown);
-    font-family: Georgia, "Times New Roman", serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-size: clamp(25px, 4vw, 34px);
     font-weight: 500;
     line-height: 1.2;
@@ -1225,7 +1225,7 @@ input[type="file"] {
     color: var(--white);
     display: grid;
     place-items: center;
-    font-family: Georgia, "Times New Roman", serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-size: 17px;
     font-weight: 600;
 }
@@ -1307,7 +1307,7 @@ input[type="file"] {
     color: var(--sage);
     display: grid;
     place-items: center;
-    font-family: Georgia, "Times New Roman", serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-size: 21px;
     font-weight: 700;
 }
@@ -1319,7 +1319,7 @@ input[type="file"] {
 .veterinarian-information h3 {
     margin-bottom: 4px;
     color: var(--brown);
-    font-family: Georgia, "Times New Roman", serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-size: 18px;
     font-weight: 500;
 }
@@ -1351,7 +1351,7 @@ input[type="file"] {
 }
 
 #veterinarianProfileContent h2 {
-    font-family: Georgia, "Times New Roman", serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-weight: 500;
 }
 
@@ -1412,7 +1412,7 @@ input[type="file"] {
 .teleconsulta-perfil-conteudo h3 {
     margin: 8px 0;
     color: var(--brown);
-    font-family: Georgia, "Times New Roman", serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-size: 22px;
 }
 
@@ -1552,7 +1552,7 @@ input[type="file"] {
 .premium-modal-header h2 {
     margin: 0 0 12px;
     color: var(--brown, #473b32);
-    font-family: Georgia, serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-size: clamp(25px, 5vw, 34px);
     font-weight: 500;
     line-height: 1.2;
@@ -1587,7 +1587,7 @@ input[type="file"] {
 
 .premium-modal-price strong {
     color: var(--sage, #485e4d);
-    font-family: Georgia, serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-size: 36px;
 }
 
@@ -1609,7 +1609,7 @@ input[type="file"] {
 .premium-modal-benefits h3 {
     margin: 0 0 18px;
     color: var(--brown, #473b32);
-    font-family: Georgia, serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-size: 21px;
     font-weight: 500;
 }
@@ -1694,7 +1694,7 @@ input[type="file"] {
     display: block;
     margin-bottom: 15px;
     color: var(--brown, #473b32);
-    font-family: Georgia, serif;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
     font-size: 17px;
 }
 
@@ -1804,7 +1804,8 @@ body.modal-open {
     }
 
     .clube-logo img {
-        width: 125px;
+        width: 50px;
+        height: 50px;
     }
 
     .quick-access-grid {
@@ -1812,7 +1813,7 @@ body.modal-open {
     }
 
     .filter-area {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
 
 }
@@ -1836,8 +1837,9 @@ body.modal-open {
     }
 
     .clube-logo img {
-        width: 105px;
-        max-height: 48px;
+        width: 44px;
+        height: 44px;
+        max-height: 44px;
     }
 
     .header-actions {
@@ -1911,4 +1913,589 @@ body.modal-open {
         font-size: 20px;
     }
 
+}
+
+/* ========================================
+   RESPONSIVIDADE (360px / 390px / 768px / desktop)
+   Ajustes finais: nada de rolagem horizontal, alvos de
+   toque de pelo menos 44px e texto legível no celular.
+======================================== */
+
+/* Títulos em Barlow Condensed pedem corpo um pouco maior */
+.welcome-area h1,
+.page-heading h1,
+#notificacoes .page-heading h1 {
+    font-size: clamp(32px, 5vw, 42px);
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: 0.2px;
+}
+
+.home-block h2,
+.section-heading h2,
+.profile-menu-section h2,
+.form-card h2,
+.consultation-card h2,
+.consultation-booking h2,
+.points-rules h2,
+.membership-card h2,
+.whatsapp-support h2,
+.notification-preferences h2,
+.pet-health-section h2,
+.teleconsulta-perfil-conteudo h3,
+.premium-modal-benefits h3 {
+    font-size: 26px;
+    font-weight: 600;
+    line-height: 1.15;
+}
+
+.points-card h2,
+.points-card h2 #homePoints {
+    font-size: 40px;
+    font-weight: 600;
+}
+
+.teleconsulta-texto h2 {
+    font-size: clamp(30px, 4.5vw, 38px);
+    font-weight: 600;
+}
+
+.premium-modal-header h2 {
+    font-size: clamp(30px, 5vw, 38px);
+    font-weight: 600;
+}
+
+.premium-modal-price strong {
+    font-size: 44px;
+    font-weight: 600;
+}
+
+.veterinarian-information h3,
+.notifications-empty h3 {
+    font-size: 22px;
+    font-weight: 600;
+}
+
+/* Nenhum bloco pode empurrar a largura da tela */
+.clube-main,
+.content-section,
+.filter-group,
+.veterinarian-information,
+.teleconsulta-perfil-conteudo,
+.premium-modal-benefit > div {
+    min-width: 0;
+}
+
+h1, h2, h3, p, li, label, button, a {
+    overflow-wrap: break-word;
+}
+
+.primary-button,
+.secondary-button,
+.danger-button,
+.logout-button,
+.premium-button,
+.whatsapp-button {
+    max-width: 100%;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.25;
+}
+
+/* Ícones sempre proporcionais, mesmo sem atributo width */
+.quick-access-card img,
+.empty-state img,
+.consultation-card > img,
+.profile-menu-section button img {
+    width: 30px;
+    height: 30px;
+    object-fit: contain;
+    flex-shrink: 0;
+}
+
+.page-heading h1 .quick-icon {
+    display: inline-block;
+    vertical-align: -3px;
+    margin-left: 4px;
+}
+
+img.benefit-icon {
+    object-fit: contain;
+    padding: 5px;
+}
+
+/* Campos: 16px evita o zoom automático do iPhone ao focar */
+input,
+select,
+textarea {
+    min-height: 48px;
+    font-size: 16px;
+}
+
+input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+    min-height: 20px;
+}
+
+/* Alvos de toque confortáveis nos botões pequenos */
+.section-heading button,
+.back-button,
+.empty-state a,
+.empty-state button,
+.points-card button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 8px 6px;
+    font-size: 13px;
+}
+
+.points-card button {
+    padding: 10px 18px;
+}
+
+.premium-button,
+#markAllNotificationsRead {
+    min-height: 44px;
+}
+
+.notification-button {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+}
+
+.premium-modal-close {
+    width: 44px;
+    height: 44px;
+    top: 12px;
+    right: 12px;
+}
+
+.premium-modal-later {
+    min-height: 44px;
+}
+
+.premium-modal-join {
+    min-height: 52px;
+    white-space: normal;
+    line-height: 1.3;
+}
+
+/* Botões que estavam sem estilo (dados pessoais, pedido, avaliação) */
+#personalDataForm > button:not(.primary-button),
+.purchase-details > button,
+#submitSupportRating {
+    align-self: flex-start;
+    min-height: 44px;
+    padding: 10px 18px;
+    border: 1px solid var(--sage);
+    border-radius: 30px;
+    background: transparent;
+    color: var(--sage);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.purchase-details {
+    margin-top: 25px;
+    padding: 22px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--white);
+}
+
+.purchase-details h2 {
+    margin: 14px 0;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
+    font-size: 26px;
+    font-weight: 600;
+}
+
+#meus-dados > h1 {
+    margin-bottom: 18px;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
+    font-size: clamp(32px, 5vw, 42px);
+    font-weight: 600;
+    line-height: 1.1;
+}
+
+/* Cartão de pet criado pelo JS: texto longo não estoura */
+.pet-card {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+/* Cabeçalho de seção pode quebrar sem cortar o botão */
+.section-heading {
+    flex-wrap: wrap;
+}
+
+.section-heading h2 {
+    min-width: 0;
+}
+
+/* Navegação inferior respeita a área segura do aparelho */
+.bottom-navigation {
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+}
+
+.nav-item {
+    min-height: 56px;
+    font-size: 12px;
+}
+
+.clube-container {
+    padding-bottom: calc(105px + env(safe-area-inset-bottom));
+}
+
+/* Modal: cabe na altura real do celular e rola por dentro */
+.premium-modal {
+    padding: 16px;
+}
+
+.premium-modal-content {
+    width: min(560px, 100%);
+    max-height: min(90dvh, 100%);
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+}
+
+.premium-modal-header {
+    padding-inline: 30px;
+}
+
+.premium-modal-example div {
+    flex-wrap: wrap;
+}
+
+.premium-modal-benefit p {
+    font-size: 13px;
+}
+
+.premium-modal-terms p {
+    font-size: 12px;
+}
+
+.teleconsulta-etiqueta,
+.premium-modal-eyebrow,
+.premium-modal-price > span,
+.teleconsulta-perfil-etiqueta {
+    font-size: 12px;
+    letter-spacing: 1px;
+}
+
+.teleconsulta-destaque > small {
+    font-size: 12px;
+}
+
+/* ========================================
+   MEU CLUBE: planos (antes sem nenhum estilo)
+======================================== */
+
+.membership-plans {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    align-items: stretch;
+}
+
+.membership-plan {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 28px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--white);
+    box-shadow: var(--shadow);
+}
+
+.premium-plan {
+    border-color: var(--sage);
+    background: var(--sage-light);
+}
+
+.premium-plan-ribbon {
+    align-self: flex-start;
+    margin-bottom: 16px;
+    padding: 6px 12px;
+    border-radius: 30px;
+    background: var(--terracotta);
+    color: var(--white);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.plan-eyebrow {
+    color: var(--terracotta);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 1px;
+}
+
+.plan-heading h2 {
+    margin: 6px 0 4px;
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
+    font-size: 34px;
+    font-weight: 600;
+    line-height: 1.1;
+}
+
+.plan-heading p {
+    color: var(--brown-light);
+    font-size: 14px;
+}
+
+.plan-price {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px;
+    margin: 16px 0 20px;
+}
+
+.plan-price strong {
+    color: var(--sage);
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
+    font-size: 42px;
+    font-weight: 600;
+    line-height: 1;
+}
+
+.plan-price span {
+    color: var(--brown-light);
+    font-size: 13px;
+}
+
+.membership-plan h3 {
+    margin-bottom: 12px;
+    font-size: 15px;
+}
+
+.plan-benefits {
+    margin: 0 0 20px;
+    padding-left: 20px;
+}
+
+.plan-benefits li {
+    margin: 8px 0;
+    font-size: 14px;
+    line-height: 1.55;
+}
+
+.plan-current {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 18px;
+    padding: 9px 14px;
+    border-radius: 30px;
+    background: var(--sage-light);
+    color: var(--sage);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.premium-plan .plan-current {
+    background: var(--white);
+}
+
+.premium-credit-note {
+    margin-bottom: 20px;
+    padding: 16px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.75);
+}
+
+.premium-credit-note p {
+    margin-top: 6px;
+    color: var(--brown-light);
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+.membership-plan .premium-button {
+    width: 100%;
+    min-height: 48px;
+    margin-top: auto;
+    font-size: 14px;
+}
+
+.membership-footer-note {
+    max-width: 640px;
+    margin: 22px auto 0;
+    color: var(--brown-light);
+    font-size: 13px;
+    line-height: 1.6;
+    text-align: center;
+}
+
+/* Tablet e celular grande */
+@media (max-width: 768px) {
+    .clube-header {
+        padding-inline: 20px;
+    }
+
+    .texto-logo strong {
+        font-size: 27px;
+    }
+}
+
+@media (max-width: 640px) {
+    .membership-plans {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .membership-plan {
+        padding: 22px 18px;
+    }
+}
+
+/* Celular: cabeçalho compacto sem cortar marca nem botões */
+@media (max-width: 600px) {
+    .clube-header {
+        min-height: 64px;
+        padding: 9px 14px;
+        gap: 8px;
+    }
+
+    .clube-brand {
+        gap: 8px;
+        min-width: 0;
+        flex-shrink: 1;
+    }
+
+    .texto-logo strong {
+        font-size: 24px;
+        white-space: nowrap;
+    }
+
+    .texto-logo small {
+        margin-top: 3px;
+        font-size: 10px;
+        letter-spacing: 1.6px;
+        white-space: nowrap;
+    }
+
+    .header-actions {
+        gap: 8px;
+        min-width: 0;
+    }
+
+    .premium-button {
+        padding: 8px 12px;
+        font-size: 12px;
+        line-height: 1.2;
+    }
+
+    .premium-label {
+        max-width: 118px;
+        font-size: 12px;
+        line-height: 1.3;
+        text-align: right;
+    }
+
+    /* Veterinários em uma coluna: nome e especialidade legíveis */
+    .teleconsulta-profissionais {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 10px;
+    }
+
+    .teleconsulta-profissionais article {
+        min-height: 0;
+        padding: 16px 12px;
+    }
+
+    .teleconsulta-profissionais strong {
+        font-size: 14px;
+    }
+
+    .teleconsulta-profissionais article span:last-child {
+        font-size: 13px;
+    }
+
+    .teleconsulta-avatar {
+        width: 48px;
+        height: 48px;
+        font-size: 16px;
+    }
+
+    .premium-modal {
+        padding: 10px;
+    }
+
+    .premium-modal-content {
+        max-height: calc(100dvh - 20px);
+        padding: 26px 18px calc(20px + env(safe-area-inset-bottom));
+    }
+
+    .premium-modal-header {
+        padding-inline: 26px;
+    }
+
+    .premium-modal-price strong {
+        font-size: 40px;
+    }
+
+    .form-actions .primary-button,
+    .form-actions .secondary-button {
+        flex: 1 1 140px;
+    }
+
+    .veterinarian-information {
+        flex: 1 1 180px;
+    }
+
+    #veterinarianProfile,
+    .teleconsulta-perfil,
+    .purchase-details {
+        padding: 18px 16px;
+    }
+}
+
+/* Celular pequeno (360px–390px) */
+@media (max-width: 480px) {
+    .clube-main {
+        padding: 22px 15px;
+    }
+
+    .points-card {
+        padding: 22px 18px;
+    }
+
+    .points-card h2,
+    .points-card h2 #homePoints {
+        font-size: 34px;
+    }
+
+    .news-block,
+    .points-rules,
+    .consultation-card,
+    .consultation-benefit,
+    .whatsapp-support,
+    .profile-menu-section,
+    .delete-account-area,
+    .notification-preferences,
+    .support-rating {
+        padding: 20px 16px;
+    }
+
+    .quick-access-card {
+        font-size: 13px;
+        padding: 16px 8px;
+    }
+
+    .bottom-navigation {
+        padding-inline: 4px;
+    }
+
+    .nav-item {
+        padding-inline: 2px;
+    }
+
+    .filter-area {
+        padding: 16px;
+    }
 }
