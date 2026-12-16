@@ -53,6 +53,14 @@
 //     ('atendimento'|'diaria'|'sessao'), especie
 //     ('caes'|'gatos'|'caes_e_gatos'), duracao_min, ativo,
 //     ordem }  (preço de porte null = não atende o porte)
+//   GET    /api/admin/veterinarios  (dono + funcionário)
+//   POST   /api/admin/veterinarios  (só dono; funcionário 403)
+//   PATCH  /api/admin/veterinarios/:id (só dono; funcionário 403)
+//   DELETE /api/admin/veterinarios/:id (só dono; desativa)
+//   Veterinário: { id, nome, especialidade,
+//     valor_consulta_centavos, ativo, ordem }
+//   Agendamento pode trazer veterinario_id, veterinario_nome
+//   e valor_consulta_centavos (consulta com veterinário).
 // ==========================================================
 
 (function () {
@@ -540,6 +548,22 @@
         const contato = [nomeExibicao(cliente.full_name), cliente.whatsapp, cliente.email]
             .filter(Boolean).join(' · ');
         if (contato) cartao.appendChild(criarElemento('p', null, 'Tutor: ' + contato));
+
+        // Consulta com veterinário: quem atende e o valor gravado.
+        const valorConsulta = Number(agendamento.valor_consulta_centavos);
+        if (agendamento.veterinario_nome || valorConsulta > 0) {
+            const partesVeterinario = [];
+            if (agendamento.veterinario_nome) {
+                partesVeterinario.push('Veterinário: ' +
+                    nomeExibicao(agendamento.veterinario_nome));
+            }
+            if (valorConsulta > 0) {
+                partesVeterinario.push('Valor da consulta: ' +
+                    formatarCentavosEquipe(valorConsulta));
+            }
+            cartao.appendChild(criarElemento('p', 'veterinario-valor',
+                partesVeterinario.join(' · ')));
+        }
 
         if (agendamento.observacoes) {
             cartao.appendChild(criarElemento('p', null,
@@ -1416,7 +1440,11 @@
     const SUFIXO_COBRADO_POR = { diaria: '/diária', sessao: '/sessão' };
 
     function formatarPrecoServico(centavos, servico) {
-        if (centavos === null || centavos === undefined) return null;
+        // Zero ou negativo é "sem preço", não R$ 0,00: era isso
+        // que fazia a consulta aparecer zerada quando o valor
+        // gravado era 0 em vez de null.
+        if (centavos === null || centavos === undefined ||
+            !(Number(centavos) > 0)) return null;
         const valor = formatarCentavosEquipe(centavos) +
             (SUFIXO_COBRADO_POR[servico.cobrado_por] || '');
         return servico.a_partir_de ? 'a partir de ' + valor : valor;
@@ -1641,6 +1669,263 @@
         });
     }
 
+    // ---------- Veterinários da consulta ----------
+
+    // Dentro da seção Serviços (04), sem mexer na numeração:
+    // dono cadastra/edita/desativa; funcionário só consulta
+    // quem atende. A API também recusa alteração do
+    // funcionário (403).
+    let veterinariosCache = [];
+
+    function montarCartaoVeterinario(veterinario) {
+        const cartao = criarElemento('article', 'item veterinario-item');
+        const cabecalho = criarElemento('div', 'titulo-linha');
+        cabecalho.appendChild(criarElemento('h4', null,
+            nomeExibicao(veterinario.nome) || 'Veterinário'));
+        cabecalho.appendChild(criarElemento('span',
+            'status ' + (veterinario.ativo === false
+                ? 'status-cancelado' : 'status-confirmado'),
+            veterinario.ativo === false ? 'Inativo' : 'Ativo'));
+        cartao.appendChild(cabecalho);
+
+        if (veterinario.especialidade) {
+            cartao.appendChild(criarElemento('p', null,
+                veterinario.especialidade));
+        }
+
+        const valor = Number(veterinario.valor_consulta_centavos);
+        cartao.appendChild(criarElemento('p', 'veterinario-valor',
+            valor > 0
+                ? 'Valor da consulta: ' + formatarCentavosEquipe(valor)
+                : 'Valor da consulta a confirmar pela loja'));
+
+        if (areaEsperada === 'dono') {
+            const acoes = criarElemento('div', 'acoes');
+            const botaoEditar = criarElemento(
+                'button', 'botao secundario', 'Editar');
+            botaoEditar.type = 'button';
+            botaoEditar.addEventListener('click', () =>
+                preencherFormularioVeterinario(veterinario));
+            acoes.appendChild(botaoEditar);
+
+            if (veterinario.ativo === false) {
+                const botaoReativar = criarElemento(
+                    'button', 'botao secundario', 'Reativar');
+                botaoReativar.type = 'button';
+                botaoReativar.addEventListener('click', () =>
+                    reativarVeterinario(veterinario));
+                acoes.appendChild(botaoReativar);
+            } else {
+                const botaoDesativar = criarElemento(
+                    'button', 'botao perigo', 'Desativar');
+                botaoDesativar.type = 'button';
+                botaoDesativar.addEventListener('click', () =>
+                    desativarVeterinario(veterinario));
+                acoes.appendChild(botaoDesativar);
+            }
+            cartao.appendChild(acoes);
+        }
+        return cartao;
+    }
+
+    async function carregarVeterinariosAdmin() {
+        const lista = document.getElementById('lista-veterinarios');
+        if (!lista) return;
+        estadoVazio(lista, 'Carregando veterinários…');
+        try {
+            const resultado = await chamarApi(
+                '/api/admin/veterinarios', { method: 'GET' });
+            veterinariosCache = resultado.veterinarios || [];
+            if (!veterinariosCache.length) {
+                estadoVazio(lista, areaEsperada === 'dono'
+                    ? 'Nenhum veterinário cadastrado ainda. Cadastre ' +
+                      'os veterinários da loja para o cliente escolher ' +
+                      'quem vai atender na consulta.'
+                    : 'Nenhum veterinário cadastrado ainda. O ' +
+                      'proprietário cadastra os veterinários na ' +
+                      'Central dele.');
+                return;
+            }
+            lista.replaceChildren(
+                ...veterinariosCache.map(montarCartaoVeterinario));
+        } catch (erro) {
+            estadoVazio(lista,
+                'Não foi possível carregar os veterinários: ' +
+                erro.message);
+        }
+    }
+
+    async function desativarVeterinario(veterinario) {
+        const nome = nomeExibicao(veterinario.nome) || 'este veterinário';
+        if (!window.confirm(
+            'Desativar ' + nome + '? Ele sai da escolha do cliente ' +
+            'no agendamento, sem apagar as consultas já agendadas.')) {
+            return;
+        }
+        try {
+            await chamarApi(
+                '/api/admin/veterinarios/' +
+                    encodeURIComponent(veterinario.id),
+                { method: 'DELETE' });
+            mostrarMensagem(
+                'Veterinário "' + nome + '" desativado.', 'sucesso');
+            if (document.getElementById('veterinario-id') &&
+                document.getElementById('veterinario-id').value ===
+                    String(veterinario.id)) {
+                limparFormularioVeterinario();
+            }
+            await carregarVeterinariosAdmin();
+        } catch (erro) {
+            mostrarMensagem(erro.message, 'erro');
+        }
+    }
+
+    async function reativarVeterinario(veterinario) {
+        const nome = nomeExibicao(veterinario.nome) || 'este veterinário';
+        if (!window.confirm('Reativar ' + nome + '?')) return;
+        try {
+            await chamarApi(
+                '/api/admin/veterinarios/' +
+                    encodeURIComponent(veterinario.id),
+                {
+                    method: 'PATCH',
+                    body: JSON.stringify({
+                        nome: veterinario.nome,
+                        especialidade: veterinario.especialidade || '',
+                        valor_consulta_centavos:
+                            veterinario.valor_consulta_centavos,
+                        ativo: true,
+                        ordem: veterinario.ordem
+                    })
+                });
+            mostrarMensagem(
+                'Veterinário "' + nome + '" reativado.', 'sucesso');
+            await carregarVeterinariosAdmin();
+        } catch (erro) {
+            mostrarMensagem(erro.message, 'erro');
+        }
+    }
+
+    // ----- Formulário Novo/Editar veterinário (só existe no dono) -----
+
+    function limparFormularioVeterinario() {
+        const formulario = document.getElementById('formulario-veterinario');
+        if (!formulario) return;
+        formulario.reset();
+        formulario.hidden = true;
+        document.getElementById('veterinario-id').value = '';
+        document.getElementById('titulo-formulario-veterinario')
+            .textContent = 'Novo veterinário';
+        document.getElementById('botao-salvar-veterinario')
+            .textContent = 'Salvar veterinário';
+        document.getElementById('veterinario-ativo').checked = true;
+        document.getElementById('veterinario-retorno').textContent = '';
+    }
+
+    function preencherFormularioVeterinario(veterinario) {
+        const formulario = document.getElementById('formulario-veterinario');
+        if (!formulario) return;
+        formulario.hidden = false;
+        document.getElementById('titulo-formulario-veterinario')
+            .textContent = 'Editar veterinário';
+        document.getElementById('veterinario-id').value = veterinario.id;
+        document.getElementById('veterinario-nome').value =
+            veterinario.nome || '';
+        document.getElementById('veterinario-especialidade').value =
+            veterinario.especialidade || '';
+        document.getElementById('veterinario-valor').value =
+            centavosParaInput(veterinario.valor_consulta_centavos);
+        document.getElementById('veterinario-ativo').checked =
+            veterinario.ativo !== false;
+        document.getElementById('veterinario-retorno').textContent = '';
+        document.getElementById('botao-salvar-veterinario')
+            .textContent = 'Salvar veterinário';
+        formulario.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        document.getElementById('veterinario-nome').focus();
+    }
+
+    const formularioVeterinario =
+        document.getElementById('formulario-veterinario');
+    if (formularioVeterinario && areaEsperada === 'dono') {
+        document.getElementById('botao-novo-veterinario')
+            .addEventListener('click', () => {
+                limparFormularioVeterinario();
+                formularioVeterinario.hidden = false;
+                formularioVeterinario.scrollIntoView({
+                    behavior: 'smooth', block: 'start'
+                });
+                document.getElementById('veterinario-nome').focus();
+            });
+        document.getElementById('botao-cancelar-veterinario')
+            .addEventListener('click', limparFormularioVeterinario);
+
+        formularioVeterinario.addEventListener('submit', async evento => {
+            evento.preventDefault();
+            const retorno = document.getElementById('veterinario-retorno');
+            retorno.textContent = '';
+
+            const nome = document.getElementById('veterinario-nome')
+                .value.trim();
+            if (!nome) {
+                retorno.textContent = 'Informe o nome do veterinário.';
+                document.getElementById('veterinario-nome').focus();
+                return;
+            }
+
+            const campoValor = document.getElementById('veterinario-valor');
+            const valorCentavos = reaisParaCentavos(campoValor.value);
+            if (valorCentavos === null || valorCentavos === undefined ||
+                valorCentavos <= 0) {
+                retorno.textContent =
+                    'Informe o valor da consulta em reais ' +
+                    '(ex.: 150,00), maior que zero.';
+                campoValor.focus();
+                return;
+            }
+
+            const id = document.getElementById('veterinario-id').value;
+            const existente = veterinariosCache.find(veterinario =>
+                String(veterinario.id) === String(id));
+            const dados = {
+                nome,
+                especialidade: document
+                    .getElementById('veterinario-especialidade')
+                    .value.trim(),
+                valor_consulta_centavos: valorCentavos,
+                ativo: document.getElementById('veterinario-ativo').checked
+            };
+            if (existente && existente.ordem !== null &&
+                existente.ordem !== undefined) {
+                dados.ordem = existente.ordem;
+            }
+
+            const botaoSalvar =
+                document.getElementById('botao-salvar-veterinario');
+            botaoSalvar.disabled = true;
+            botaoSalvar.textContent = 'Salvando…';
+            try {
+                await chamarApi(
+                    id ? '/api/admin/veterinarios/' + encodeURIComponent(id)
+                       : '/api/admin/veterinarios',
+                    { method: id ? 'PATCH' : 'POST',
+                      body: JSON.stringify(dados) });
+                mostrarMensagem(
+                    id ? 'Veterinário "' + nome + '" atualizado.'
+                       : 'Veterinário "' + nome + '" cadastrado.',
+                    'sucesso');
+                limparFormularioVeterinario();
+                await carregarVeterinariosAdmin();
+            } catch (erro) {
+                // Erro não apaga o digitado: formulário fica como está.
+                retorno.textContent = 'Não foi possível salvar: ' + erro.message;
+                mostrarMensagem(erro.message, 'erro');
+            } finally {
+                botaoSalvar.disabled = false;
+                botaoSalvar.textContent = 'Salvar veterinário';
+            }
+        });
+    }
+
     // ---------- Só dono: resumo, clientes e funcionários ----------
 
     const ROTULOS_RESUMO = {
@@ -1833,6 +2118,7 @@
         carregarPedidosAguardando();
         carregarConfigEntregas();
         carregarServicosAdmin();
+        carregarVeterinariosAdmin();
         carregarAgendamentosHoje();
         if (areaEsperada === 'dono') {
             carregarResumo();

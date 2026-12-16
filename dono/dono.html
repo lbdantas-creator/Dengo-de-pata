@@ -326,6 +326,48 @@
                         </div>
                     </form>
                     <p class="nota" id="nota-servicos">Consulta, vacinação e adestramento usam o preço fixo (vacinação com &ldquo;a partir de&rdquo;); os demais, os preços por porte. Serviços desativados somem do agendamento do cliente. Táxi Pet e Hospedagem entram depois, porque precisam de endereços e período.</p>
+
+                    <!-- Veterinários da consulta: cadastro só do proprietário;
+                         o cliente escolhe quem atende ao agendar a consulta. -->
+                    <div class="bloco-veterinarios">
+                        <div class="titulo-linha">
+                            <div>
+                                <h3>Veterinários</h3>
+                                <p>Cadastre os veterinários da loja com nome, especialidade e valor da consulta. Ao agendar uma consulta, o cliente vê e escolhe o veterinário, e o valor cobrado é o dele.</p>
+                            </div>
+                            <button type="button" class="botao" id="botao-novo-veterinario"><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 5v14"/><path d="M5 12h14"/></svg> Novo veterinário</button>
+                        </div>
+                        <div class="lista" id="lista-veterinarios" aria-live="polite">
+                            <p class="estado">Carregando veterinários…</p>
+                        </div>
+
+                        <form id="formulario-veterinario" class="grade-form caixa-form" hidden>
+                            <h4 class="inteiro" id="titulo-formulario-veterinario">Novo veterinário</h4>
+                            <input type="hidden" id="veterinario-id">
+                            <label for="veterinario-nome">Nome do veterinário *
+                                <input id="veterinario-nome" required maxlength="100" placeholder="Ex.: Dra. Ana Souza">
+                            </label>
+                            <label for="veterinario-especialidade">Especialidade
+                                <input id="veterinario-especialidade" maxlength="80" placeholder="Ex.: Clínica geral">
+                            </label>
+                            <label for="veterinario-valor">Valor da consulta (R$) *
+                                <input id="veterinario-valor" type="text" inputmode="decimal" placeholder="Ex.: 150,00" required>
+                            </label>
+                            <div class="servico-opcoes">
+                                <label class="campo-check" for="veterinario-ativo">
+                                    <input id="veterinario-ativo" type="checkbox" checked>
+                                    Veterinário ativo
+                                </label>
+                                <p class="ajuda">Inativo some da escolha do cliente no agendamento.</p>
+                            </div>
+                            <p class="servico-retorno inteiro" id="veterinario-retorno" aria-live="polite"></p>
+                            <div class="inteiro acoes-form">
+                                <button type="submit" class="botao" id="botao-salvar-veterinario">Salvar veterinário</button>
+                                <button type="button" class="botao secundario" id="botao-cancelar-veterinario">Cancelar</button>
+                            </div>
+                        </form>
+                        <p class="nota">Desativar tira o veterinário da escolha do cliente, sem apagar o histórico das consultas já agendadas. Para voltar a atender, reative aqui.</p>
+                    </div>
                 </div>
             </section>
             <!-- 05 · Entregas e retirada -->
