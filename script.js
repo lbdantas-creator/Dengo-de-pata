@@ -5,6 +5,11 @@ const API_BASE_URL =
         ? 'http://localhost:3000'
         : 'https://landing-pet.onrender.com';
 
+// WhatsApp oficial da loja (74 98111-9595), em formato internacional.
+// Se GET /api/entregas/config devolver whatsapp_loja, o checkout
+// prefere aquele valor e usa este como reserva.
+const WHATSAPP_LOJA = '5574981119595';
+
 /* Efeito de rolagem do cabeçalho */
 const header = document.querySelector('.header');
 
@@ -173,37 +178,15 @@ if (listaServicos && destaqueServico) {
 
 }
 
-/* Produtos demonstrativos da loja */
-const produtos = [
-    {
-        id: 1,
-        nome: 'Ração Premium',
-        categoria: 'Alimentação',
-        imagem: 'img/premium.jpg',
-        preco: 'R$ 89,90'
-    },
-    {
-        id: 2,
-        nome: 'Brinquedo Interativo',
-        categoria: 'Brinquedos',
-        imagem: 'img/brinquedo.jpg',
-        preco: 'R$ 39,90'
-    },
-    {
-        id: 3,
-        nome: 'Coleira Ajustável',
-        categoria: 'Acessórios',
-        imagem: 'img/coleira.jpg',
-        preco: 'R$ 29,90'
-    },
-    {
-        id: 4,
-        nome: 'Petisco Natural',
-        categoria: 'Alimentação',
-        imagem: 'img/petisco.jpg',
-        preco: 'R$ 19,90'
-    }
-];
+/* ==========================================================
+   LOJINHA — PRODUTOS REAIS, SACOLA E PREÇOS EM CENTAVOS
+
+   A vitrine vem de GET /api/produtos. Sem produtos ou com a
+   API fora do ar, mostramos o estado real: nada de voltar
+   aos produtos demonstrativos como se fossem da loja.
+   ========================================================== */
+
+let produtos = [];
 
 /* Elementos da loja */
 const gradeProdutos = document.querySelector('#grade-produtos');
@@ -211,90 +194,178 @@ const botoesFiltro = document.querySelectorAll('.filtro');
 const campoBusca = document.querySelector('#busca-produtos');
 const mensagemVazia = document.querySelector('#mensagem-vazia');
 const mensagemCarrinho = document.querySelector('#mensagem-carrinho');
+const estadoProdutos = document.querySelector('#estado-produtos');
 const botaoLimpar = document.querySelector('#limpar-filtros');
 
 /* Estado dos filtros */
 let categoriaSelecionada = 'todos';
 let textoBusca = '';
 
-/* Exibe os produtos na página */
+/* Cria elemento com texto seguro, sem innerHTML com dado da API. */
+function criarElementoLoja(tag, classe, texto) {
+    const elemento = document.createElement(tag);
+    if (classe) elemento.className = classe;
+    if (texto !== undefined && texto !== null) elemento.textContent = texto;
+    return elemento;
+}
+
+/* Dinheiro sempre em centavos, formatado em pt-BR. */
+function formatarCentavos(centavos) {
+    return (Number(centavos || 0) / 100).toLocaleString('pt-BR', {
+        style: 'currency',
+        currency: 'BRL'
+    });
+}
+
+/* Só aceita imagem http(s) ou caminho relativo simples do site. */
+function imagemSeguraLoja(url) {
+    if (!url || typeof url !== 'string') return null;
+    if (/^(img\/|\.\/img\/|\/)/.test(url)) return url;
+    try {
+        const analisada = new URL(url);
+        return (analisada.protocol === 'https:' || analisada.protocol === 'http:')
+            ? url
+            : null;
+    } catch (erro) {
+        return null;
+    }
+}
+
+function produtoEsgotadoLoja(produto) {
+    return produto.disponivel === false ||
+        (produto.estoque !== null && produto.estoque !== undefined &&
+            Number(produto.estoque) <= 0);
+}
+
+/* Exibe os produtos reais na página */
 function mostrarProdutos(lista) {
-    gradeProdutos.innerHTML = '';
+    gradeProdutos.replaceChildren();
 
     lista.forEach(produto => {
-        const cartao = document.createElement('article');
+        const esgotado = produtoEsgotadoLoja(produto);
+        const cartao = criarElementoLoja('article', 'produto' + (esgotado ? ' produto-esgotado' : ''));
 
-        cartao.className = 'produto';
+        const caixaImagem = criarElementoLoja('div', 'imagem-produto');
+        const urlImagem = imagemSeguraLoja(produto.imagem_url);
+        if (urlImagem) {
+            const imagem = document.createElement('img');
+            imagem.src = urlImagem;
+            imagem.alt = produto.nome || 'Produto da Dengo de Pata';
+            imagem.loading = 'lazy';
+            imagem.addEventListener('error', () => {
+                caixaImagem.replaceChildren(
+                    criarElementoLoja('span', 'produto-sem-foto', 'Foto em breve')
+                );
+            }, { once: true });
+            caixaImagem.appendChild(imagem);
+        } else {
+            caixaImagem.appendChild(
+                criarElementoLoja('span', 'produto-sem-foto', 'Foto em breve')
+            );
+        }
+        if (esgotado) {
+            caixaImagem.appendChild(criarElementoLoja('span', 'selo-esgotado', 'Esgotado'));
+        }
+        cartao.appendChild(caixaImagem);
 
-        cartao.innerHTML = `
-            <div class="imagem-produto">
-                <img
-                    src="${produto.imagem}"
-                    alt="${produto.nome}"
-                    loading="lazy"
-                >
-            </div>
+        const rotulosPara = {
+            caes: 'Cães', gatos: 'Gatos', caes_e_gatos: 'Cães e gatos'
+        };
+        cartao.appendChild(criarElementoLoja('small', 'categoria-produto',
+            [produto.categoria, rotulosPara[produto.para] || produto.para]
+                .filter(Boolean).join(' · ') || 'CURADORIA DENGO'));
+        cartao.appendChild(criarElementoLoja('h3', null, produto.nome || 'Produto'));
 
-            <small class="categoria-produto">
-                CURADORIA DENGO 
-            </small>
+        const detalhes = [produto.marca, produto.tamanho_volume].filter(Boolean).join(' · ');
+        if (detalhes) cartao.appendChild(criarElementoLoja('p', 'detalhe-produto', detalhes));
+        if (produto.descricao) {
+            cartao.appendChild(criarElementoLoja('p', 'descricao-produto', produto.descricao));
+        }
 
-            <h3>${produto.nome}</h3>
+        const inferior = criarElementoLoja('div', 'produto-inferior');
+        inferior.appendChild(criarElementoLoja('strong', 'preco-produto',
+            formatarCentavos(produto.preco_centavos)));
 
-            <div class="produto-inferior">
-                <strong class="preco-produto">
-                    ${produto.preco}
-                </strong>
-
-                <button
-                    class="botao-adicionar"
-                    type="button"
-                    aria-label="Adicionar ${produto.nome}"
-                    data-produto="${produto.nome}"
-                >
-                    +
-                </button>
-            </div>
-        `;
-
+        if (esgotado) {
+            inferior.appendChild(criarElementoLoja('span', 'texto-esgotado', 'Esgotado'));
+        } else {
+            const botao = criarElementoLoja('button', 'botao-adicionar', '+');
+            botao.type = 'button';
+            botao.dataset.produtoId = String(produto.id);
+            botao.setAttribute('aria-label', 'Adicionar ' + (produto.nome || 'produto') + ' à sacola');
+            inferior.appendChild(botao);
+        }
+        cartao.appendChild(inferior);
         gradeProdutos.appendChild(cartao);
     });
 
     mensagemVazia.hidden = lista.length > 0;
+    if (estadoProdutos) {
+        estadoProdutos.hidden = produtos.length > 0;
+        if (!produtos.length) {
+            estadoProdutos.textContent = 'Nenhum produto publicado na lojinha ainda.';
+        }
+    }
 }
 
 /* Aplica os filtros e a pesquisa */
 function filtrarProdutos() {
+    const busca = textoBusca.trim().toLowerCase();
     const resultados = produtos.filter(produto => {
         const correspondeCategoria =
             categoriaSelecionada === 'todos' ||
             produto.categoria === categoriaSelecionada;
-
-        const correspondeBusca =
-            produto.nome.toLowerCase().includes(textoBusca.toLowerCase());
-
-        return correspondeCategoria && correspondeBusca;
+        const texto = [produto.nome, produto.marca, produto.categoria, produto.tamanho_volume]
+            .filter(Boolean).join(' ').toLowerCase();
+        return correspondeCategoria && (!busca || texto.includes(busca));
     });
-
     mostrarProdutos(resultados);
+}
+
+/* Busca a vitrine real; equipe logada recebe todos os produtos
+   da API, então a vitrine filtra publicados com preço aqui. */
+async function carregarProdutosLoja() {
+    if (estadoProdutos) {
+        estadoProdutos.hidden = false;
+        estadoProdutos.textContent = 'Carregando produtos da loja…';
+    }
+    try {
+        const resposta = await fetch(`${API_BASE_URL}/api/produtos`, {
+            method: 'GET',
+            credentials: 'include'
+        });
+        const resultado = await resposta.json().catch(() => null);
+        if (!resposta.ok) {
+            throw new Error((resultado && resultado.mensagem) || 'Não foi possível carregar os produtos.');
+        }
+        produtos = (resultado.produtos || []).filter(produto =>
+            produto.publicado && produto.preco_centavos !== null &&
+            produto.preco_centavos !== undefined);
+        filtrarProdutos();
+    } catch (erro) {
+        produtos = [];
+        gradeProdutos.replaceChildren();
+        mensagemVazia.hidden = true;
+        if (estadoProdutos) {
+            estadoProdutos.hidden = false;
+            estadoProdutos.textContent =
+                'Não foi possível carregar os produtos agora. Tente novamente em instantes.';
+        }
+        console.error('Erro ao carregar produtos:', erro);
+    }
 }
 
 /* Seleciona uma categoria */
 botoesFiltro.forEach(botao => {
     botao.addEventListener('click', () => {
         categoriaSelecionada = botao.dataset.categoria;
-
-        botoesFiltro.forEach(item => {
-            item.classList.remove('ativo');
-        });
-
+        botoesFiltro.forEach(item => item.classList.remove('ativo'));
         botao.classList.add('ativo');
-
         filtrarProdutos();
     });
 });
 
-/* Pesquisa pelo nome do produto */
+/* Pesquisa pelo nome, marca, categoria ou tamanho */
 campoBusca.addEventListener('input', () => {
     textoBusca = campoBusca.value;
     filtrarProdutos();
@@ -304,20 +375,14 @@ campoBusca.addEventListener('input', () => {
 botaoLimpar.addEventListener('click', () => {
     categoriaSelecionada = 'todos';
     textoBusca = '';
-
     campoBusca.value = '';
-
     botoesFiltro.forEach(botao => {
-        botao.classList.toggle(
-            'ativo',
-            botao.dataset.categoria === 'todos'
-        );
+        botao.classList.toggle('ativo', botao.dataset.categoria === 'todos');
     });
-
     filtrarProdutos();
 });
 
-/* Carrinho de compras demonstrativo */
+/* Sacola: itens guardam produto_id, quantidade e preço em centavos. */
 let carrinho = [];
 
 /* Elementos do carrinho */
@@ -334,19 +399,15 @@ const janelaConfirmacao = document.querySelector('#janela-confirmacao');
 const resumoConfirmacao = document.querySelector('#resumo-confirmacao');
 const fecharConfirmacao = document.querySelector('#fechar-confirmacao');
 
-/* Converte o preço exibido em número */
-function converterPreco(preco) {
-    return Number(
-        preco.replace('R$', '').replace(/\./g, '').replace(',', '.').trim()
-    );
+function subtotalCarrinhoCentavos() {
+    return carrinho.reduce(
+        (total, item) => total + item.preco_centavos * item.quantidade, 0);
 }
 
-/* Formata os valores em reais */
-function formatarValorCarrinho(valor) {
-    return valor.toLocaleString('pt-BR', {
-        style: 'currency',
-        currency: 'BRL'
-    });
+function quantidadeMaximaItem(item) {
+    return item.estoque === null || item.estoque === undefined
+        ? Infinity
+        : Math.max(0, Number(item.estoque));
 }
 
 /* Abre o painel */
@@ -363,70 +424,68 @@ function fecharPainelCarrinho() {
     document.body.style.overflow = '';
 }
 
+function montarImagemItem(item, classe) {
+    const url = imagemSeguraLoja(item.imagem_url);
+    if (!url) return criarElementoLoja('span', classe + ' item-sem-foto', 'Foto em breve');
+    const imagem = document.createElement('img');
+    imagem.src = url;
+    imagem.alt = item.nome || 'Produto';
+    imagem.className = classe;
+    imagem.addEventListener('error', () => {
+        imagem.replaceWith(criarElementoLoja('span', classe + ' item-sem-foto', 'Foto em breve'));
+    }, { once: true });
+    return imagem;
+}
+
+function botaoQuantidade(acao, id, texto, rotulo) {
+    const botao = criarElementoLoja('button', null, texto);
+    botao.type = 'button';
+    botao.dataset.acao = acao;
+    botao.dataset.id = String(id);
+    botao.setAttribute('aria-label', rotulo);
+    return botao;
+}
+
 /* Atualiza os produtos e valores do carrinho */
 function atualizarCarrinho() {
-    itensCarrinho.innerHTML = '';
+    itensCarrinho.replaceChildren();
 
     if (carrinho.length === 0) {
-        itensCarrinho.innerHTML = `
-            <p class="carrinho-vazio">
-                Sua sacola ainda está vazia.
-            </p>
-        `;
+        itensCarrinho.appendChild(
+            criarElementoLoja('p', 'carrinho-vazio', 'Sua sacola ainda está vazia.'));
     }
 
     carrinho.forEach(item => {
-        const elemento = document.createElement('div');
+        const elemento = criarElementoLoja('div', 'item-carrinho');
+        elemento.appendChild(montarImagemItem(item, 'imagem-item-carrinho'));
 
-        elemento.className = 'item-carrinho';
+        const informacoes = criarElementoLoja('div', 'informacoes-item-carrinho');
+        informacoes.appendChild(criarElementoLoja('h3', null, item.nome));
+        const detalhes = [item.marca, item.tamanho_volume].filter(Boolean).join(' · ');
+        if (detalhes) informacoes.appendChild(criarElementoLoja('p', null, detalhes));
+        informacoes.appendChild(criarElementoLoja('p', null,
+            formatarCentavos(item.preco_centavos * item.quantidade)));
 
-        elemento.innerHTML = `
-            <img
-                src="${item.imagem}"
-                alt="${item.nome}"
-                class="imagem-item-carrinho"
-            >
+        const quantidade = criarElementoLoja('div', 'quantidade-item-carrinho');
+        quantidade.append(
+            botaoQuantidade('diminuir', item.produto_id, '−', 'Diminuir quantidade de ' + item.nome),
+            criarElementoLoja('span', null, String(item.quantidade)),
+            botaoQuantidade('aumentar', item.produto_id, '+', 'Aumentar quantidade de ' + item.nome)
+        );
+        informacoes.appendChild(quantidade);
+        elemento.appendChild(informacoes);
 
-            <div class="informacoes-item-carrinho">
-                <h3>${item.nome}</h3>
-
-                <p>${formatarValorCarrinho(item.preco)}</p>
-
-                <div class="quantidade-item-carrinho">
-                    <button type="button" data-acao="diminuir" data-id="${item.id}">−</button>
-
-                    <span>${item.quantidade}</span>
-
-                    <button type="button" data-acao="aumentar" data-id="${item.id}">+</button>
-                </div>
-            </div>
-
-            <button
-                type="button"
-                class="remover-item"
-                data-acao="remover"
-                data-id="${item.id}"
-            >
-                Remover
-            </button>
-        `;
-
+        const remover = criarElementoLoja('button', 'remover-item', 'Remover');
+        remover.type = 'button';
+        remover.dataset.acao = 'remover';
+        remover.dataset.id = String(item.produto_id);
+        elemento.appendChild(remover);
         itensCarrinho.appendChild(elemento);
     });
 
-    const quantidadeTotal = carrinho.reduce(
-        (total, item) => total + item.quantidade,
-        0
-    );
-
-    const valorTotal = carrinho.reduce(
-        (total, item) => total + item.preco * item.quantidade,
-        0
-    );
-
-    quantidadeCarrinho.textContent = quantidadeTotal;
-    totalCarrinho.textContent = formatarValorCarrinho(valorTotal);
-
+    quantidadeCarrinho.textContent = carrinho.reduce(
+        (total, item) => total + item.quantidade, 0);
+    totalCarrinho.textContent = formatarCentavos(subtotalCarrinhoCentavos());
     botaoFinalizar.disabled = carrinho.length === 0;
 }
 
@@ -438,87 +497,89 @@ function abrirConfirmacao() {
 
 /* Atualiza os produtos exibidos na janela de confirmação */
 function atualizarConfirmacao() {
-    resumoConfirmacao.innerHTML = '';
+    resumoConfirmacao.replaceChildren();
 
     if (carrinho.length === 0) {
-        resumoConfirmacao.innerHTML = `
-            <p class="mensagem-confirmacao-vazia">
-                Sua sacola está vazia.
-            </p>
-        `;
+        resumoConfirmacao.appendChild(criarElementoLoja(
+            'p', 'mensagem-confirmacao-vazia', 'Sua sacola está vazia.'));
     }
 
     carrinho.forEach(item => {
-        const elemento = document.createElement('div');
+        const elemento = criarElementoLoja('div', 'item-confirmacao');
+        const informacoes = criarElementoLoja('div', 'informacoes-confirmacao');
+        informacoes.appendChild(criarElementoLoja('h3', null, item.nome));
+        informacoes.appendChild(criarElementoLoja('p', null,
+            formatarCentavos(item.preco_centavos * item.quantidade)));
+        elemento.appendChild(informacoes);
 
-        elemento.className = 'item-confirmacao';
-
-        elemento.innerHTML = `
-            <div class="informacoes-confirmacao">
-                <h3>${item.nome}</h3>
-                <p>${formatarValorCarrinho(item.preco * item.quantidade)}</p>
-            </div>
-
-            <div class="controles-confirmacao">
-                <button
-                    type="button"
-                    data-acao="diminuir"
-                    data-id="${item.id}"
-                    aria-label="Diminuir quantidade"
-                >−</button>
-
-                <span>${item.quantidade}</span>
-
-                <button
-                    type="button"
-                    data-acao="aumentar"
-                    data-id="${item.id}"
-                    aria-label="Aumentar quantidade"
-                >+</button>
-            </div>
-        `;
-
+        const controles = criarElementoLoja('div', 'controles-confirmacao');
+        controles.append(
+            botaoQuantidade('diminuir', item.produto_id, '−', 'Diminuir quantidade'),
+            criarElementoLoja('span', null, String(item.quantidade)),
+            botaoQuantidade('aumentar', item.produto_id, '+', 'Aumentar quantidade')
+        );
+        elemento.appendChild(controles);
         resumoConfirmacao.appendChild(elemento);
     });
 
-    const valorTotal = carrinho.reduce(
-        (total, item) => total + item.preco * item.quantidade,
-        0
+    const total = criarElementoLoja('div', 'total-confirmacao');
+    total.append(
+        criarElementoLoja('strong', null, 'Valor total'),
+        criarElementoLoja('strong', null, formatarCentavos(subtotalCarrinhoCentavos()))
     );
-
-    const total = document.createElement('div');
-    total.className = 'total-confirmacao';
-
-    total.innerHTML = `
-        <strong>Valor total</strong>
-        <strong>${formatarValorCarrinho(valorTotal)}</strong>
-    `;
-
     resumoConfirmacao.appendChild(total);
+}
+
+function alterarQuantidadeCarrinho(id, acao) {
+    const item = carrinho.find(produto => String(produto.produto_id) === String(id));
+    if (!item) return;
+
+    if (acao === 'aumentar') {
+        if (item.quantidade >= quantidadeMaximaItem(item)) {
+            mensagemCarrinho.textContent =
+                'Essa é a quantidade disponível de ' + item.nome + ' no estoque.';
+            return;
+        }
+        item.quantidade++;
+    }
+    if (acao === 'diminuir') {
+        item.quantidade--;
+        if (item.quantidade <= 0) {
+            carrinho = carrinho.filter(produto => produto.produto_id !== item.produto_id);
+        }
+    }
+    if (acao === 'remover') {
+        carrinho = carrinho.filter(produto => produto.produto_id !== item.produto_id);
+    }
+    atualizarCarrinho();
+    atualizarConfirmacao();
 }
 
 /* Adiciona produtos ao carrinho */
 gradeProdutos.addEventListener('click', event => {
     const botao = event.target.closest('.botao-adicionar');
-
     if (!botao) return;
 
-    const produto = produtos.find(
-        item => item.nome === botao.dataset.produto
-    );
+    const produto = produtos.find(item => String(item.id) === botao.dataset.produtoId);
+    if (!produto || produtoEsgotadoLoja(produto)) return;
 
-    if (!produto) return;
-
-    const produtoExistente = carrinho.find(
-        item => item.id === produto.id
-    );
-
-    if (produtoExistente) {
-        produtoExistente.quantidade++;
+    const existente = carrinho.find(item => item.produto_id === produto.id);
+    if (existente) {
+        if (existente.quantidade >= quantidadeMaximaItem(existente)) {
+            mensagemCarrinho.textContent =
+                'Essa é a quantidade disponível de ' + produto.nome + ' no estoque.';
+            return;
+        }
+        existente.quantidade++;
     } else {
         carrinho.push({
-            ...produto,
-            preco: converterPreco(produto.preco),
+            produto_id: produto.id,
+            nome: produto.nome,
+            marca: produto.marca || null,
+            tamanho_volume: produto.tamanho_volume || null,
+            imagem_url: produto.imagem_url || null,
+            preco_centavos: Number(produto.preco_centavos),
+            estoque: produto.estoque === undefined ? null : produto.estoque,
             quantidade: 1
         });
     }
@@ -526,38 +587,13 @@ gradeProdutos.addEventListener('click', event => {
     atualizarCarrinho();
     atualizarConfirmacao();
     abrirConfirmacao();
-
-    mensagemCarrinho.textContent =
-        `${produto.nome} foi adicionado à sacola.`;
+    mensagemCarrinho.textContent = produto.nome + ' foi adicionado à sacola.';
 });
 
 /* Controla as quantidades na janela de confirmação */
 resumoConfirmacao.addEventListener('click', event => {
     const botao = event.target.closest('[data-acao]');
-
-    if (!botao) return;
-
-    const id = Number(botao.dataset.id);
-    const acao = botao.dataset.acao;
-
-    const item = carrinho.find(produto => produto.id === id);
-
-    if (!item) return;
-
-    if (acao === 'aumentar') {
-        item.quantidade++;
-    }
-
-    if (acao === 'diminuir') {
-        item.quantidade--;
-
-        if (item.quantidade <= 0) {
-            carrinho = carrinho.filter(produto => produto.id !== id);
-        }
-    }
-
-    atualizarCarrinho();
-    atualizarConfirmacao();
+    if (botao) alterarQuantidadeCarrinho(botao.dataset.id, botao.dataset.acao);
 });
 
 /* Fecha a janela de confirmação */
@@ -570,50 +606,22 @@ fecharConfirmacao.addEventListener('click', fecharJanelaConfirmacao);
 
 /* Abre e fecha o carrinho */
 abrirCarrinho.addEventListener('click', abrirPainelCarrinho);
-
 fecharCarrinho.addEventListener('click', fecharPainelCarrinho);
-
 fundoCarrinho.addEventListener('click', event => {
-    if (event.target === fundoCarrinho) {
-        fecharPainelCarrinho();
-    }
+    if (event.target === fundoCarrinho) fecharPainelCarrinho();
 });
 
 /* Controla a quantidade e a remoção dos produtos */
 itensCarrinho.addEventListener('click', event => {
     const botao = event.target.closest('[data-acao]');
-
-    if (!botao) return;
-
-    const id = Number(botao.dataset.id);
-    const acao = botao.dataset.acao;
-
-    const item = carrinho.find(produto => produto.id === id);
-
-    if (!item) return;
-
-    if (acao === 'aumentar') {
-        item.quantidade++;
-    }
-
-    if (acao === 'diminuir') {
-        item.quantidade--;
-
-        if (item.quantidade <= 0) {
-            carrinho = carrinho.filter(produto => produto.id !== id);
-        }
-    }
-
-    if (acao === 'remover') {
-        carrinho = carrinho.filter(produto => produto.id !== id);
-    }
-
-    atualizarCarrinho();
+    if (botao) alterarQuantidadeCarrinho(botao.dataset.id, botao.dataset.acao);
 });
 
 /* Fecha as janelas com a tecla Escape */
 document.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
+    // Checkout e Meus pedidos cuidam do próprio Escape em loja/pedidos.js.
+    if (document.querySelector('.fundo-checkout.aberto')) return;
 
     if (janelaAgendamento.classList.contains('aberta')) {
         fecharJanelaAgendamento();
@@ -626,11 +634,24 @@ document.addEventListener('keydown', event => {
     }
 });
 
-/* Exibe o carrinho inicialmente vazio */
-atualizarCarrinho();
+/* Ponte mínima para o checkout (loja/pedidos.js) usar a sacola
+   sem duplicar o estado dela. */
+window.DengoLoja = {
+    obterCarrinho: () => carrinho.map(item => ({ ...item })),
+    subtotalCentavos: subtotalCarrinhoCentavos,
+    limparCarrinho: () => {
+        carrinho = [];
+        atualizarCarrinho();
+        atualizarConfirmacao();
+    },
+    fecharSacola: fecharPainelCarrinho,
+    fecharConfirmacao: fecharJanelaConfirmacao,
+    recarregarProdutos: carregarProdutosLoja
+};
 
-/* Exibe os produtos inicialmente */
-mostrarProdutos(produtos);
+/* Exibe o carrinho inicialmente vazio e busca a vitrine real */
+atualizarCarrinho();
+carregarProdutosLoja();
 
 /* Valores demonstrativos dos serviços */
 const precosServicos = [
@@ -1474,7 +1495,7 @@ botaoConfirmarAgendamento.addEventListener('click', () => {
         'Esta é uma demonstração. Nenhuma reserva foi realizada.'
     ].join('\n');
 
-    const linkWhatsApp = `https://wa.me/?text=${encodeURIComponent(mensagem)}`;
+    const linkWhatsApp = `https://wa.me/${WHATSAPP_LOJA}?text=${encodeURIComponent(mensagem)}`;
 
     window.open(linkWhatsApp, '_blank', 'noopener,noreferrer');
 });
@@ -1526,6 +1547,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Guarda o estado de autenticação do cliente.
     let clienteAutenticado = false;
+
+    // Quando o checkout pede login, voltamos para ele em vez de
+    // redirecionar para a área do cliente.
+    let retornoCheckout = false;
 
     // Guarda o papel da conta: cliente, funcionario ou dono.
     // Backend sem papel é tratado como cliente, como antes.
@@ -1708,6 +1733,14 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    // Checkout (loja/pedidos.js) pede para abrir o login e
+    // avisa que, depois de entrar, deve voltar para a compra.
+    document.addEventListener('dengo:abrir-login-checkout', () => {
+        retornoCheckout = true;
+        abrirModalClube();
+        mostrarLogin();
+    });
+
     // Configura os botões de abertura e fechamento.
     botaoAbrir.addEventListener('click', abrirModalClube);
     botaoFechar.addEventListener('click', fecharModalClube);
@@ -1822,6 +1855,17 @@ document.addEventListener('DOMContentLoaded', () => {
             // Atualiza o estado de autenticação.
             clienteAutenticado = true;
             papelCliente = resultado.cliente?.role || 'cliente';
+
+            // Voltando para o checkout: fecha o login e avisa a
+            // lojinha, sem sair da página. Só cliente compra;
+            // dono/funcionário seguem para a Central do lojista.
+            if (retornoCheckout && papelCliente === 'cliente') {
+                retornoCheckout = false;
+                fecharModalClube();
+                document.dispatchEvent(new CustomEvent('dengo:login-concluido'));
+                return;
+            }
+            retornoCheckout = false;
 
             // Redireciona cada papel para a sua área.
             window.location.href = paginaDaArea(papelCliente);

@@ -70,11 +70,15 @@
                     <strong id="total-carrinho">R$ 0,00</strong>
                 </div>
 
-                <button type="button" class="botao-finalizar" disabled>
+                <button type="button" class="botao-finalizar" id="botao-finalizar-pedido" disabled>
                     Finalizar pedido
                 </button>
 
-                <small>Catálogo demonstrativo. Nenhuma compra será realizada.</small>
+                <button type="button" class="link-texto botao-meus-pedidos" id="abrir-meus-pedidos">
+                    Meus pedidos
+                </button>
+
+                <small>Você só paga depois que a loja confirmar o pedido.</small>
             </div>
         </aside>
     </div>
@@ -89,6 +93,135 @@
             </button>
         </div>
     </div>
+
+    <!-- Checkout de pedidos reais da lojinha -->
+    <div class="fundo-checkout" id="fundo-checkout" aria-hidden="true">
+        <div class="conteudo-checkout" role="dialog" aria-modal="true" aria-labelledby="titulo-checkout">
+            <div class="cabecalho-checkout">
+                <div>
+                    <span class="eyebrow">LOJINHA DENGO DE PATA</span>
+                    <h2 id="titulo-checkout">Finalizar compra</h2>
+                </div>
+                <button type="button" id="fechar-checkout" aria-label="Fechar checkout">×</button>
+            </div>
+
+            <p class="mensagem-checkout" id="mensagem-checkout" role="status" aria-live="polite" hidden></p>
+
+            <section class="sucesso-pedido" id="sucesso-pedido" hidden>
+                <h3>Pedido recebido!</h3>
+                <p id="sucesso-pedido-detalhe"></p>
+                <p>Para a loja receber seu pedido agora, toque no botão abaixo e envie a mensagem já pronta no WhatsApp. Nada é enviado sem o seu clique.</p>
+                <a class="botao-whatsapp-pedido" id="enviar-pedido-whatsapp" href="#" target="_blank" rel="noopener noreferrer">
+                    Enviar pedido no WhatsApp
+                </a>
+                <div class="acoes-checkout">
+                    <button type="button" class="botao-secundario-checkout" id="sucesso-meus-pedidos">Ver meus pedidos</button>
+                    <button type="button" class="botao-secundario-checkout" id="sucesso-continuar">Continuar comprando</button>
+                </div>
+            </section>
+
+            <form id="formulario-checkout" novalidate>
+                <div class="grade-checkout">
+                    <div class="etapas-checkout">
+                        <fieldset class="etapa-checkout">
+                            <legend><span>01</span> Identificação</legend>
+                            <div id="checkout-identificacao" aria-live="polite">
+                                <p>Verificando sua conta…</p>
+                            </div>
+                            <button type="button" class="botao-secundario-checkout" id="checkout-entrar" hidden>
+                                Entrar ou criar conta
+                            </button>
+                        </fieldset>
+
+                        <fieldset class="etapa-checkout">
+                            <legend><span>02</span> Como quer receber?</legend>
+                            <label class="opcao-checkout">
+                                <input type="radio" name="recebimento" value="retirada" checked>
+                                <span><strong>Retirada na loja</strong><small id="checkout-retirada-info">Grátis, após a confirmação da loja.</small></span>
+                            </label>
+                            <label class="opcao-checkout">
+                                <input type="radio" name="recebimento" value="entrega">
+                                <span><strong>Entrega</strong><small>Frete calculado pelo CEP.</small></span>
+                            </label>
+
+                            <div id="campos-entrega" hidden>
+                                <div class="linha-cep">
+                                    <label for="checkout-cep">CEP *
+                                        <input id="checkout-cep" inputmode="numeric" autocomplete="postal-code" maxlength="9" placeholder="00000-000">
+                                    </label>
+                                    <button type="button" class="botao-secundario-checkout" id="cotar-entrega">Calcular frete</button>
+                                </div>
+                                <p class="resultado-frete" id="resultado-frete" aria-live="polite"></p>
+                                <div class="grade-endereco">
+                                    <label for="checkout-rua">Rua *
+                                        <input id="checkout-rua" autocomplete="street-address" maxlength="160">
+                                    </label>
+                                    <label for="checkout-numero">Número *
+                                        <input id="checkout-numero" autocomplete="address-line2" maxlength="20">
+                                    </label>
+                                    <label for="checkout-complemento">Complemento
+                                        <input id="checkout-complemento" maxlength="80">
+                                    </label>
+                                    <label for="checkout-bairro">Bairro *
+                                        <input id="checkout-bairro" maxlength="80">
+                                    </label>
+                                    <label for="checkout-cidade">Cidade *
+                                        <input id="checkout-cidade" autocomplete="address-level2" maxlength="80">
+                                    </label>
+                                </div>
+                            </div>
+                        </fieldset>
+
+                        <fieldset class="etapa-checkout">
+                            <legend><span>03</span> Pagamento</legend>
+                            <label class="opcao-checkout">
+                                <input type="radio" name="pagamento" value="pix_apos_confirmacao" checked>
+                                <span><strong>Pix após a loja confirmar</strong><small>A loja envia os dados do Pix na confirmação.</small></span>
+                            </label>
+                            <label class="opcao-checkout" id="opcao-pagar-retirada">
+                                <input type="radio" name="pagamento" value="pagar_na_retirada">
+                                <span><strong>Pagar na retirada</strong><small>Disponível somente para retirada na loja.</small></span>
+                            </label>
+                            <p class="nota-checkout">Nada é cobrado online agora. O pedido só é confirmado pela loja.</p>
+                            <label class="campo-observacoes" for="checkout-observacoes">Observações
+                                <textarea id="checkout-observacoes" rows="3" maxlength="500" placeholder="Algum cuidado especial com o pedido?"></textarea>
+                            </label>
+                        </fieldset>
+                    </div>
+
+                    <aside class="resumo-checkout" aria-labelledby="titulo-resumo-checkout">
+                        <h3 id="titulo-resumo-checkout">Resumo do pedido</h3>
+                        <div id="itens-resumo-checkout"></div>
+                        <dl>
+                            <div><dt>Produtos</dt><dd id="subtotal-checkout">R$ 0,00</dd></div>
+                            <div><dt>Frete</dt><dd id="frete-checkout">Grátis</dd></div>
+                            <div class="total-resumo-checkout"><dt>Total</dt><dd id="total-checkout">R$ 0,00</dd></div>
+                        </dl>
+                        <button type="submit" class="botao-enviar-pedido" id="enviar-pedido">Enviar pedido</button>
+                        <small>Ao enviar, o pedido entra como aguardando confirmação da loja.</small>
+                    </aside>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Meus pedidos do cliente -->
+    <div class="fundo-checkout" id="fundo-meus-pedidos" aria-hidden="true">
+        <div class="conteudo-checkout conteudo-meus-pedidos" role="dialog" aria-modal="true" aria-labelledby="titulo-meus-pedidos">
+            <div class="cabecalho-checkout">
+                <div>
+                    <span class="eyebrow">LOJINHA DENGO DE PATA</span>
+                    <h2 id="titulo-meus-pedidos">Meus pedidos</h2>
+                </div>
+                <button type="button" id="fechar-meus-pedidos" aria-label="Fechar meus pedidos">×</button>
+            </div>
+            <p class="mensagem-checkout" id="mensagem-meus-pedidos" role="status" aria-live="polite" hidden></p>
+            <div class="lista-meus-pedidos" id="lista-meus-pedidos" aria-live="polite">
+                <p>Carregando seus pedidos…</p>
+            </div>
+        </div>
+    </div>
+
     <!-- Janela de agendamento -->
     <div class="janela-agendamento" id="janela-agendamento" aria-hidden="true">
         <div class="conteudo-agendamento" role="dialog" aria-modal="true" aria-labelledby="titulo-agendamento">
@@ -572,6 +705,10 @@
                     <button class="filtro" data-categoria="Acessórios">
                         Acessórios
                     </button>
+
+                    <button class="filtro" data-categoria="Higiene">
+                        Higiene
+                    </button>
                 </div>
 
                 <label class="campo-busca">
@@ -586,7 +723,11 @@
 
             </div>
 
-            <!-- Produtos inseridos pelo JavaScript -->
+            <p class="estado-produtos" id="estado-produtos" aria-live="polite">
+                Carregando produtos da loja…
+            </p>
+
+            <!-- Produtos reais inseridos pelo JavaScript a partir da API -->
             <div class="grade-produtos" id="grade-produtos"></div>
 
             <p class="mensagem-vazia" id="mensagem-vazia" hidden>
@@ -1438,7 +1579,7 @@
 
                     <a
                         class="link-texto"
-                        href="https://wa.me/?text=Ol%C3%A1%21%20Quero%20conhecer%20este%20projeto%20fict%C3%ADcio."
+                        href="https://wa.me/5574981119595?text=Ol%C3%A1%21%20Quero%20conhecer%20a%20Dengo%20de%20Pata." data-whatsapp-loja
                         target="_blank"
                         rel="noopener noreferrer"
                     >
@@ -1535,5 +1676,6 @@
     <!-- Código principal do site. -->
     <script src="config.js"></script>
     <script src="script.js"></script>
+    <script src="loja/pedidos.js"></script>
 </body>
 </html>

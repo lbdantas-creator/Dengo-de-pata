@@ -28,6 +28,13 @@
 //   POST   /api/admin/funcionarios  (dono)
 //   PATCH  /api/admin/funcionarios/:id { ativo } (dono)
 //   GET    /api/admin/resumo        (dono)
+//   GET    /api/admin/pedidos?status=
+//   PATCH  /api/admin/pedidos/:id/status { status }
+//   POST   /api/entregas/cotar      { cep }
+//   GET    /api/entregas/config     { retirada, whatsapp_loja? }
+//   GET    /api/admin/entregas/areas
+//   POST/PATCH/DELETE /api/admin/entregas/areas[/:id] (dono)
+//   PATCH  /api/admin/entregas/retirada               (dono)
 // ==========================================================
 
 (function () {
@@ -403,8 +410,12 @@
 
         const textos = criarElemento('div');
         textos.appendChild(criarElemento('h4', null, produto.nome || 'Produto'));
+        const rotulosPara = {
+            caes: 'Cães', gatos: 'Gatos', caes_e_gatos: 'Cães e gatos'
+        };
         textos.appendChild(criarElemento('p', null,
-            [produto.marca, produto.categoria, produto.para, produto.tamanho_volume]
+            [produto.marca, produto.categoria,
+             rotulosPara[produto.para] || produto.para, produto.tamanho_volume]
                 .filter(Boolean).join(' · ')));
         textos.appendChild(criarElemento('p', null,
             formatarPreco(produto.preco_centavos)));
@@ -529,7 +540,9 @@
         document.getElementById('produto-nome').value = produto.nome || '';
         document.getElementById('produto-marca').value = produto.marca || '';
         document.getElementById('produto-categoria').value = produto.categoria || '';
-        document.getElementById('produto-para').value = produto.para || 'Cães e gatos';
+        const valoresPara = { caes: 'Cães', gatos: 'Gatos', caes_e_gatos: 'Cães e gatos' };
+        document.getElementById('produto-para').value =
+            valoresPara[produto.para] || produto.para || 'Cães e gatos';
         document.getElementById('produto-tamanho').value = produto.tamanho_volume || '';
         document.getElementById('produto-imagem').value = produto.imagem_url || '';
         document.getElementById('produto-estoque').value =
@@ -627,6 +640,481 @@
                 await carregarProdutos();
             } catch (erro) {
                 mostrarMensagem(erro.message, 'erro');
+            }
+        });
+    }
+
+    // ---------- Pedidos da lojinha ----------
+
+    let pedidosCache = [];
+
+    const ROTULOS_STATUS_PEDIDO = {
+        aguardando_confirmacao: 'Aguardando confirmação',
+        confirmado: 'Confirmado',
+        preparando: 'Preparando',
+        pronto_retirada: 'Pronto para retirada',
+        saiu_entrega: 'Saiu para entrega',
+        concluido: 'Concluído',
+        recusado: 'Recusado',
+        cancelado: 'Cancelado'
+    };
+
+    const ROTULOS_PAGAMENTO_PEDIDO = {
+        pix_apos_confirmacao: 'Pix após a loja confirmar',
+        pagar_na_retirada: 'Pagar na retirada'
+    };
+
+    function formatarCentavosEquipe(centavos) {
+        return (Number(centavos || 0) / 100).toLocaleString('pt-BR', {
+            style: 'currency', currency: 'BRL'
+        });
+    }
+
+    function enderecoPedidoTexto(endereco) {
+        if (!endereco) return '';
+        if (typeof endereco === 'string') return endereco;
+        return [
+            [endereco.rua, endereco.numero].filter(Boolean).join(', '),
+            endereco.complemento,
+            endereco.bairro,
+            endereco.cidade,
+            endereco.cep ? 'CEP ' + endereco.cep : null
+        ].filter(Boolean).join(' · ');
+    }
+
+    // Transições oferecidas na tela; o backend valida de novo.
+    function acoesDoPedido(pedido) {
+        const entrega = pedido.recebimento === 'entrega';
+        const mapa = {
+            aguardando_confirmacao: [
+                ['confirmado', 'Confirmar', 'botao'],
+                ['recusado', 'Recusar', 'botao perigo'],
+                ['cancelado', 'Cancelar', 'botao secundario']
+            ],
+            confirmado: [
+                ['preparando', 'Preparando', 'botao'],
+                ['cancelado', 'Cancelar', 'botao perigo']
+            ],
+            preparando: entrega
+                ? [['saiu_entrega', 'Saiu para entrega', 'botao'],
+                   ['cancelado', 'Cancelar', 'botao perigo']]
+                : [['pronto_retirada', 'Pronto para retirada', 'botao'],
+                   ['cancelado', 'Cancelar', 'botao perigo']],
+            pronto_retirada: [['concluido', 'Concluir', 'botao']],
+            saiu_entrega: [['concluido', 'Concluir', 'botao']]
+        };
+        return mapa[pedido.status] || [];
+    }
+
+    async function alterarStatusPedido(pedido, status) {
+        const rotulo = ROTULOS_STATUS_PEDIDO[status] || status;
+        const avisoEstoque = status === 'confirmado'
+            ? ' Confirmar baixa o estoque monitorado uma única vez.'
+            : (status === 'recusado' ? ' Recusar não altera o estoque.' : '');
+        if (!window.confirm(
+            'Marcar o pedido #' + pedido.id + ' como "' + rotulo + '"?' + avisoEstoque)) return;
+        try {
+            await chamarApi('/api/admin/pedidos/' + encodeURIComponent(pedido.id) + '/status', {
+                method: 'PATCH',
+                body: JSON.stringify({ status })
+            });
+            mostrarMensagem('Pedido #' + pedido.id + ' atualizado para "' + rotulo + '".', 'sucesso');
+            await Promise.all([carregarPedidosAdmin(), carregarPedidosAguardando()]);
+            carregarProdutos();
+        } catch (erro) {
+            mostrarMensagem(erro.message, 'erro');
+        }
+    }
+
+    function montarCartaoPedido(pedido) {
+        const cartao = criarElemento('article', 'item');
+        const cliente = pedido.cliente || {};
+
+        cartao.appendChild(criarElemento('h4', null,
+            'Pedido #' + pedido.id + ' — ' +
+            (cliente.full_name || cliente.nome || cliente.email || 'Cliente')));
+
+        const linhaStatus = criarElemento('p');
+        linhaStatus.append(
+            criarElemento('span', 'status status-' + (pedido.status || ''),
+                ROTULOS_STATUS_PEDIDO[pedido.status] || pedido.status || ''),
+            document.createTextNode('  ' + formatarDataHora(pedido.created_at || pedido.criado_em))
+        );
+        cartao.appendChild(linhaStatus);
+
+        const contato = [cliente.whatsapp, cliente.email].filter(Boolean).join(' · ');
+        if (contato) cartao.appendChild(criarElemento('p', null, 'Cliente: ' + contato));
+
+        const listaItens = criarElemento('ul', 'itens-pedido-admin');
+        (pedido.itens || []).forEach(item => {
+            const nome = item.nome || (item.produto && item.produto.nome) || 'Produto';
+            const detalhe = [item.marca, item.tamanho_volume].filter(Boolean).join(' · ');
+            const subtotal = item.subtotal_centavos !== undefined
+                ? item.subtotal_centavos
+                : (item.preco_centavos !== undefined
+                    ? item.preco_centavos * item.quantidade : null);
+            listaItens.appendChild(criarElemento('li', null,
+                item.quantidade + 'x ' + nome + (detalhe ? ' (' + detalhe + ')' : '') +
+                (subtotal === null || subtotal === undefined
+                    ? '' : ' — ' + formatarCentavosEquipe(subtotal))));
+        });
+        if (listaItens.children.length) cartao.appendChild(listaItens);
+
+        cartao.appendChild(criarElemento('p', null,
+            pedido.recebimento === 'entrega'
+                ? 'Entrega' + (enderecoPedidoTexto(pedido.endereco)
+                    ? ' · ' + enderecoPedidoTexto(pedido.endereco) : '')
+                : 'Retirada na loja'));
+        cartao.appendChild(criarElemento('p', null,
+            'Pagamento: ' + (ROTULOS_PAGAMENTO_PEDIDO[pedido.pagamento] ||
+                pedido.pagamento || 'A combinar')));
+        if (pedido.observacoes) {
+            cartao.appendChild(criarElemento('p', null, 'Observações: ' + pedido.observacoes));
+        }
+
+        const valores = [];
+        if (pedido.subtotal_centavos !== undefined && pedido.subtotal_centavos !== null) {
+            valores.push('Produtos ' + formatarCentavosEquipe(pedido.subtotal_centavos));
+        }
+        if (pedido.frete_centavos !== undefined && pedido.frete_centavos !== null) {
+            valores.push('Frete ' + (pedido.frete_centavos === 0
+                ? 'grátis' : formatarCentavosEquipe(pedido.frete_centavos)));
+        }
+        if (pedido.total_centavos !== undefined && pedido.total_centavos !== null) {
+            valores.push('Total ' + formatarCentavosEquipe(pedido.total_centavos));
+        }
+        if (valores.length) {
+            const linhaValores = criarElemento('p');
+            linhaValores.appendChild(criarElemento('strong', null, valores.join(' · ')));
+            cartao.appendChild(linhaValores);
+        }
+
+        const acoes = criarElemento('div', 'acoes');
+        acoesDoPedido(pedido).forEach(([status, texto, classe]) => {
+            const botao = criarElemento('button', classe, texto);
+            botao.type = 'button';
+            botao.addEventListener('click', () => alterarStatusPedido(pedido, status));
+            acoes.appendChild(botao);
+        });
+        if (acoes.children.length) cartao.appendChild(acoes);
+        return cartao;
+    }
+
+    function renderizarPedidosAdmin() {
+        const lista = document.getElementById('lista-pedidos-admin');
+        if (!lista) return;
+        const busca = (document.getElementById('busca-pedido').value || '')
+            .trim().toLowerCase();
+        const filtrados = pedidosCache.filter(pedido => {
+            if (!busca) return true;
+            const cliente = pedido.cliente || {};
+            return [String(pedido.id), cliente.full_name, cliente.nome,
+                cliente.email, cliente.whatsapp]
+                .filter(Boolean).join(' ').toLowerCase().includes(busca);
+        });
+        if (!filtrados.length) {
+            estadoVazio(lista, pedidosCache.length
+                ? 'Nenhum pedido encontrado para esta busca.'
+                : 'Nenhum pedido neste filtro ainda.');
+            return;
+        }
+        lista.replaceChildren(...filtrados.map(montarCartaoPedido));
+    }
+
+    async function carregarPedidosAdmin() {
+        const lista = document.getElementById('lista-pedidos-admin');
+        if (!lista) return;
+        estadoVazio(lista, 'Carregando pedidos…');
+        const status = document.getElementById('filtro-status-pedido').value;
+        try {
+            const resultado = await chamarApi(
+                '/api/admin/pedidos' + (status ? '?status=' + encodeURIComponent(status) : ''),
+                { method: 'GET' });
+            pedidosCache = resultado.pedidos || [];
+            renderizarPedidosAdmin();
+        } catch (erro) {
+            estadoVazio(lista, 'Não foi possível carregar os pedidos: ' + erro.message);
+        }
+    }
+
+    // Indicador e bloco da Visão geral: só aguardando confirmação.
+    async function carregarPedidosAguardando() {
+        const caixa = document.getElementById('pedidos-aguardando');
+        try {
+            const resultado = await chamarApi(
+                '/api/admin/pedidos?status=aguardando_confirmacao', { method: 'GET' });
+            const pedidos = resultado.pedidos || [];
+            definirIndicador('indicador-pedidos', pedidos.length);
+            if (!caixa) return;
+            if (!pedidos.length) {
+                estadoVazio(caixa, 'Nenhum pedido aguardando a loja.');
+                return;
+            }
+            caixa.replaceChildren(...pedidos.slice(0, 5).map(pedido => {
+                const cliente = pedido.cliente || {};
+                const linha = criarElemento('div', 'registro');
+                const textos = criarElemento('div');
+                textos.appendChild(criarElemento('strong', null,
+                    'Pedido #' + pedido.id + ' — ' +
+                    (cliente.full_name || cliente.nome || 'Cliente')));
+                textos.appendChild(criarElemento('p', null,
+                    (pedido.recebimento === 'entrega' ? 'Entrega' : 'Retirada') +
+                    (pedido.total_centavos !== undefined && pedido.total_centavos !== null
+                        ? ' · ' + formatarCentavosEquipe(pedido.total_centavos) : '')));
+                linha.appendChild(textos);
+                return linha;
+            }));
+        } catch (erro) {
+            definirIndicador('indicador-pedidos', null);
+            if (caixa) estadoVazio(caixa, 'Não foi possível carregar os pedidos.');
+        }
+    }
+
+    const buscaPedido = document.getElementById('busca-pedido');
+    if (buscaPedido) buscaPedido.addEventListener('input', renderizarPedidosAdmin);
+    const filtroStatusPedido = document.getElementById('filtro-status-pedido');
+    if (filtroStatusPedido) filtroStatusPedido.addEventListener('change', carregarPedidosAdmin);
+    const botaoFiltrarPedidos = document.getElementById('botao-filtrar-pedidos');
+    if (botaoFiltrarPedidos) botaoFiltrarPedidos.addEventListener('click', carregarPedidosAdmin);
+
+    // ---------- Entregas: retirada, áreas e simulação ----------
+
+    let areasEntregaCache = [];
+
+    function areaAtiva(area) {
+        return area.ativo !== false && area.ativa !== false;
+    }
+
+    function prefixoArea(area) {
+        return area.prefixo_cep || area.prefixo || '';
+    }
+
+    async function carregarConfigRetirada() {
+        const consulta = document.getElementById('retirada-consulta');
+        try {
+            const resultado = await chamarApi('/api/entregas/config', { method: 'GET' });
+            const retirada = resultado.retirada || {};
+            const campoAtiva = document.getElementById('retirada-ativa');
+            const campoOrientacao = document.getElementById('retirada-orientacao');
+            if (campoAtiva) campoAtiva.value = retirada.ativa === false ? 'false' : 'true';
+            if (campoOrientacao) campoOrientacao.value = retirada.orientacao || '';
+            if (consulta) {
+                consulta.replaceChildren(
+                    criarElemento('p', null,
+                        retirada.ativa === false
+                            ? 'Retirada desativada no momento.'
+                            : 'Retirada ativa · grátis.'),
+                    criarElemento('p', null,
+                        retirada.orientacao || 'Aguardar a confirmação da loja para retirar.')
+                );
+            }
+        } catch (erro) {
+            if (consulta) {
+                estadoVazio(consulta, 'Não foi possível carregar a retirada: ' + erro.message);
+            }
+        }
+    }
+
+    const formularioRetirada = document.getElementById('formulario-retirada');
+    if (formularioRetirada) {
+        formularioRetirada.addEventListener('submit', async evento => {
+            evento.preventDefault();
+            try {
+                await chamarApi('/api/admin/entregas/retirada', {
+                    method: 'PATCH',
+                    body: JSON.stringify({
+                        ativa: document.getElementById('retirada-ativa').value === 'true',
+                        orientacao: document.getElementById('retirada-orientacao').value.trim() || null
+                    })
+                });
+                mostrarMensagem('Retirada atualizada.', 'sucesso');
+                await carregarConfigRetirada();
+            } catch (erro) {
+                mostrarMensagem(erro.message, 'erro');
+            }
+        });
+    }
+
+    function montarCartaoArea(area) {
+        const cartao = criarElemento('article', 'item');
+        cartao.appendChild(criarElemento('h4', null, area.nome || 'Área de entrega'));
+        cartao.appendChild(criarElemento('p', null,
+            'CEP começando com ' + prefixoArea(area) +
+            ' · ' + (Number(area.frete_centavos || 0) === 0
+                ? 'frete grátis'
+                : 'frete de ' + formatarCentavosEquipe(area.frete_centavos)) +
+            (area.prazo_min ? ' · prazo de ' + area.prazo_min + ' min' : '') +
+            (areaAtiva(area) ? ' · Ativa' : ' · Desativada')));
+
+        // Funcionário só consulta: sem botões de edição.
+        if (areaEsperada !== 'dono') return cartao;
+
+        const acoes = criarElemento('div', 'acoes');
+        const botaoEditar = criarElemento('button', 'botao secundario', 'Editar');
+        botaoEditar.type = 'button';
+        botaoEditar.addEventListener('click', () => preencherFormularioArea(area));
+        acoes.appendChild(botaoEditar);
+
+        if (areaAtiva(area)) {
+            const botaoDesativar = criarElemento('button', 'botao perigo', 'Desativar');
+            botaoDesativar.type = 'button';
+            botaoDesativar.addEventListener('click', async () => {
+                if (!window.confirm('Desativar a área "' + (area.nome || '') + '"?')) return;
+                try {
+                    await chamarApi('/api/admin/entregas/areas/' + encodeURIComponent(area.id), {
+                        method: 'DELETE'
+                    });
+                    mostrarMensagem('Área desativada.', 'sucesso');
+                    await carregarAreasEntrega();
+                } catch (erro) {
+                    mostrarMensagem(erro.message, 'erro');
+                }
+            });
+            acoes.appendChild(botaoDesativar);
+        }
+        cartao.appendChild(acoes);
+        return cartao;
+    }
+
+    async function carregarAreasEntrega() {
+        const lista = document.getElementById('lista-areas-entrega');
+        if (!lista) return;
+        estadoVazio(lista, 'Carregando áreas de entrega…');
+        try {
+            const resultado = await chamarApi('/api/admin/entregas/areas', { method: 'GET' });
+            areasEntregaCache = resultado.areas || resultado || [];
+            if (!areasEntregaCache.length) {
+                estadoVazio(lista, 'Nenhuma área de entrega cadastrada ainda.');
+                return;
+            }
+            lista.replaceChildren(...areasEntregaCache.map(montarCartaoArea));
+        } catch (erro) {
+            estadoVazio(lista, 'Não foi possível carregar as áreas: ' + erro.message);
+        }
+    }
+
+    function limparFormularioArea() {
+        const formulario = document.getElementById('formulario-area-entrega');
+        if (!formulario) return;
+        formulario.reset();
+        formulario.hidden = true;
+        document.getElementById('area-id').value = '';
+        document.getElementById('titulo-formulario-area').textContent = 'Nova área';
+        document.getElementById('botao-salvar-area').textContent = 'Salvar área';
+        document.getElementById('area-prazo').value = 60;
+        document.getElementById('area-ativa').checked = true;
+    }
+
+    function preencherFormularioArea(area) {
+        const formulario = document.getElementById('formulario-area-entrega');
+        if (!formulario) return;
+        formulario.hidden = false;
+        document.getElementById('titulo-formulario-area').textContent = 'Editar área';
+        document.getElementById('area-id').value = area.id;
+        document.getElementById('area-nome').value = area.nome || '';
+        document.getElementById('area-prefixo').value = prefixoArea(area);
+        document.getElementById('area-tipo-frete').value =
+            Number(area.frete_centavos || 0) === 0 ? 'gratis' : 'fixo';
+        document.getElementById('area-valor-frete').value =
+            area.frete_centavos === null || area.frete_centavos === undefined
+                ? '' : (area.frete_centavos / 100).toFixed(2);
+        document.getElementById('area-prazo').value = area.prazo_min || 60;
+        document.getElementById('area-ativa').checked = areaAtiva(area);
+        document.getElementById('botao-salvar-area').textContent = 'Salvar alterações';
+        formulario.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        document.getElementById('area-nome').focus();
+    }
+
+    const formularioArea = document.getElementById('formulario-area-entrega');
+    if (formularioArea) {
+        document.getElementById('botao-nova-area').addEventListener('click', () => {
+            limparFormularioArea();
+            formularioArea.hidden = false;
+            document.getElementById('area-nome').focus();
+        });
+        document.getElementById('botao-cancelar-area')
+            .addEventListener('click', limparFormularioArea);
+
+        formularioArea.addEventListener('submit', async evento => {
+            evento.preventDefault();
+            const id = document.getElementById('area-id').value;
+            const nome = document.getElementById('area-nome').value.trim();
+            const prefixo = document.getElementById('area-prefixo').value.replace(/\D/g, '');
+            const tipoFrete = document.getElementById('area-tipo-frete').value;
+            const prazo = Number(document.getElementById('area-prazo').value);
+            let freteCentavos = 0;
+            if (tipoFrete === 'fixo') {
+                const valor = Number(
+                    document.getElementById('area-valor-frete').value.replace(',', '.'));
+                if (!Number.isFinite(valor) || valor < 0) {
+                    mostrarMensagem('Informe um valor de frete válido.', 'erro');
+                    return;
+                }
+                freteCentavos = Math.round(valor * 100);
+            }
+            if (!nome || prefixo.length < 2 || prefixo.length > 8 ||
+                !Number.isInteger(prazo) || prazo <= 0) {
+                mostrarMensagem(
+                    'Informe nome, prefixo do CEP (2 a 8 dígitos) e prazo válido.', 'erro');
+                return;
+            }
+            try {
+                await chamarApi(
+                    id ? '/api/admin/entregas/areas/' + encodeURIComponent(id)
+                       : '/api/admin/entregas/areas',
+                    {
+                        method: id ? 'PATCH' : 'POST',
+                        body: JSON.stringify({
+                            nome,
+                            prefixo_cep: prefixo,
+                            frete_centavos: freteCentavos,
+                            prazo_min: prazo,
+                            ativo: document.getElementById('area-ativa').checked
+                        })
+                    });
+                mostrarMensagem(id ? 'Área atualizada.' : 'Área cadastrada.', 'sucesso');
+                limparFormularioArea();
+                await carregarAreasEntrega();
+            } catch (erro) {
+                mostrarMensagem(erro.message, 'erro');
+            }
+        });
+    }
+
+    const formularioSimularCep = document.getElementById('formulario-simular-cep');
+    if (formularioSimularCep) {
+        const campoSimularCep = document.getElementById('simular-cep');
+        campoSimularCep.addEventListener('input', () => {
+            const digitos = campoSimularCep.value.replace(/\D/g, '').slice(0, 8);
+            campoSimularCep.value = digitos.length > 5
+                ? digitos.slice(0, 5) + '-' + digitos.slice(5) : digitos;
+        });
+        formularioSimularCep.addEventListener('submit', async evento => {
+            evento.preventDefault();
+            const cep = campoSimularCep.value.replace(/\D/g, '');
+            const caixa = document.getElementById('resultado-simulacao-cep');
+            if (cep.length !== 8) {
+                caixa.textContent = 'Informe um CEP válido com 8 dígitos.';
+                campoSimularCep.focus();
+                return;
+            }
+            caixa.textContent = 'Calculando frete…';
+            try {
+                const resultado = await chamarApi('/api/entregas/cotar', {
+                    method: 'POST',
+                    body: JSON.stringify({ cep })
+                });
+                caixa.textContent = resultado.atende
+                    ? 'Atende' + (resultado.area && resultado.area.nome
+                        ? ' (' + resultado.area.nome + ')' : '') + ': ' +
+                        (Number(resultado.frete_centavos || 0) === 0
+                            ? 'frete grátis'
+                            : 'frete de ' + formatarCentavosEquipe(resultado.frete_centavos)) +
+                        (resultado.prazo_min
+                            ? ', prazo estimado de ' + resultado.prazo_min + ' min' : '') + '.'
+                    : (resultado.mensagem || 'Ainda não entregamos nesse CEP.');
+            } catch (erro) {
+                caixa.textContent = 'Não foi possível calcular o frete: ' + erro.message;
             }
         });
     }
@@ -804,6 +1292,10 @@
         if (!(await verificarAcesso())) return;
         carregarAgenda();
         carregarProdutos();
+        carregarPedidosAdmin();
+        carregarPedidosAguardando();
+        carregarConfigRetirada();
+        carregarAreasEntrega();
         if (areaEsperada === 'dono') {
             carregarResumo();
             carregarClientesDosAgendamentos();

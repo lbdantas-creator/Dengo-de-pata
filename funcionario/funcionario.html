@@ -28,6 +28,7 @@
                 <button type="button" data-secao-alvo="produtos" aria-pressed="false"><span class="numero" aria-hidden="true">02</span> Produtos e estoque</button>
                 <button type="button" data-secao-alvo="pedidos" aria-pressed="false"><span class="numero" aria-hidden="true">03</span> Pedidos</button>
                 <button type="button" data-secao-alvo="servicos" aria-pressed="false"><span class="numero" aria-hidden="true">04</span> Serviços</button>
+                <button type="button" data-secao-alvo="entregas" aria-pressed="false"><span class="numero" aria-hidden="true">05</span> Entregas</button>
             </div>
             <footer class="sidebar-rodape">
                 <strong id="nome-usuario">Carregando…</strong>
@@ -61,7 +62,7 @@
             <!-- 01 · Visão geral -->
             <section data-secao="visao">
                 <div class="indicadores">
-                    <article><span>Pedidos pendentes</span><strong id="indicador-pedidos">—</strong><small>Pedidos ainda em breve</small></article>
+                    <article><span>Pedidos pendentes</span><strong id="indicador-pedidos">—</strong><small>Aguardando confirmação</small></article>
                     <article><span>Produtos na vitrine</span><strong id="indicador-produtos-vitrine">—</strong><small>Produtos publicados</small></article>
                     <article><span>Clientes ativos</span><strong id="indicador-clientes">—</strong><small>Visível para a gestão</small></article>
                     <article><span>Clube Grátis</span><strong id="indicador-clube-gratis">—</strong><small>Planos ainda em breve</small></article>
@@ -72,8 +73,9 @@
                 <div class="par">
                     <section class="cartao">
                         <h3>Pedidos que aguardam a loja</h3>
-                        <p><span class="selo-em-breve">Em breve</span></p>
-                        <p>A área de pedidos entra quando o backend de pedidos estiver pronto. Nenhum pedido é inventado aqui.</p>
+                        <div id="pedidos-aguardando" aria-live="polite">
+                            <p class="estado">Carregando pedidos…</p>
+                        </div>
                         <button type="button" class="botao" data-ir-secao="pedidos">Ver pedidos</button>
                     </section>
                     <section class="cartao">
@@ -208,27 +210,33 @@
                     </div>
                 </div>
             </section>
-            <!-- 03 · Pedidos (aguardando backend) -->
+            <!-- 03 · Pedidos reais da lojinha -->
             <section data-secao="pedidos" hidden>
                 <div class="cartao">
                     <h3>Pedidos da loja</h3>
-                    <p><span class="selo-em-breve">Em breve · aguardando backend</span></p>
-                    <p>Quando os pedidos entrarem, confirmar um pedido vai baixar o estoque monitorado uma única vez, e recusar não altera o estoque. Por enquanto, nenhum pedido real é recebido por aqui.</p>
-                    <div class="filtros" aria-hidden="true">
-                        <label>Buscar pedido
-                            <input type="search" placeholder="Nome do cliente ou número do pedido" disabled>
+                    <p>Confirmar um pedido baixa o estoque monitorado uma única vez. Recusar não altera o estoque.</p>
+                    <div class="filtros">
+                        <label for="busca-pedido">Buscar pedido
+                            <input type="search" id="busca-pedido" placeholder="Nome do cliente ou número do pedido">
                         </label>
-                        <label>Situação
-                            <select disabled>
-                                <option>Todos</option>
-                                <option>Aguardando a loja</option>
-                                <option>Confirmados</option>
-                                <option>Recusados</option>
+                        <label for="filtro-status-pedido">Situação
+                            <select id="filtro-status-pedido">
+                                <option value="">Todas</option>
+                                <option value="aguardando_confirmacao">Aguardando confirmação</option>
+                                <option value="confirmado">Confirmado</option>
+                                <option value="preparando">Preparando</option>
+                                <option value="pronto_retirada">Pronto para retirada</option>
+                                <option value="saiu_entrega">Saiu para entrega</option>
+                                <option value="concluido">Concluído</option>
+                                <option value="recusado">Recusado</option>
+                                <option value="cancelado">Cancelado</option>
                             </select>
                         </label>
                     </div>
-                    <p class="estado">Nenhum pedido para mostrar ainda.</p>
-                    <p class="nota">Os agendamentos de serviços já funcionam na Visão geral. Pedidos de produtos são a próxima etapa.</p>
+                    <p><button class="botao secundario" id="botao-filtrar-pedidos" type="button">Atualizar pedidos</button></p>
+                    <div class="lista" id="lista-pedidos-admin" aria-live="polite">
+                        <p class="estado">Carregando pedidos…</p>
+                    </div>
                 </div>
             </section>
             <!-- 04 · Serviços (consulta; edição aguardando backend) -->
@@ -288,6 +296,35 @@
                     </form>
                     <p class="nota" id="nota-servicos">Consulta apenas: a edição de serviços e preços é da gestão, quando o backend de serviços estiver pronto. Táxi Pet e Hospedagem entram depois, porque precisam de endereços e período.</p>
                 </div>
+            </section>
+            <!-- 05 · Entregas (consulta para a equipe) -->
+            <section data-secao="entregas" hidden>
+                <div class="par">
+                    <div class="cartao">
+                        <h3>Retirada na loja</h3>
+                        <div id="retirada-consulta" aria-live="polite">
+                            <p class="estado">Carregando configuração de retirada…</p>
+                        </div>
+                        <h3>Simular por CEP</h3>
+                        <form id="formulario-simular-cep" class="grade-form">
+                            <label for="simular-cep">CEP
+                                <input id="simular-cep" inputmode="numeric" maxlength="9" placeholder="00000-000" required>
+                            </label>
+                            <div class="inteiro acoes-form">
+                                <button type="submit" class="botao secundario">Calcular frete</button>
+                            </div>
+                        </form>
+                        <p class="estado" id="resultado-simulacao-cep" aria-live="polite"></p>
+                    </div>
+                    <div class="cartao">
+                        <h3>Áreas de entrega</h3>
+                        <p>Consulta das faixas por prefixo de CEP. Quem altera áreas e retirada é a gestão.</p>
+                        <div class="lista" id="lista-areas-entrega" aria-live="polite">
+                            <p class="estado">Carregando áreas de entrega…</p>
+                        </div>
+                    </div>
+                </div>
+                <p class="nota">Você pode consultar e simular o frete para atender o cliente; alterações são feitas pela área do dono.</p>
             </section>
             </div>
         </main>
