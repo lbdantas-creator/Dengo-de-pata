@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Termos de uso da Dengo de Pata: serviços, preços por porte, agendamento, pedidos, retirada, entrega e pagamento.">
+    <title>Termos de uso | Dengo de Pata</title>
+    <link rel="icon" type="image/png" href="img/favicon.png">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap');
+
+        :root {
+            --color-cream: #f8f5ed;
+            --color-beige: #eeeade;
+            --color-green: #465f4e;
+            --color-dark-green: #354d3e;
+            --color-brown: #493e35;
+            --color-white: #ffffff;
+            --color-border: #d8d2c5;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'DM Sans', sans-serif;
+            background-color: var(--color-cream);
+            color: var(--color-brown);
+            line-height: 1.8;
+            font-size: 15px;
+        }
+
+        a {
+            color: var(--color-green);
+            font-weight: 700;
+            text-decoration: underline;
+            text-underline-offset: 2px;
+        }
+
+        a:hover {
+            color: var(--color-dark-green);
+        }
+
+        .topo-pagina {
+            padding: 28px max(6%, calc((100vw - 860px) / 2));
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 16px;
+            border-bottom: 1px solid var(--color-border);
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            color: var(--color-green);
+            text-decoration: none;
+        }
+
+        .imagem-logo {
+            width: 44px;
+            height: 44px;
+            object-fit: contain;
+            flex-shrink: 0;
+        }
+
+        .texto-logo {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .texto-logo strong {
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: 28px;
+            font-weight: 600;
+            line-height: 1;
+        }
+
+        .texto-logo strong span {
+            color: #b77d5b;
+        }
+
+        .texto-logo small {
+            font-size: 10px;
+            margin-top: 4px;
+            color: #81776c;
+        }
+
+        .voltar-loja {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            min-height: 44px;
+            padding: 10px 18px;
+            border: 1px solid var(--color-green);
+            border-radius: 999px;
+            color: var(--color-green);
+            text-decoration: none;
+            font-size: 13px;
+        }
+
+        .voltar-loja:hover {
+            background: var(--color-green);
+            color: var(--color-cream);
+        }
+
+        .voltar-loja svg {
+            width: 16px;
+            height: 16px;
+            flex-shrink: 0;
+        }
+
+        .conteudo-pagina {
+            max-width: 860px;
+            margin: 0 auto;
+            padding: 48px 6% 64px;
+        }
+
+        .identificacao-pagina {
+            color: var(--color-green);
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 1.5px;
+        }
+
+        h1 {
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: clamp(38px, 7vw, 54px);
+            font-weight: 500;
+            line-height: 1.1;
+            margin: 10px 0 14px;
+        }
+
+        .resumo-pagina {
+            max-width: 640px;
+            color: #6f6357;
+            margin-bottom: 12px;
+        }
+
+        .atualizacao-pagina {
+            color: #81776c;
+            font-size: 13px;
+            margin-bottom: 36px;
+        }
+
+        h2 {
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: clamp(26px, 5vw, 32px);
+            font-weight: 600;
+            line-height: 1.2;
+            color: var(--color-dark-green);
+            margin: 38px 0 12px;
+        }
+
+        p {
+            margin-bottom: 14px;
+        }
+
+        ul {
+            margin: 0 0 16px 20px;
+        }
+
+        li {
+            margin-bottom: 8px;
+        }
+
+        .caixa-destaque {
+            background: var(--color-beige);
+            border: 1px solid var(--color-border);
+            border-radius: 8px;
+            padding: 20px 22px;
+            margin: 20px 0;
+        }
+
+        .caixa-destaque p:last-child {
+            margin-bottom: 0;
+        }
+
+        .completar {
+            background: #f5e6df;
+            border-radius: 4px;
+            padding: 1px 6px;
+            color: #8f5743;
+            font-weight: 600;
+        }
+
+        .rodape-pagina {
+            padding: 36px max(6%, calc((100vw - 860px) / 2));
+            background: var(--color-dark-green);
+            color: var(--color-cream);
+            font-size: 13px;
+        }
+
+        .rodape-pagina nav {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px 26px;
+            margin-bottom: 16px;
+        }
+
+        .rodape-pagina a {
+            color: var(--color-cream);
+        }
+
+        .rodape-pagina p {
+            color: rgba(248, 245, 237, .75);
+            margin-bottom: 0;
+        }
+
+        .tabela-precos {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 16px 0 20px;
+            background: var(--color-white);
+            border: 1px solid var(--color-border);
+            border-radius: 8px;
+            overflow: hidden;
+            font-size: 14px;
+        }
+
+        .tabela-precos caption {
+            text-align: left;
+            padding: 14px 16px 6px;
+            color: #6f6357;
+            font-size: 13px;
+        }
+
+        .tabela-precos th,
+        .tabela-precos td {
+            padding: 10px 16px;
+            text-align: left;
+            border-top: 1px solid var(--color-border);
+        }
+
+        .tabela-precos thead th {
+            background: var(--color-beige);
+            border-top: none;
+            color: var(--color-dark-green);
+        }
+
+        .tabela-precos td:not(:first-child),
+        .tabela-precos th:not(:first-child) {
+            text-align: right;
+            white-space: nowrap;
+        }
+
+        @media (max-width: 640px) {
+            .tabela-precos th,
+            .tabela-precos td {
+                padding: 9px 10px;
+                font-size: 13px;
+            }
+        }
+
+        @media (max-width: 640px) {
+            body {
+                font-size: 14px;
+            }
+
+            .topo-pagina {
+                padding-top: 20px;
+                padding-bottom: 20px;
+            }
+
+            .conteudo-pagina {
+                padding-top: 36px;
+                padding-bottom: 48px;
+            }
+
+            .caixa-destaque {
+                padding: 16px 18px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <header class="topo-pagina">
+        <a href="index.html" class="logo" aria-label="Dengo de Pata - Página inicial">
+            <img src="img/logo.png" alt="Dengo de Pata" class="imagem-logo">
+            <span class="texto-logo">
+                <strong>dengo de pata<span>.</span></strong>
+                <small>Cuidado que abraça.</small>
+            </span>
+        </a>
+
+        <a href="index.html" class="voltar-loja">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+            Voltar para a loja
+        </a>
+    </header>
+
+    <main class="conteudo-pagina">
+        <span class="identificacao-pagina">Dengo de Pata</span>
+        <h1>Termos de uso</h1>
+        <p class="resumo-pagina">
+            Estes termos explicam como funcionam a conta, os serviços
+            de cuidado, os agendamentos e as compras na lojinha da
+            Dengo de Pata, em Salvador, Bahia. Ao criar sua conta ou
+            fazer um pedido, você concorda com o que está aqui.
+        </p>
+        <p class="atualizacao-pagina">
+            Última atualização: <span class="completar">[completar: data da última atualização]</span>
+        </p>
+
+        <h2>Quem é a loja</h2>
+        <ul>
+            <li>Razão social e CNPJ: <span class="completar">[completar: razão social e CNPJ da loja]</span></li>
+            <li>Endereço completo: <span class="completar">[completar: endereço completo da loja]</span></li>
+            <li>E-mail oficial: <span class="completar">[completar: e-mail oficial da loja]</span></li>
+            <li>WhatsApp da loja: <a href="https://wa.me/5574981119595" target="_blank" rel="noopener noreferrer">+55 74 98111-9595</a></li>
+            <li>Retirada de pedidos: Shopping Barra, Salvador <span class="completar">[completar: loja, piso ou ponto exato de retirada no Shopping Barra]</span></li>
+        </ul>
+
+        <h2>Sua conta</h2>
+        <p>
+            Para agendar e comprar pelo site, você cria uma conta com
+            nome, CPF, e-mail, WhatsApp e senha, e cadastra os dados do
+            seu pet. Mantenha essas informações atualizadas: é por elas
+            que a loja confirma agendamentos e pedidos. A senha é
+            pessoal, não compartilhe com outras pessoas. Se esquecer a
+            senha, use o link “Esqueci minha senha” na tela de entrada
+            e criaremos uma nova pelo link enviado ao seu e-mail. Como
+            os seus dados são tratados está na
+            <a href="privacidade.html">Política de privacidade</a>.
+        </p>
+
+        <h2>Serviços e preços por porte</h2>
+        <p>
+            Os cuidados têm preço conforme o porte do pet (pequeno,
+            médio ou grande), como na tabela abaixo. Os valores atuais
+            e a duração de cada serviço são os mostrados no site no
+            momento do agendamento; se algum valor mudar depois, vale
+            o preço confirmado com você.
+        </p>
+
+        <table class="tabela-precos">
+            <caption>Preços base por porte do pet, em reais.</caption>
+            <thead>
+                <tr>
+                    <th scope="col">Serviço</th>
+                    <th scope="col">Pequeno</th>
+                    <th scope="col">Médio</th>
+                    <th scope="col">Grande</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td>Banho</td><td>R$ 45</td><td>R$ 60</td><td>R$ 75</td></tr>
+                <tr><td>Tosa</td><td>R$ 60</td><td>R$ 75</td><td>R$ 90</td></tr>
+                <tr><td>Banho e tosa</td><td>R$ 85</td><td>R$ 105</td><td>R$ 125</td></tr>
+                <tr><td>Tosa higiênica</td><td>R$ 35</td><td>R$ 45</td><td>R$ 55</td></tr>
+                <tr><td>Hidratação e estética</td><td>R$ 50</td><td>R$ 65</td><td>R$ 80</td></tr>
+                <tr><td>Creche (diária)</td><td>R$ 60</td><td>R$ 70</td><td>R$ 80</td></tr>
+            </tbody>
+        </table>
+
+        <ul>
+            <li>Consulta veterinária: R$ 120, valor único para qualquer porte.</li>
+            <li>Vacinação: a partir de R$ 80, conforme a vacina aplicada.</li>
+            <li>Adestramento: R$ 100 por sessão.</li>
+        </ul>
+        <p>
+            Se durante o atendimento a equipe perceber que o porte ou
+            a condição do pet pede um cuidado diferente do agendado, a
+            loja conversa com você antes de qualquer mudança de preço.
+        </p>
+
+        <h2>Agendamento e cancelamento</h2>
+        <ul>
+            <li>Os agendamentos acontecem de segunda a sábado, das 8h às 18h, nos horários livres mostrados no site.</li>
+            <li>Ao agendar, o pedido de horário fica aguardando a confirmação da loja, que avisa você pelo WhatsApp.</li>
+            <li>Você pode cancelar ou remarcar sem custo até 2 horas antes do horário marcado, pelo site ou pelo WhatsApp da loja.</li>
+            <li>Cancelamentos com menos de 2 horas de antecedência e faltas sem aviso podem limitar novos agendamentos, porque o horário fica reservado para o seu pet.</li>
+            <li>Chegue com alguns minutos de antecedência e avise a equipe sobre qualquer cuidado especial, alergia, medicamento ou comportamento do pet.</li>
+        </ul>
+
+        <h2>Pedidos na lojinha</h2>
+        <p>
+            Ao finalizar uma compra, o pedido fica aguardando a
+            confirmação da loja. A equipe confere o estoque de verdade
+            antes de confirmar: se algum item tiver acabado, a loja
+            fala com você pelo WhatsApp para trocar, aguardar reposição
+            ou cancelar aquele item, sem cobrança pelo que não for
+            entregue. O pedido só é separado depois dessa confirmação.
+        </p>
+
+        <h2>Retirada no Shopping Barra</h2>
+        <p>
+            Na retirada, você busca o pedido no Shopping Barra, em
+            Salvador, depois que a loja avisar pelo WhatsApp que está
+            pronto. A retirada não tem custo de frete.
+            <span class="completar">[completar: dias e horários de retirada e prazo para buscar o pedido]</span>
+        </p>
+
+        <h2>Entrega por CEP</h2>
+        <p>
+            Na entrega, o frete é calculado pelo CEP do endereço
+            informado e mostrado para você antes de confirmar o
+            pedido, junto com a estimativa de prazo da sua região de
+            Salvador. Confira o endereço e o CEP com atenção: se o
+            endereço estiver errado ou não houver quem receba, a loja
+            combina com você uma nova entrega, que pode ter novo frete.
+        </p>
+
+        <h2>Pagamento</h2>
+        <p>
+            O site não cobra nada na hora da compra. O pagamento é
+            feito por Pix depois que a loja confirmar o pedido e o
+            estoque, ou na retirada, no momento de buscar. A loja
+            informa a chave Pix e o valor final, já com o frete quando
+            houver entrega, na conversa de confirmação pelo WhatsApp.
+        </p>
+
+        <h2>Trocas e devoluções</h2>
+        <p>
+            Se um produto chegar com defeito ou diferente do pedido,
+            fale com a loja pelo WhatsApp assim que perceber, para
+            combinarmos a troca ou a devolução.
+            <span class="completar">[completar: regras e prazos de troca e devolução que a loja adota]</span>
+        </p>
+
+        <h2>Uso do site</h2>
+        <p>
+            Use o site apenas para cuidar do seu pet e comprar para
+            ele. Não tente acessar contas de outras pessoas, alterar
+            preços ou atrapalhar o funcionamento da loja. A loja pode
+            suspender contas usadas de forma abusiva ou fraudulenta.
+        </p>
+
+        <h2>Mudanças nestes termos</h2>
+        <p>
+            Se estes termos mudarem, a nova versão fica publicada
+            nesta mesma página, com a data de atualização no topo, e
+            vale para os agendamentos e pedidos feitos depois da
+            mudança. Dúvidas sobre qualquer ponto daqui: fale com a
+            loja pelo WhatsApp
+            <a href="https://wa.me/5574981119595" target="_blank" rel="noopener noreferrer">+55 74 98111-9595</a>.
+        </p>
+    </main>
+
+    <footer class="rodape-pagina">
+        <nav aria-label="Páginas da loja">
+            <a href="index.html">Voltar para a loja</a>
+            <a href="privacidade.html">Política de privacidade</a>
+            <a href="termos.html">Termos de uso</a>
+            <a href="https://wa.me/5574981119595" target="_blank" rel="noopener noreferrer">WhatsApp da loja</a>
+        </nav>
+        <p>Dengo de Pata, Salvador, Bahia. Cuidado que abraça.</p>
+    </footer>
+</body>
+</html>

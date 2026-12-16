@@ -2831,6 +2831,11 @@ document.addEventListener('DOMContentLoaded', () => {
     // Identifica qual tela está sendo exibida.
     let modoAtual = 'cadastro';
 
+    // Token do link de recuperação recebido por e-mail.
+    // Fica só na memória desta página: nunca é guardado em
+    // localStorage nem em cookie pelo site.
+    let tokenRecuperacao = '';
+
     // Guarda o estado de autenticação do cliente.
     let clienteAutenticado = false;
 
@@ -2936,6 +2941,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 >
             </div>
 
+            <div class="linha-esqueci-senha">
+                <button type="button" class="link-esqueci-senha" id="abrir-esqueci-senha">
+                    Esqueci minha senha
+                </button>
+            </div>
+
             <button type="submit" class="botao-cadastro-clube">
                 Entrar na minha conta
                 <span aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg></span>
@@ -2952,18 +2963,160 @@ document.addEventListener('DOMContentLoaded', () => {
 
         document.getElementById('voltar-cadastro-clube')
             .addEventListener('click', mostrarCadastro);
+
+        document.getElementById('abrir-esqueci-senha')
+            .addEventListener('click', () => {
+                // Leva o e-mail já digitado no login, se houver.
+                const campoEmailLogin =
+                    document.getElementById('email-login-clube');
+                mostrarEsqueciSenha(
+                    campoEmailLogin ? campoEmailLogin.value.trim() : '');
+            });
     }
 
-    // Abre a janela de cadastro.
-    function abrirModalClube() {
-        mostrarCadastro();
+    // Exibe a tela de pedir o link de recuperação de senha.
+    function mostrarEsqueciSenha(emailJaDigitado = '') {
+        modoAtual = 'esqueci-senha';
+        limparMensagem();
+
+        tituloCadastro.textContent = 'Recuperar sua senha';
+        textoCadastro.textContent =
+            'Informe o e-mail da sua conta e enviaremos um link ' +
+            'para você criar uma nova senha.';
+
+        formulario.innerHTML = `
+            <div class="campo-modal-clube">
+                <label for="email-recuperacao-clube">E-mail</label>
+                <input
+                    type="email"
+                    id="email-recuperacao-clube"
+                    name="email"
+                    placeholder="seuemail@exemplo.com"
+                    autocomplete="email"
+                    required
+                >
+            </div>
+
+            <button type="submit" class="botao-cadastro-clube">
+                Enviar link de recuperação
+                <span aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg></span>
+            </button>
+        `;
+
+        // O e-mail vem do que a pessoa digitou: entra como
+        // valor do campo, nunca como HTML.
+        const campoEmail =
+            document.getElementById('email-recuperacao-clube');
+        campoEmail.value = emailJaDigitado;
+
+        acesso.innerHTML = `
+            <span>Lembrou a senha?</span>
+
+            <button type="button" id="voltar-login-clube">
+                Entrar na minha conta
+            </button>
+        `;
+
+        document.getElementById('voltar-login-clube')
+            .addEventListener('click', () => {
+                const email = campoEmail.value.trim();
+                mostrarLogin();
+                const campoEmailLogin =
+                    document.getElementById('email-login-clube');
+                if (campoEmailLogin) campoEmailLogin.value = email;
+            });
+
+        campoEmail.focus();
+    }
+
+    // Exibe a tela de criar a nova senha (link do e-mail).
+    function mostrarRedefinirSenha() {
+        modoAtual = 'redefinir-senha';
+        limparMensagem();
+
+        tituloCadastro.textContent = 'Criar nova senha';
+        textoCadastro.textContent =
+            'Escolha uma nova senha para a sua conta. ' +
+            'Depois é só entrar com ela.';
+
+        formulario.innerHTML = `
+            <div class="campo-modal-clube">
+                <label for="nova-senha-clube">Nova senha</label>
+                <input
+                    type="password"
+                    id="nova-senha-clube"
+                    name="nova-senha"
+                    placeholder="Crie uma senha"
+                    autocomplete="new-password"
+                    minlength="8"
+                    required
+                >
+                <small class="dica-campo-clube">
+                    Use pelo menos 8 caracteres, como no cadastro.
+                </small>
+            </div>
+
+            <div class="campo-modal-clube">
+                <label for="confirmar-nova-senha-clube">Confirmar nova senha</label>
+                <input
+                    type="password"
+                    id="confirmar-nova-senha-clube"
+                    name="confirmar-nova-senha"
+                    placeholder="Digite novamente sua senha"
+                    autocomplete="new-password"
+                    minlength="8"
+                    required
+                >
+            </div>
+
+            <button type="submit" class="botao-cadastro-clube">
+                Salvar nova senha
+                <span aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg></span>
+            </button>
+        `;
+
+        acesso.innerHTML = `
+            <span>O link expirou ou já foi usado?</span>
+
+            <button type="button" id="pedir-novo-link-clube">
+                Pedir um novo link
+            </button>
+        `;
+
+        document.getElementById('pedir-novo-link-clube')
+            .addEventListener('click', () => mostrarEsqueciSenha());
+
+        document.getElementById('nova-senha-clube').focus();
+    }
+
+    // Tira o token da barra de endereço sem recarregar a
+    // página, preservando os outros parâmetros e a âncora.
+    function limparParametroRecuperacao() {
+        const url = new URL(window.location.href);
+        if (!url.searchParams.has('redefinir-senha')) return;
+        url.searchParams.delete('redefinir-senha');
+        window.history.replaceState(null, '', url);
+    }
+
+    // Abre a janela de cadastro. Quem chama pode pedir para
+    // abrir direto em outra tela (login, recuperação...).
+    function abrirModalClube(abrirEm) {
+        if (typeof abrirEm === 'function') {
+            abrirEm();
+        } else {
+            mostrarCadastro();
+        }
 
         modalClube.classList.add('ativo');
         modalClube.setAttribute('aria-hidden', 'false');
 
         document.body.classList.add('modal-clube-aberto');
 
-        botaoFechar.focus();
+        // Abrindo direto numa tela (ex.: nova senha pelo link
+        // do e-mail), o foco já foi para o primeiro campo.
+        if (typeof abrirEm !== 'function') {
+            botaoFechar.focus();
+        }
     }
 
     // Fecha a janela.
@@ -3167,6 +3320,18 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
+    // Chegada pelo link de recuperação enviado por e-mail
+    // (/?redefinir-senha=TOKEN): abre direto a tela de nova
+    // senha. O token fica só na memória; o parâmetro sai da
+    // URL quando a senha é redefinida com sucesso.
+    const tokenDaUrl = new URLSearchParams(window.location.search)
+        .get('redefinir-senha');
+
+    if (tokenDaUrl) {
+        tokenRecuperacao = tokenDaUrl;
+        abrirModalClube(mostrarRedefinirSenha);
+    }
+
     // Configura o botão de login da tela inicial.
     const botaoLoginInicial = document.getElementById('abrir-login-clube');
 
@@ -3180,6 +3345,131 @@ document.addEventListener('DOMContentLoaded', () => {
         limparMensagem();
 
         const cadastrando = modoAtual === 'cadastro';
+
+        // Recuperação de senha: pedir o link por e-mail.
+        // A resposta é sempre genérica, exista a conta ou
+        // não, para não revelar quais e-mails têm cadastro.
+        // Em erro, o e-mail digitado continua no campo.
+        if (modoAtual === 'esqueci-senha') {
+            const email = document
+                .getElementById('email-recuperacao-clube').value.trim();
+            const botaoEnviar =
+                formulario.querySelector('button[type="submit"]');
+            if (botaoEnviar) botaoEnviar.disabled = true;
+
+            try {
+                const resposta = await fetch(
+                    `${API_BASE_URL}/api/auth/esqueci-senha`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        credentials: 'include',
+                        body: JSON.stringify({ email })
+                    });
+
+                const resultado = await resposta.json().catch(() => ({}));
+
+                if (!resposta.ok) {
+                    mostrarMensagem(
+                        resultado.mensagem || resultado.erro ||
+                        'Não foi possível enviar agora. Confira o e-mail e tente novamente.'
+                    );
+                    return;
+                }
+
+                mostrarMensagem(
+                    'Se houver uma conta com esse e-mail, você receberá ' +
+                    'um link para redefinir sua senha. Confira também a ' +
+                    'caixa de spam ou lixo eletrônico.',
+                    true
+                );
+            } catch (erro) {
+                mostrarMensagem(
+                    'Não foi possível conectar ao servidor. ' +
+                    'Confira sua conexão e tente novamente.'
+                );
+                console.error('Erro ao pedir recuperação de senha:', erro);
+            } finally {
+                if (botaoEnviar) botaoEnviar.disabled = false;
+            }
+            return;
+        }
+
+        // Recuperação de senha: salvar a nova senha usando
+        // o token do link recebido por e-mail.
+        if (modoAtual === 'redefinir-senha') {
+            const senha =
+                document.getElementById('nova-senha-clube').value;
+            const confirmarSenha = document
+                .getElementById('confirmar-nova-senha-clube').value;
+
+            // Mesma validação do cadastro.
+            if (senha.length < 8) {
+                mostrarMensagem('A senha precisa ter pelo menos 8 caracteres.');
+                return;
+            }
+
+            if (senha !== confirmarSenha) {
+                mostrarMensagem('As senhas não são iguais. Confira e tente novamente.');
+                return;
+            }
+
+            if (!tokenRecuperacao) {
+                mostrarMensagem(
+                    'Este link de recuperação não é válido. ' +
+                    'Peça um novo link abaixo.'
+                );
+                return;
+            }
+
+            const botaoEnviar =
+                formulario.querySelector('button[type="submit"]');
+            if (botaoEnviar) botaoEnviar.disabled = true;
+
+            try {
+                const resposta = await fetch(
+                    `${API_BASE_URL}/api/auth/redefinir-senha`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        credentials: 'include',
+                        body: JSON.stringify({
+                            token: tokenRecuperacao,
+                            nova_senha: senha
+                        })
+                    });
+
+                const resultado = await resposta.json().catch(() => ({}));
+
+                if (!resposta.ok) {
+                    // Mensagem da API (token expirado/usado etc.)
+                    // entra como texto, nunca como HTML. A tela
+                    // já oferece pedir um novo link logo abaixo.
+                    mostrarMensagem(
+                        (resultado.mensagem || resultado.erro ||
+                            'Não foi possível redefinir a senha com este link.') +
+                        ' Se precisar, peça um novo link abaixo.'
+                    );
+                    return;
+                }
+
+                tokenRecuperacao = '';
+                limparParametroRecuperacao();
+                mostrarLogin();
+                mostrarMensagem(
+                    'Senha redefinida com sucesso! ' +
+                    'Agora entre com a sua nova senha.',
+                    true
+                );
+            } catch (erro) {
+                mostrarMensagem(
+                    'Não foi possível conectar ao servidor. ' +
+                    'Confira sua conexão e tente novamente.'
+                );
+                console.error('Erro ao redefinir a senha:', erro);
+            } finally {
+                if (botaoEnviar) botaoEnviar.disabled = false;
+            }
+            return;
+        }
 
         let dados;
 
