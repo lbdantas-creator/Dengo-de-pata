@@ -1173,6 +1173,18 @@ class PoolFake {
                 return { rows: ativo ? [{ id: ativo.id }] : [] };
             }
 
+            // Agendamento: serviço ativo pelo nome exato.
+            if (consulta.includes('WHERE nome = $1')) {
+                const [nomeBuscado] = params;
+                return {
+                    rows: this.servicos
+                        .filter(servico =>
+                            servico.nome === nomeBuscado &&
+                            servico.ativo !== false)
+                        .map(servico => ({ nome: servico.nome }))
+                };
+            }
+
             // Vitrine pública: só ativos.
             if (consulta.includes('WHERE ativo = TRUE')) {
                 return {
@@ -1214,6 +1226,7 @@ class PoolFake {
             });
             const ordenados = lista => [...lista]
                 .sort((a, b) =>
+                    ((a.ordem ?? 0) === 0) - ((b.ordem ?? 0) === 0) ||
                     (a.ordem ?? 0) - (b.ordem ?? 0) || a.id - b.id)
                 .map(projetar);
 
@@ -1240,7 +1253,9 @@ class PoolFake {
                     a_partir_de,
                     duracao_min,
                     ativo,
-                    ordem,
+                    ordem: ordem ?? (this.servicos.reduce(
+                        (maior, item) => Math.max(maior, item.ordem ?? 0),
+                        0) + 1),
                     created_at: new Date(),
                     updated_at: new Date()
                 };
@@ -1268,6 +1283,18 @@ class PoolFake {
 
                 Object.assign(servico, copia);
                 return { rows: [projetar(servico)] };
+            }
+
+            // Agendamento: serviço ativo pelo nome exato.
+            if (consulta.includes('WHERE nome = $1')) {
+                const [nomeBuscado] = params;
+                return {
+                    rows: this.servicos
+                        .filter(servico =>
+                            servico.nome === nomeBuscado &&
+                            servico.ativo !== false)
+                        .map(servico => ({ nome: servico.nome }))
+                };
             }
 
             // Vitrine pública: só ativos.

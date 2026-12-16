@@ -16,6 +16,11 @@
 // veterinário, como antes — a loja não trava esperando cadastro.
 // Nos outros serviços, veterinario_id enviado é ignorado (gravado
 // como null): só a consulta tem veterinário.
+//
+// Serviço novo cadastrado pela dona na Central também é agendável:
+// além da lista canônica de utils/agendamento.js, qualquer serviço
+// ATIVO da tabela services é aceito pelo nome exato. Serviço
+// desativado ou inexistente continua recusado.
 
 const express = require('express');
 const { rateLimit } = require('express-rate-limit');
@@ -52,6 +57,23 @@ const COLUNAS_AGENDAMENTO = `
 // utils/agendamento.js, depois de normalizar o alias antigo).
 const SERVICO_CONSULTA = 'Consulta veterinária';
 
+// Resolve o nome enviado para o nome gravado no agendamento: lista
+// canônica (com alias) ou serviço ativo cadastrado pela dona.
+// Devolve null para nome inválido, inexistente ou desativado.
+async function resolverServico(pool, nomeBruto) {
+    const canonico = normalizarServico(nomeBruto);
+    if (canonico) return canonico;
+    if (typeof nomeBruto !== 'string') return null;
+    const nome = nomeBruto.trim();
+    if (!nome || nome.length > 80) return null;
+    const resultado = await pool.query(
+        `SELECT nome FROM services
+         WHERE nome = $1 AND ativo = TRUE`,
+        [nome]
+    );
+    return resultado.rows.length ? resultado.rows[0].nome : null;
+}
+
 function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
     const router = express.Router();
 
@@ -74,7 +96,17 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
     // também vem ocupado. Domingo devolve lista vazia com aviso.
     router.get('/disponibilidade', limitarDisponibilidade,
         async (req, res) => {
-            const servico = normalizarServico(req.query.servico);
+            let servico;
+            try {
+                servico = await resolverServico(pool, req.query.servico);
+            } catch (erro) {
+                console.error(
+                    'Erro ao consultar disponibilidade:', erro.message
+                );
+                return res.status(500).json({
+                    mensagem: 'Não foi possível consultar os horários.'
+                });
+            }
             const data = typeof req.query.data === 'string'
                 ? req.query.data.trim()
                 : '';
@@ -161,18 +193,11 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
         }
 
         const petId = idValido(req.body.pet_id);
-        const servico = normalizarServico(req.body.servico);
         const observacoes = textoOpcional(req.body.observacoes, 500);
 
         if (!petId) {
             return res.status(400).json({
                 mensagem: 'Escolha qual pet será atendido.'
-            });
-        }
-
-        if (!servico) {
-            return res.status(400).json({
-                mensagem: 'Escolha um serviço válido.'
             });
         }
 
@@ -189,6 +214,14 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
         }
 
         try {
+            const servico = await resolverServico(pool, req.body.servico);
+
+            if (!servico) {
+                return res.status(400).json({
+                    mensagem: 'Escolha um serviço válido.'
+                });
+            }
+
             // O pet precisa ser do cliente e estar ativo. Pet de outra
             // pessoa responde igual a pet inexistente.
             const pet = await pool.query(

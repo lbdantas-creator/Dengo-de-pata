@@ -217,17 +217,10 @@ CREATE TABLE IF NOT EXISTS appointments (
         REFERENCES customers (id) ON DELETE CASCADE,
     pet_id      BIGINT NOT NULL
         REFERENCES pets (id) ON DELETE CASCADE,
-    servico     VARCHAR(60) NOT NULL CHECK (servico IN (
-        'Banho',
-        'Tosa',
-        'Banho e tosa',
-        'Tosa higiênica',
-        'Hidratação e estética',
-        'Consulta veterinária',
-        'Vacinação',
-        'Creche/Day Care',
-        'Adestramento'
-    )),
+    -- Nome do serviço agendado: um dos canônicos ou um serviço novo
+    -- cadastrado pela dona na Central (validado na API contra a
+    -- tabela services, só ativos). Sem CHECK de lista fechada.
+    servico     VARCHAR(120) NOT NULL,
     data_hora   TIMESTAMPTZ NOT NULL,
     status      VARCHAR(30) NOT NULL DEFAULT 'aguardando_confirmacao'
         CHECK (status IN (
