@@ -448,6 +448,41 @@ CREATE INDEX IF NOT EXISTS order_items_product_id_idx
     ON order_items (product_id);
 
 -- ==========================================================
+-- Pontos do Clube Dengo (migração 013)
+-- ==========================================================
+-- Regra anunciada no Clube: 1 ponto a cada R$ 1 elegível gasto
+-- (total do pedido, arredondando para baixo) e 100 pontos
+-- equivalem a R$ 10 de desconto. O crédito só nasce quando a
+-- loja confirma a compra; compra pendente não soma no saldo.
+-- Cancelar compra aprovada estorna o mesmo valor creditado.
+-- O saldo do cliente é a soma dos movimentos dele.
+CREATE TABLE IF NOT EXISTS pontos_movimentos (
+    id          BIGSERIAL PRIMARY KEY,
+    customer_id BIGINT NOT NULL
+        REFERENCES customers (id) ON DELETE CASCADE,
+    -- Pedido que gerou o movimento; NULL fica reservado para
+    -- ajustes futuros sem pedido. Se o pedido for apagado, o
+    -- movimento continua no histórico.
+    order_id    BIGINT
+        REFERENCES orders (id) ON DELETE SET NULL,
+    tipo        VARCHAR(30) NOT NULL
+        CHECK (tipo IN ('credito_compra', 'estorno_cancelamento')),
+    -- Crédito positivo, estorno negativo; zero não é movimento.
+    pontos      INTEGER NOT NULL CHECK (pontos <> 0),
+    descricao   VARCHAR(160) NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Um crédito e um estorno por pedido, no máximo (idempotência
+-- da confirmação/cancelamento, junto do ON CONFLICT DO NOTHING).
+CREATE UNIQUE INDEX IF NOT EXISTS pontos_movimentos_pedido_tipo_idx
+    ON pontos_movimentos (order_id, tipo)
+    WHERE order_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS pontos_movimentos_cliente_idx
+    ON pontos_movimentos (customer_id, created_at DESC, id DESC);
+
+-- ==========================================================
 -- Áreas de entrega por CEP (LEGADO)
 -- ==========================================================
 -- O frete fixo por zona foi substituído pelo frete por quilômetro

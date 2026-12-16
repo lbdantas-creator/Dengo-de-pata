@@ -31,6 +31,7 @@ const {
     criarRotasServicos,
     criarRotasAdminServicos
 } = require('./routes/servicos');
+const { criarRotasPontos } = require('./routes/pontos');
 const {
     criarRotasVeterinarios,
     criarRotasAdminVeterinarios
@@ -123,6 +124,11 @@ function criarApp({ pool, enviarEmail, buscarJson }) {
         '/api/preferencias-comunicacao',
         criarRotasPreferenciasComunicacao({ pool, exigirAutenticacao })
     );
+    // Pontos do Clube Dengo (saldo, pendentes e histórico;
+    // migração 013 — crédito só na compra aprovada pela loja)
+    app.use('/api/pontos', criarRotasPontos({
+        pool, exigirAutenticacao
+    }));
     app.use(
         '/api/agendamentos',
         criarRotasAgendamentos({ pool, exigirAutenticacao })

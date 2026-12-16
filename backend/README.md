@@ -67,7 +67,12 @@ e os demais agendamentos continuam únicos por serviço+horário. A
 `011-preferencias-comunicacao.sql` adiciona `ofertas_email` e
 `ofertas_whatsapp` em `customers` — **desligadas por padrão
 (opt-in, LGPD)**: ninguém recebe oferta sem ligar o interruptor
-no Clube — mais o carimbo da última mexida do cliente:
+no Clube — mais o carimbo da última mexida do cliente. A
+`013-pontos-clube.sql` cria `pontos_movimentos` (crédito de
+compra aprovada e estorno de cancelamento, um de cada por
+pedido) e credita as compras já aprovadas antes dela; o número
+012 ficou para as notificações do cliente, e a 013 é
+independente dela:
 
 ```bash
 psql "$DATABASE_URL" -f db/migrations/002-papeis-pets-agendamentos-produtos.sql
@@ -80,6 +85,7 @@ psql "$DATABASE_URL" -f db/migrations/008-servico-novo-agendavel.sql
 psql "$DATABASE_URL" -f db/migrations/009-veterinarios-modalidade-horarios.sql
 psql "$DATABASE_URL" -f db/migrations/010-servico-foto.sql
 psql "$DATABASE_URL" -f db/migrations/011-preferencias-comunicacao.sql
+psql "$DATABASE_URL" -f db/migrations/013-pontos-clube.sql
 ```
 
 ### Colocando a fase 2 em produção (passo a passo)
@@ -349,6 +355,7 @@ a mensagem genérica sem enviar e-mail.
 | `PATCH /api/agendamentos/:id/cancelar` | Cancela até 2 horas antes |
 | `POST /api/pedidos` | Cria pedido da loja (ver fluxo abaixo); nasce `aguardando_confirmacao` |
 | `GET /api/pedidos` | Meus pedidos, mais recentes primeiro |
+| `GET /api/pontos` | Meus pontos do Clube: `{ pontos: { saldo, pendentes, regra, historico } }`. Regra anunciada no Clube: **1 ponto por R$ 1 do total** da compra aprovada (arredondando para baixo; R$ 377,44 = 377 pontos) e 100 pontos = R$ 10 de desconto. Compra `aguardando_confirmacao` entra só em `pendentes` (não soma); o crédito nasce na confirmação pela equipe, uma única vez por pedido, e cancelar compra aprovada estorna (migração `013`). Só papel `cliente` (dono/funcionário `403`, deslogado `401`) |
 | `GET /api/pedidos/:id` | Um pedido meu (de outra pessoa responde `404`) |
 | `PATCH /api/pedidos/:id/cancelar` | Cancela só antes de a loja confirmar; depois, `409` orientando falar com a loja |
 | `GET /api/preferencias-comunicacao` | Minhas preferências de ofertas: `{ preferencias: { ofertas_email, ofertas_whatsapp, atualizado_em } }`. **Opt-in (LGPD): as duas nascem `false`** e `atualizado_em` é `null` até o cliente mexer (migração `011`) |
