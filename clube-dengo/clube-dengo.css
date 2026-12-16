@@ -2813,3 +2813,13 @@ input[type="checkbox"] {
         width: 100%;
     }
 }
+
+/* Minha agenda: cartões dos agendamentos reais */
+.appointments-preview{display:grid;gap:12px}
+.appointment-card{background:var(--white,#fff);border:1px solid var(--border,#d8d2c5);border-radius:14px;padding:16px;min-width:0;overflow-wrap:anywhere}
+.appointment-card h3{margin:0 0 6px;font-family:'Barlow Condensed','DM Sans',sans-serif;font-size:20px;font-weight:600;color:var(--brown,#493e35)}
+.appointment-card p{margin:0 0 6px;font-size:14px;color:var(--brown-light,#6b5d52)}
+.appointment-card .appointment-when{font-weight:700;color:var(--sage,#465f4e)}
+.appointment-status{display:inline-block;margin-top:4px;padding:3px 10px;border-radius:999px;background:#eeeade;color:#354d3e;font-size:12px;font-weight:700}
+.appointment-status.status-cancelado{background:#f3e2e2;color:#8a3b3b}
+.appointment-status.status-concluido{background:#e2eee4;color:#354d3e}

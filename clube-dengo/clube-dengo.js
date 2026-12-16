@@ -364,6 +364,10 @@ function navigateToSection(sectionId) {
     updateNavigation(sectionId);
 
 
+    if (sectionId === "agenda" || sectionId === "inicio") {
+        carregarAgendaClube();
+    }
+
     // Leva o cliente ao início da página depois da troca de seção.
     window.scrollTo({
         top: 0,
@@ -1648,6 +1652,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // Exibe a lista de pets ou a mensagem de lista vazia.
     loadPetsClube();
+    carregarAgendaClube();
 
 
     // Define a página inicial como a primeira seção exibida.
@@ -2434,6 +2439,7 @@ if (consultationForm) {
             }
             horarioConsultaClube = null;
             atualizarHorariosConsultaClube();
+            carregarAgendaClube();
         } catch (erro) {
             console.error("Erro ao solicitar consulta:", erro);
             avisar(erro.message +
@@ -2447,6 +2453,269 @@ if (consultationForm) {
         }
     });
 }
+
+/* =========================================================
+   MINHA AGENDA: agendamentos reais do cliente
+
+   A lista e a prévia "Próximos agendamentos" vêm de
+   GET /api/agendamentos (sessão do cliente), incluindo
+   datas futuras. Estado vazio só quando a API devolve
+   lista vazia; erro mostra aviso com tentar de novo,
+   nunca fingindo que não há agendamento.
+========================================================= */
+
+let agendamentosClube = [];
+let estadoAgendaClube = "carregando";
+
+const ROTULOS_STATUS_AGENDA = {
+    aguardando_confirmacao: "Aguardando confirmação",
+    confirmado: "Confirmado",
+    concluido: "Concluído",
+    cancelado: "Cancelado"
+};
+
+function formatarDataHoraAgenda(valor) {
+    const data = new Date(valor);
+    if (Number.isNaN(data.getTime())) return "";
+    const dia = new Intl.DateTimeFormat("pt-BR", {
+        timeZone: "America/Bahia",
+        weekday: "short", day: "2-digit", month: "2-digit",
+        year: "numeric"
+    }).format(data);
+    const hora = new Intl.DateTimeFormat("pt-BR", {
+        timeZone: "America/Bahia",
+        hour: "2-digit", minute: "2-digit", hour12: false
+    }).format(data);
+    return dia + " às " + hora;
+}
+
+function formatarCentavosAgenda(centavos) {
+    const valor = Number(centavos);
+    if (!Number.isFinite(valor) || valor <= 0) return null;
+    return (valor / 100).toLocaleString("pt-BR", {
+        style: "currency", currency: "BRL"
+    });
+}
+
+function ordenarAgendamentosClube(lista) {
+    const agora = Date.now();
+    const futuros = lista
+        .filter(a => new Date(a.data_hora).getTime() >= agora &&
+            a.status !== "cancelado")
+        .sort((a, b) =>
+            new Date(a.data_hora) - new Date(b.data_hora));
+    const demais = lista
+        .filter(a => !futuros.includes(a))
+        .sort((a, b) =>
+            new Date(b.data_hora) - new Date(a.data_hora));
+    return futuros.concat(demais);
+}
+
+function criarCartaoAgendamentoClube(agendamento) {
+    const cartao = document.createElement("article");
+    cartao.className = "appointment-card";
+
+    const titulo = document.createElement("h3");
+    const petNome = agendamento.pet && agendamento.pet.nome
+        ? nomeExibicaoClube(agendamento.pet.nome) : null;
+    titulo.textContent = (agendamento.servico || "Serviço") +
+        (petNome ? " — " + petNome : "");
+    cartao.appendChild(titulo);
+
+    const quando = document.createElement("p");
+    quando.className = "appointment-when";
+    quando.textContent = formatarDataHoraAgenda(agendamento.data_hora);
+    cartao.appendChild(quando);
+
+    const detalhes = [];
+    if (agendamento.veterinario_nome) {
+        detalhes.push("Veterinário: " +
+            nomeExibicaoClube(agendamento.veterinario_nome));
+    }
+    if (agendamento.modalidade_consulta) {
+        detalhes.push(agendamento.modalidade_consulta ===
+            "teleconsulta" ? "Teleconsulta" : "Presencial");
+    }
+    const valor = formatarCentavosAgenda(
+        agendamento.valor_consulta_centavos);
+    if (valor) detalhes.push("Valor da consulta: " + valor);
+    if (detalhes.length) {
+        const linha = document.createElement("p");
+        linha.textContent = detalhes.join(" · ");
+        cartao.appendChild(linha);
+    }
+
+    const selo = document.createElement("span");
+    selo.className = "appointment-status status-" +
+        (agendamento.status || "");
+    selo.textContent = ROTULOS_STATUS_AGENDA[agendamento.status] ||
+        agendamento.status || "";
+    cartao.appendChild(selo);
+    return cartao;
+}
+
+function mensagemAgendaClube(texto, comTentarDeNovo) {
+    const caixa = document.createElement("div");
+    caixa.className = "empty-state";
+    const msg = document.createElement("p");
+    msg.textContent = texto;
+    caixa.appendChild(msg);
+    if (comTentarDeNovo) {
+        const botao = document.createElement("button");
+        botao.type = "button";
+        botao.textContent = "Tentar de novo";
+        botao.addEventListener("click", () => carregarAgendaClube());
+        caixa.appendChild(botao);
+    }
+    return caixa;
+}
+
+function preencherFiltrosAgendaClube() {
+    const filtroPet = document.getElementById("appointmentPetFilter");
+    if (filtroPet) {
+        const escolhido = filtroPet.value;
+        const pets = [...new Map(agendamentosClube
+            .filter(a => a.pet && a.pet.id !== undefined)
+            .map(a => [String(a.pet.id),
+                nomeExibicaoClube(a.pet.nome || "Pet")])).entries()];
+        filtroPet.replaceChildren();
+        const todos = document.createElement("option");
+        todos.value = "";
+        todos.textContent = "Todos os pets";
+        filtroPet.appendChild(todos);
+        pets.forEach(([id, nome]) => {
+            const opcao = document.createElement("option");
+            opcao.value = id;
+            opcao.textContent = nome;
+            filtroPet.appendChild(opcao);
+        });
+        filtroPet.value = escolhido;
+    }
+    const filtroServico =
+        document.getElementById("appointmentServiceFilter");
+    if (filtroServico) {
+        const existentes = new Set(
+            [...filtroServico.options].map(o => o.value));
+        [...new Set(agendamentosClube.map(a => a.servico)
+            .filter(Boolean))].forEach(servico => {
+            if (!existentes.has(servico)) {
+                const opcao = document.createElement("option");
+                opcao.value = servico;
+                opcao.textContent = servico;
+                filtroServico.appendChild(opcao);
+            }
+        });
+    }
+}
+
+function renderizarAgendaClube() {
+    const lista = document.getElementById("appointmentsList");
+    const previa = document.getElementById("homeAppointments");
+
+    if (estadoAgendaClube === "carregando") {
+        if (lista) lista.replaceChildren(
+            mensagemAgendaClube("Carregando seus agendamentos…"));
+        if (previa) previa.replaceChildren(
+            mensagemAgendaClube("Carregando seus agendamentos…"));
+        return;
+    }
+    if (estadoAgendaClube === "deslogado") {
+        const texto = "Entre na sua conta para ver seus agendamentos.";
+        if (lista) lista.replaceChildren(mensagemAgendaClube(texto));
+        if (previa) previa.replaceChildren(mensagemAgendaClube(texto));
+        return;
+    }
+    if (estadoAgendaClube === "erro") {
+        const texto = "Não foi possível carregar seus agendamentos " +
+            "agora. Isso não quer dizer que você não tenha " +
+            "agendamento.";
+        if (lista) lista.replaceChildren(
+            mensagemAgendaClube(texto, true));
+        if (previa) previa.replaceChildren(
+            mensagemAgendaClube(texto, true));
+        return;
+    }
+
+    const ordenados = ordenarAgendamentosClube(agendamentosClube);
+
+    if (previa) {
+        const agora = Date.now();
+        const proximos = ordenados.filter(a =>
+            new Date(a.data_hora).getTime() >= agora &&
+            a.status !== "cancelado").slice(0, 3);
+        if (proximos.length) {
+            previa.replaceChildren(
+                ...proximos.map(criarCartaoAgendamentoClube));
+        } else {
+            const vazio = mensagemAgendaClube(
+                "Você ainda não tem agendamentos.");
+            const link = document.createElement("a");
+            link.href = "../index.html#servicos";
+            link.textContent = "Conhecer nossos serviços";
+            vazio.appendChild(link);
+            previa.replaceChildren(vazio);
+        }
+    }
+
+    if (!lista) return;
+    const filtroPet = document.getElementById("appointmentPetFilter");
+    const filtroServico =
+        document.getElementById("appointmentServiceFilter");
+    const filtroStatus =
+        document.getElementById("appointmentStatusFilter");
+    const filtrados = ordenados.filter(a => {
+        if (filtroPet && filtroPet.value &&
+            String(a.pet_id ?? (a.pet && a.pet.id)) !==
+                filtroPet.value) return false;
+        if (filtroServico && filtroServico.value &&
+            a.servico !== filtroServico.value) return false;
+        if (filtroStatus && filtroStatus.value &&
+            ROTULOS_STATUS_AGENDA[a.status] !==
+                filtroStatus.value) return false;
+        return true;
+    });
+
+    if (!filtrados.length) {
+        lista.replaceChildren(mensagemAgendaClube(
+            agendamentosClube.length
+                ? "Nenhum agendamento encontrado para este filtro."
+                : "Você ainda não tem agendamentos."));
+        return;
+    }
+    lista.replaceChildren(
+        ...filtrados.map(criarCartaoAgendamentoClube));
+}
+
+async function carregarAgendaClube() {
+    estadoAgendaClube = "carregando";
+    renderizarAgendaClube();
+    try {
+        const resposta = await fetch(
+            API_BASE_URL_CLUBE + "/api/agendamentos",
+            { credentials: "include" });
+        if (resposta.status === 401) {
+            estadoAgendaClube = "deslogado";
+            agendamentosClube = [];
+        } else {
+            if (!resposta.ok) throw new Error("agenda");
+            const dados = await resposta.json();
+            agendamentosClube = dados.agendamentos || [];
+            estadoAgendaClube = "ok";
+            preencherFiltrosAgendaClube();
+        }
+    } catch (erro) {
+        console.error("Erro ao carregar agenda do clube:", erro);
+        estadoAgendaClube = "erro";
+    }
+    renderizarAgendaClube();
+}
+
+["appointmentPetFilter", "appointmentServiceFilter",
+    "appointmentStatusFilter"].forEach(id => {
+    const filtro = document.getElementById(id);
+    if (filtro) filtro.addEventListener("change",
+        renderizarAgendaClube);
+});
 
 document.addEventListener("DOMContentLoaded", () => {
     carregarVeterinariosClube();
