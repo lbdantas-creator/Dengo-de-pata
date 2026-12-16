@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Área do dono — Dengo de Pata</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../equipe/equipe.css">
+</head>
+<body data-area="dono">
+    <header class="cabecalho">
+        <img src="../img/logo.png" alt="Logo Dengo de Pata">
+        <div class="titulo">
+            <h1>Área do dono</h1>
+            <p><span id="nome-usuario">Carregando…</span> · <span class="selo-papel">dono</span></p>
+        </div>
+        <button class="botao secundario" id="botao-sair" type="button">Sair</button>
+    </header>
+
+    <main>
+        <p class="mensagem" id="mensagem" role="status" aria-live="polite" hidden></p>
+
+        <section class="cartao" id="acesso-negado" hidden>
+            <h2>Acesso negado</h2>
+            <p id="acesso-negado-texto">Esta área é só para o dono.</p>
+            <p><a id="link-area-certa" href="../index.html">Ir para a minha área</a></p>
+        </section>
+
+        <div id="conteudo" hidden>
+            <nav class="abas" aria-label="Seções da área do dono">
+                <button type="button" data-aba="resumo" aria-selected="true">Resumo</button>
+                <button type="button" data-aba="agenda" aria-selected="false">Agenda</button>
+                <button type="button" data-aba="produtos" aria-selected="false">Produtos</button>
+                <button type="button" data-aba="funcionarios" aria-selected="false">Funcionários</button>
+            </nav>
+
+            <!-- Resumo do negócio -->
+            <section id="secao-resumo" class="cartao">
+                <h2>Resumo</h2>
+                <div id="resumo-conteudo" aria-live="polite">
+                    <p class="estado">Carregando resumo…</p>
+                </div>
+                <h3>Clientes com agendamento</h3>
+                <p class="ajuda">Lista montada a partir dos agendamentos retornados pela agenda.</p>
+                <div class="lista" id="lista-clientes">
+                    <p class="estado">Carregando clientes…</p>
+                </div>
+            </section>
+
+            <!-- Agenda de agendamentos -->
+            <section id="secao-agenda" class="cartao" hidden>
+                <h2>Agenda</h2>
+                <p>Atendimento de segunda a sábado, das 8h às 18h, de hora em hora.</p>
+                <div class="filtros">
+                    <div>
+                        <label for="filtro-data">Data</label>
+                        <input type="date" id="filtro-data">
+                    </div>
+                    <div>
+                        <label for="filtro-status">Situação</label>
+                        <select id="filtro-status">
+                            <option value="">Todas</option>
+                            <option value="aguardando_confirmacao">Aguardando confirmação</option>
+                            <option value="confirmado">Confirmado</option>
+                            <option value="concluido">Concluído</option>
+                            <option value="cancelado">Cancelado</option>
+                        </select>
+                    </div>
+                    <button class="botao secundario" id="botao-filtrar-agenda" type="button">Filtrar</button>
+                </div>
+                <div class="lista" id="lista-agendamentos" aria-live="polite">
+                    <p class="estado">Carregando agendamentos…</p>
+                </div>
+            </section>
+
+            <!-- Produtos: só o dono define preço e publica. -->
+            <section id="secao-produtos" class="cartao" hidden>
+                <h2>Produtos</h2>
+                <p>Produtos cadastrados pela equipe aguardam seu preço para serem publicados na vitrine.</p>
+
+                <form id="formulario-produto">
+                    <input type="hidden" id="produto-id">
+                    <div class="grade">
+                        <div>
+                            <label for="produto-nome">Nome do produto *</label>
+                            <input id="produto-nome" required maxlength="120">
+                        </div>
+                        <div>
+                            <label for="produto-categoria">Categoria *</label>
+                            <select id="produto-categoria" required>
+                                <option value="">Selecione</option>
+                                <option>Alimentação</option>
+                                <option>Brinquedos</option>
+                                <option>Acessórios</option>
+                                <option>Higiene e beleza</option>
+                                <option>Saúde</option>
+                                <option>Outros</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="produto-preco">Preço (R$)</label>
+                            <input id="produto-preco" type="number" min="0" step="0.01" placeholder="Ex.: 49,90">
+                        </div>
+                        <div>
+                            <label for="produto-imagem">URL da imagem</label>
+                            <input id="produto-imagem" type="url" placeholder="https://…">
+                        </div>
+                        <div>
+                            <label for="produto-estoque">Quantidade em estoque</label>
+                            <input id="produto-estoque" type="number" min="0" step="1" value="0">
+                        </div>
+                        <div>
+                            <label for="produto-descricao">Descrição</label>
+                            <textarea id="produto-descricao" rows="3" maxlength="500"></textarea>
+                        </div>
+                        <div>
+                            <label class="campo-check">
+                                <input type="checkbox" id="produto-disponivel" checked>
+                                Tem no estoque (disponível)
+                            </label>
+                            <label class="campo-check">
+                                <input type="checkbox" id="produto-publicado">
+                                Publicado na vitrine
+                            </label>
+                            <p class="ajuda">Para publicar, informe o preço.</p>
+                        </div>
+                    </div>
+                    <p>
+                        <button class="botao" type="submit" id="botao-salvar-produto">Cadastrar produto</button>
+                        <button class="botao secundario" type="button" id="botao-cancelar-produto" hidden>Cancelar edição</button>
+                    </p>
+                </form>
+
+                <div class="lista" id="lista-produtos" aria-live="polite">
+                    <p class="estado">Carregando produtos…</p>
+                </div>
+            </section>
+
+            <!-- Funcionários: só o dono cria e ativa/desativa. -->
+            <section id="secao-funcionarios" class="cartao" hidden>
+                <h2>Funcionários</h2>
+                <p>Ninguém vira funcionário pelo cadastro público: as contas são criadas aqui.</p>
+
+                <form id="formulario-funcionario">
+                    <div class="grade">
+                        <div>
+                            <label for="funcionario-nome">Nome completo *</label>
+                            <input id="funcionario-nome" required maxlength="100" autocomplete="name">
+                        </div>
+                        <div>
+                            <label for="funcionario-email">E-mail *</label>
+                            <input id="funcionario-email" type="email" required maxlength="254" autocomplete="email">
+                        </div>
+                        <div>
+                            <label for="funcionario-whatsapp">WhatsApp *</label>
+                            <input id="funcionario-whatsapp" required maxlength="30" autocomplete="tel">
+                        </div>
+                        <div>
+                            <label for="funcionario-senha">Senha inicial *</label>
+                            <input id="funcionario-senha" type="password" required minlength="8" maxlength="72" autocomplete="new-password">
+                            <p class="ajuda">Mínimo de 8 caracteres. Combine a troca no primeiro acesso.</p>
+                        </div>
+                    </div>
+                    <p><button class="botao" type="submit">Cadastrar funcionário</button></p>
+                </form>
+
+                <div class="lista" id="lista-funcionarios" aria-live="polite">
+                    <p class="estado">Carregando funcionários…</p>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <script src="../equipe/equipe.js"></script>
+</body>
+</html>

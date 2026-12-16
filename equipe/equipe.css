@@ -1,0 +1,237 @@
+/* ==========================================================
+   DENGO DE PATA — ÁREAS DA EQUIPE (DONO E FUNCIONÁRIO)
+   Estilo compartilhado das áreas internas.
+   Identidade visual igual à do site e do Clube Dengo.
+   ========================================================== */
+
+:root {
+    --color-cream: #f8f5ed;
+    --color-beige: #eeeade;
+    --color-green: #465f4e;
+    --color-dark-green: #354d3e;
+    --color-brown: #493e35;
+    --color-border: #d8d2c5;
+    --color-accent: #b77d5b;
+    --color-danger: #9c3d2e;
+    --radius: 16px;
+}
+
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    background: var(--color-cream);
+    color: var(--color-brown);
+    font-family: "DM Sans", Arial, sans-serif;
+    line-height: 1.5;
+}
+
+h1, h2, h3 {
+    font-family: "Barlow Condensed", Arial, sans-serif;
+    color: var(--color-dark-green);
+    letter-spacing: .02em;
+    margin: 0 0 .5rem;
+}
+
+h1 { font-size: 2.4rem; text-transform: uppercase; }
+h2 { font-size: 1.8rem; text-transform: uppercase; }
+
+a { color: var(--color-green); font-weight: 700; }
+
+:focus-visible {
+    outline: 3px solid var(--color-accent);
+    outline-offset: 2px;
+}
+
+/* ---------- Cabeçalho ---------- */
+.cabecalho {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+    padding: .9rem clamp(1rem, 4vw, 2.5rem);
+    background: var(--color-beige);
+    border-bottom: 1px solid var(--color-border);
+}
+
+.cabecalho img { height: 52px; width: auto; }
+.cabecalho .titulo { flex: 1; min-width: 180px; }
+.cabecalho .titulo p { margin: 0; }
+
+.selo-papel {
+    display: inline-block;
+    padding: .15rem .7rem;
+    border-radius: 999px;
+    background: var(--color-green);
+    color: #fff;
+    font-size: .85rem;
+    font-weight: 700;
+    text-transform: capitalize;
+}
+
+main {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 1.5rem clamp(1rem, 4vw, 2.5rem) 3rem;
+}
+
+/* ---------- Abas ---------- */
+.abas {
+    display: flex;
+    gap: .5rem;
+    flex-wrap: wrap;
+    margin-bottom: 1.25rem;
+}
+
+.abas button {
+    border: 1px solid var(--color-border);
+    background: #fff;
+    color: var(--color-brown);
+    border-radius: 999px;
+    padding: .55rem 1.2rem;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.abas button[aria-selected="true"] {
+    background: var(--color-green);
+    border-color: var(--color-green);
+    color: #fff;
+}
+
+/* ---------- Cartões e listas ---------- */
+.cartao {
+    background: #fff;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    padding: 1.25rem;
+    margin-bottom: 1.25rem;
+}
+
+.lista { display: grid; gap: 1rem; }
+
+.item {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    padding: 1rem 1.25rem;
+    background: var(--color-cream);
+}
+
+.item h3 { font-size: 1.35rem; margin-bottom: .25rem; }
+.item p { margin: .2rem 0; }
+.item .acoes { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .8rem; }
+
+.status {
+    display: inline-block;
+    padding: .1rem .65rem;
+    border-radius: 999px;
+    font-size: .82rem;
+    font-weight: 700;
+    background: var(--color-beige);
+    border: 1px solid var(--color-border);
+}
+
+.status-confirmado { background: #dce8dc; }
+.status-concluido { background: var(--color-green); color: #fff; }
+.status-cancelado { background: #f3d9d3; color: var(--color-danger); }
+.status-aguardando_confirmacao { background: #f6e7cf; }
+
+.produto-cabecalho { display: flex; gap: 1rem; align-items: flex-start; }
+.produto-cabecalho img {
+    width: 84px; height: 84px; object-fit: cover;
+    border-radius: 12px; border: 1px solid var(--color-border);
+    background: var(--color-beige);
+}
+.sem-foto {
+    width: 84px; height: 84px; flex: none;
+    display: grid; place-items: center; text-align: center;
+    border-radius: 12px; border: 1px dashed var(--color-border);
+    background: var(--color-beige); font-size: .8rem; padding: .4rem;
+}
+
+.resumo-grade {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 1rem;
+}
+
+.resumo-numero {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    padding: 1rem;
+    background: var(--color-cream);
+    text-align: center;
+}
+.resumo-numero strong {
+    display: block;
+    font-family: "Barlow Condensed", Arial, sans-serif;
+    font-size: 2.2rem;
+    color: var(--color-dark-green);
+}
+
+/* ---------- Formulários e botões ---------- */
+form .grade {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 1rem;
+}
+
+label { display: block; font-weight: 700; margin-bottom: .3rem; }
+
+input, select, textarea {
+    width: 100%;
+    padding: .65rem .8rem;
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    background: #fff;
+    color: inherit;
+    font: inherit;
+}
+
+.campo-check {
+    display: flex; align-items: center; gap: .6rem; font-weight: 700;
+}
+.campo-check input { width: auto; }
+
+.ajuda { font-size: .9rem; opacity: .85; }
+
+.botao {
+    border: 1px solid var(--color-green);
+    background: var(--color-green);
+    color: #fff;
+    border-radius: 999px;
+    padding: .6rem 1.4rem;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+.botao:hover { background: var(--color-dark-green); }
+.botao.secundario { background: #fff; color: var(--color-green); }
+.botao.perigo { background: #fff; border-color: var(--color-danger); color: var(--color-danger); }
+.botao:disabled { opacity: .55; cursor: wait; }
+
+.filtros {
+    display: flex; gap: 1rem; flex-wrap: wrap; align-items: end;
+    margin-bottom: 1rem;
+}
+.filtros > div { min-width: 190px; }
+
+.mensagem {
+    border-radius: 12px;
+    padding: .8rem 1rem;
+    margin-bottom: 1rem;
+    border: 1px solid var(--color-border);
+    background: var(--color-beige);
+}
+.mensagem.erro { background: #f9e3de; border-color: #e0b3aa; }
+.mensagem.sucesso { background: #e2eee2; border-color: #b9d2b9; }
+[hidden] { display: none !important; }
+
+.estado { padding: 1.5rem; text-align: center; opacity: .9; }
+
+@media (max-width: 640px) {
+    h1 { font-size: 1.9rem; }
+    .produto-cabecalho { flex-direction: column; }
+    .filtros > div { min-width: 100%; }
+}

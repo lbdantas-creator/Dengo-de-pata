@@ -1527,6 +1527,17 @@ document.addEventListener('DOMContentLoaded', () => {
     // Guarda o estado de autenticação do cliente.
     let clienteAutenticado = false;
 
+    // Guarda o papel da conta: cliente, funcionario ou dono.
+    // Backend sem papel é tratado como cliente, como antes.
+    let papelCliente = 'cliente';
+
+    // Descobre para qual área cada papel deve ir após o login.
+    function paginaDaArea(papel) {
+        if (papel === 'dono') return 'dono/dono.html';
+        if (papel === 'funcionario') return 'funcionario/funcionario.html';
+        return 'clube-dengo/clube-dengo.html';
+    }
+
     // Exibe uma mensagem de sucesso ou erro.
     function mostrarMensagem(mensagem, sucesso = false) {
         let elementoMensagem = document.getElementById('mensagem-modal-clube');
@@ -1685,6 +1696,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 primeiroNome.slice(1);
 
             clienteAutenticado = true;
+            papelCliente = resultado.cliente?.role || 'cliente';
 
             if (botaoEntrarHeader) {
                 botaoEntrarHeader.textContent = `Olá, ${nomeExibido}`;
@@ -1704,7 +1716,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (botaoEntrarHeader) {
         botaoEntrarHeader.addEventListener('click', () => {
             if (clienteAutenticado) {
-                window.location.href = 'clube-dengo/clube-dengo.html';
+                window.location.href = paginaDaArea(papelCliente);
                 return;
             }
 
@@ -1809,9 +1821,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
             // Atualiza o estado de autenticação.
             clienteAutenticado = true;
+            papelCliente = resultado.cliente?.role || 'cliente';
 
-            // Redireciona o cliente para sua área.
-            window.location.href = 'clube-dengo/clube-dengo.html';
+            // Redireciona cada papel para a sua área.
+            window.location.href = paginaDaArea(papelCliente);
 
         } catch (erro) {
             mostrarMensagem(
