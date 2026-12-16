@@ -6608,3 +6608,16 @@ main section[id],
     .botao-adicionar-pet, .botao-salvar-pet, .botao-cancelar-pet { width: 100%; }
     .foto-meu-pet { flex-direction: column; }
 }
+
+/* Botão de tentar de novo quando os pets não carregam */
+.link-tentar-pets {
+    background: none;
+    border: none;
+    padding: 4px 2px;
+    color: var(--verde, #465f4e);
+    font: inherit;
+    font-weight: 700;
+    text-decoration: underline;
+    cursor: pointer;
+    min-height: 44px;
+}

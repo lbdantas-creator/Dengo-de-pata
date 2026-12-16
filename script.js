@@ -2161,6 +2161,7 @@ const sucessoAgendamento = document.querySelector('#sucesso-agendamento');
 const erroAgendamento = document.querySelector('#erro-agendamento');
 
 let sessaoAgendamento = null; // { cliente, papel } ou null deslogado
+let estadoPetsAgendamento = 'inicial'; // inicial|carregando|ok|erro
 let petCriadoNoFluxo = null; // evita cadastrar o mesmo pet 2x num retry
 
 function servicoDiretoAgendamento() {
@@ -2197,6 +2198,44 @@ function preencherPetsAgendamento() {
     if (!campoPetAgendamento) return;
     const selecionado = campoPetAgendamento.value;
     campoPetAgendamento.replaceChildren();
+
+    if (estadoPetsAgendamento === 'carregando') {
+        const opcao = document.createElement('option');
+        opcao.value = '';
+        opcao.textContent = 'Carregando seus pets…';
+        campoPetAgendamento.appendChild(opcao);
+        campoPetAgendamento.disabled = true;
+        if (avisoPetAgendamento) {
+            avisoPetAgendamento.textContent =
+                'Buscando os pets cadastrados na sua conta…';
+        }
+        atualizarModoAgendamento();
+        return;
+    }
+    campoPetAgendamento.disabled = false;
+
+    if (estadoPetsAgendamento === 'erro') {
+        const opcao = document.createElement('option');
+        opcao.value = '';
+        opcao.textContent = 'Não foi possível carregar seus pets';
+        campoPetAgendamento.appendChild(opcao);
+        if (avisoPetAgendamento) {
+            avisoPetAgendamento.replaceChildren();
+            avisoPetAgendamento.append(
+                'Não conseguimos buscar seus pets agora — isso não ' +
+                'quer dizer que você não tenha pet cadastrado. ');
+            const tentar = document.createElement('button');
+            tentar.type = 'button';
+            tentar.className = 'link-tentar-pets';
+            tentar.textContent = 'Tentar de novo';
+            tentar.addEventListener('click', () => {
+                carregarSessaoEPetsAgendamento();
+            });
+            avisoPetAgendamento.appendChild(tentar);
+        }
+        atualizarModoAgendamento();
+        return;
+    }
 
     if (!sessaoAgendamento) {
         const opcao = document.createElement('option');
@@ -2278,6 +2317,8 @@ function sincronizarPesoDoPetSelecionado() {
 }
 
 async function carregarSessaoEPetsAgendamento() {
+    estadoPetsAgendamento = 'carregando';
+    preencherPetsAgendamento();
     try {
         const resposta = await fetch(API_BASE_URL + '/api/auth/me', {
             credentials: 'include'
@@ -2285,6 +2326,7 @@ async function carregarSessaoEPetsAgendamento() {
         if (!resposta.ok) {
             sessaoAgendamento = null;
             petsAgendamento = [];
+            estadoPetsAgendamento = 'ok';
             preencherPetsAgendamento();
             return;
         }
@@ -2299,6 +2341,13 @@ async function carregarSessaoEPetsAgendamento() {
             const respostaPets = await fetch(API_BASE_URL + '/api/pets', {
                 credentials: 'include'
             });
+            if (respostaPets.status === 401) {
+                sessaoAgendamento = null;
+                petsAgendamento = [];
+                estadoPetsAgendamento = 'ok';
+                preencherPetsAgendamento();
+                return;
+            }
             if (!respostaPets.ok) throw new Error('pets');
             const corpo = await respostaPets.json();
             petsAgendamento = Array.isArray(corpo.pets) ? corpo.pets : [];
@@ -2307,13 +2356,11 @@ async function carregarSessaoEPetsAgendamento() {
         }
     } catch (erro) {
         console.error('Erro ao carregar sessão/pets:', erro);
-        if (avisoPetAgendamento) {
-            avisoPetAgendamento.textContent =
-                'Não foi possível carregar seus pets agora. ' +
-                'Feche e abra o agendamento para tentar de novo.';
-        }
+        estadoPetsAgendamento = 'erro';
+        preencherPetsAgendamento();
         return;
     }
+    estadoPetsAgendamento = 'ok';
     preencherPetsAgendamento();
 }
 
@@ -2398,6 +2445,18 @@ function pedirLoginAgendamento() {
 
 document.addEventListener('dengo:login-agendamento-concluido', () => {
     abrirJanelaAgendamento();
+});
+
+/* Pet cadastrado/editado em Meus pets aparece no agendamento
+   sem precisar recarregar a página. */
+document.addEventListener('dengo:pets-atualizados', evento => {
+    if (!sessaoAgendamento ||
+        sessaoAgendamento.papel !== 'cliente') return;
+    const lista = evento.detail && evento.detail.pets;
+    if (!Array.isArray(lista)) return;
+    petsAgendamento = lista;
+    estadoPetsAgendamento = 'ok';
+    preencherPetsAgendamento();
 });
 
 /* Obtém os dados preenchidos */
@@ -2918,6 +2977,8 @@ if (botaoConcluirAgendamento) {
         }
         pets = Array.isArray(corpo.pets) ? corpo.pets : [];
         renderizarLista();
+        document.dispatchEvent(new CustomEvent(
+            'dengo:pets-atualizados', { detail: { pets } }));
         return true;
     }
 
@@ -3006,6 +3067,8 @@ if (botaoConcluirAgendamento) {
             }
             pets = pets.filter(item => String(item.id) !== String(pet.id));
             renderizarLista();
+            document.dispatchEvent(new CustomEvent(
+                'dengo:pets-atualizados', { detail: { pets } }));
             mostrarMensagem(nome + ' arquivado.', true);
         } catch (erro) {
             console.error('Erro ao arquivar pet:', erro);
@@ -3122,6 +3185,8 @@ if (botaoConcluirAgendamento) {
             }
             mostrarLista();
             renderizarLista();
+            document.dispatchEvent(new CustomEvent(
+                'dengo:pets-atualizados', { detail: { pets } }));
             mostrarMensagem(
                 capitalizarNome(nome) + ' salvo na sua conta.', true);
         } catch (erro) {
