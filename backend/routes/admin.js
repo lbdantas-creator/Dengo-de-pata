@@ -561,16 +561,25 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                  WHERE ativo = TRUE`
             );
 
+            // Indisponível é o "não tem" da vitrine: desligado pela
+            // equipe (disponivel = FALSE) ou com o estoque zerado.
             const produtos = await pool.query(
                 `SELECT
                     COUNT(*) FILTER (WHERE publicado = TRUE)::int
                         AS publicados,
                     COUNT(*) FILTER (
-                        WHERE publicado = TRUE AND disponivel = FALSE
+                        WHERE publicado = TRUE
+                          AND (disponivel = FALSE OR estoque = 0)
                     )::int AS indisponiveis,
                     COUNT(*) FILTER (WHERE preco_centavos IS NULL)::int
                         AS aguardando_preco
                  FROM products`
+            );
+
+            const pedidosPorStatusResultado = await pool.query(
+                `SELECT status, COUNT(*)::int AS total
+                 FROM orders
+                 GROUP BY status`
             );
 
             const agendamentosPorStatus = {
@@ -586,6 +595,26 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                 }
             }
 
+            const pedidosPorStatus = {
+                aguardando_confirmacao: 0,
+                confirmado: 0,
+                preparando: 0,
+                pronto_retirada: 0,
+                saiu_entrega: 0,
+                concluido: 0,
+                recusado: 0,
+                cancelado: 0
+            };
+            let pedidosTotal = 0;
+
+            for (const linha of pedidosPorStatusResultado.rows) {
+                if (linha.status in pedidosPorStatus) {
+                    pedidosPorStatus[linha.status] = linha.total;
+                }
+
+                pedidosTotal += linha.total;
+            }
+
             return res.status(200).json({
                 resumo: {
                     agendamentos_por_status: agendamentosPorStatus,
@@ -597,6 +626,12 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                         indisponiveis: produtos.rows[0].indisponiveis,
                         aguardando_preco:
                             produtos.rows[0].aguardando_preco
+                    },
+                    pedidos: {
+                        pendentes:
+                            pedidosPorStatus.aguardando_confirmacao,
+                        total: pedidosTotal,
+                        por_status: pedidosPorStatus
                     }
                 }
             });
