@@ -692,6 +692,23 @@
 
     // ---------- Produtos ----------
 
+    // Para quem o produto é: o backend guarda o código
+    // ('caes'|'gatos'|'caes_e_gatos') e a tela mostra o rótulo
+    // ('Cães'|'Gatos'|'Cães e gatos'). O select usa o código como
+    // value; esta normalização também aceita o rótulo, para um
+    // HTML antigo em cache não voltar a enviar "Cães e gatos" e
+    // o backend recusar com "Informe para quem é o produto…".
+    function normalizarParaProduto(valor) {
+        const codigos = {
+            caes: 'caes',
+            gatos: 'gatos',
+            caes_e_gatos: 'caes_e_gatos',
+            'cães': 'caes',
+            'cães e gatos': 'caes_e_gatos'
+        };
+        return codigos[String(valor || '').trim().toLowerCase()] || '';
+    }
+
     function montarCartaoProduto(produto) {
         const cartao = criarElemento('article', 'item');
         const cabecalho = criarElemento('div', 'produto-cabecalho');
@@ -828,6 +845,11 @@
     function limparFormularioProduto() {
         const formulario = document.getElementById('formulario-produto');
         formulario.reset();
+        // A categoria detalhada preservada na edição não vira
+        // opção do cadastro de produto novo.
+        document.getElementById('produto-categoria')
+            .querySelectorAll('option[data-categoria-atual]')
+            .forEach(opcao => opcao.remove());
         formulario.hidden = true;
         document.getElementById('produto-id').value = '';
         document.getElementById('titulo-formulario-produto').textContent = 'Novo produto';
@@ -842,10 +864,36 @@
         document.getElementById('produto-id').value = produto.id;
         document.getElementById('produto-nome').value = produto.nome || '';
         document.getElementById('produto-marca').value = produto.marca || '';
-        document.getElementById('produto-categoria').value = produto.categoria || '';
-        const valoresPara = { caes: 'Cães', gatos: 'Gatos', caes_e_gatos: 'Cães e gatos' };
-        document.getElementById('produto-para').value =
-            valoresPara[produto.para] || produto.para || 'Cães e gatos';
+        // Produtos já cadastrados podem ter categoria detalhada
+        // (ex.: "Ração para cães", "Brinquedo") fora das opções da
+        // vitrine; sem uma opção igual, o select ficaria vazio e
+        // editar só a foto obrigaria a trocar a categoria. A
+        // categoria atual entra como opção para ser preservada.
+        const campoCategoria = document.getElementById('produto-categoria');
+        campoCategoria.querySelectorAll('option[data-categoria-atual]')
+            .forEach(opcao => opcao.remove());
+        if (produto.categoria &&
+            ![...campoCategoria.options].some(
+                opcao => opcao.value === produto.categoria)) {
+            const opcaoAtual = document.createElement('option');
+            opcaoAtual.value = produto.categoria;
+            opcaoAtual.textContent = produto.categoria;
+            opcaoAtual.dataset.categoriaAtual = 'true';
+            campoCategoria.appendChild(opcaoAtual);
+        }
+        campoCategoria.value = produto.categoria || '';
+        const campoPara = document.getElementById('produto-para');
+        campoPara.value =
+            normalizarParaProduto(produto.para) || 'caes_e_gatos';
+        if (!campoPara.value) {
+            // HTML antigo em cache, com o rótulo como value das
+            // opções: pré-preenche pelo rótulo (o envio normaliza).
+            const rotulosPara = {
+                caes: 'Cães', gatos: 'Gatos', caes_e_gatos: 'Cães e gatos'
+            };
+            campoPara.value = rotulosPara[
+                normalizarParaProduto(produto.para) || 'caes_e_gatos'];
+        }
         document.getElementById('produto-tamanho').value = produto.tamanho_volume || '';
         document.getElementById('produto-imagem').value = produto.imagem_url || '';
         document.getElementById('produto-estoque').value =
@@ -891,7 +939,8 @@
                 nome: document.getElementById('produto-nome').value.trim(),
                 marca: document.getElementById('produto-marca').value.trim() || null,
                 categoria: document.getElementById('produto-categoria').value,
-                para: document.getElementById('produto-para').value,
+                para: normalizarParaProduto(
+                    document.getElementById('produto-para').value),
                 tamanho_volume: document.getElementById('produto-tamanho').value.trim() || null,
                 descricao: document.getElementById('produto-descricao').value.trim(),
                 imagem_url: document.getElementById('produto-imagem').value.trim() || null,
@@ -901,6 +950,12 @@
 
             if (!dados.nome || !dados.categoria) {
                 mostrarMensagem('Informe nome e categoria do produto.', 'erro');
+                return;
+            }
+            if (!dados.para) {
+                mostrarMensagem(
+                    'Informe para quem é o produto: cães, gatos ou cães e gatos.',
+                    'erro');
                 return;
             }
             if (!Number.isInteger(dados.estoque) || dados.estoque < 0) {
