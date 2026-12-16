@@ -2770,3 +2770,46 @@ input[type="checkbox"] {
         gap: 8px;
     }
 }
+
+/* Veterinários: estado carregando/vazio, sem perfil inventado. */
+.veterinarios-vazio {
+    margin: 0;
+    padding: 18px;
+    color: var(--brown-light, #766b61);
+    font-size: 14px;
+    line-height: 1.6;
+    text-align: center;
+}
+
+/* Modal Premium em telas estreitas (360–540px): cabe na
+   altura visível, rola por dentro e o botão fica alcançável. */
+.premium-modal {
+    box-sizing: border-box;
+    padding: 16px;
+}
+.premium-modal-content {
+    box-sizing: border-box;
+    width: min(560px, 100%);
+    max-height: calc(100dvh - 32px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+}
+.premium-modal-actions {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@media (max-width: 540px) {
+    .premium-modal {
+        align-items: flex-end;
+        padding: 10px;
+    }
+    .premium-modal-content {
+        max-height: calc(100dvh - 20px);
+        padding: 26px 18px;
+    }
+    .premium-modal-join,
+    .premium-modal-later {
+        min-height: 48px;
+        width: 100%;
+    }
+}

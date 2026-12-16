@@ -6918,3 +6918,267 @@ main section[id],
         gap: 14px;
     }
 }
+
+/* ==========================================================
+   Correções da auditoria visual (cabeçalho, menu, WhatsApp,
+   Universo de cuidados, tabela, modais, produtos e
+   veterinários). Bloco final: vence as regras acima sem
+   mudar a identidade do index.
+   ========================================================== */
+
+/* 1) Cabeçalho rolado com fundo sólido: nada de texto da
+   página vazando atrás da logo e do menu. O z-index 100
+   fica acima do conteúdo e do WhatsApp (90) e abaixo das
+   janelas (galeria 300, demais 2000+). */
+.header.scrolled,
+.header.menu-aberto {
+    background-color: var(--color-cream);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+}
+
+/* 4) Universo de cuidados proporcional em qualquer largura,
+   igual nos serviços fixos e nos dinâmicos: título moderado,
+   descrição média e preço pequeno. */
+.destaque-servico h3 {
+    font-size: 20px;
+    line-height: 1.25;
+}
+
+.destaque-servico p {
+    font-size: 13px;
+    line-height: 1.8;
+}
+
+.destaque-servico footer,
+.destaque-servico footer strong,
+.destaque-servico footer small {
+    font-size: 11px;
+    line-height: 1.6;
+}
+
+/* 5) Tabela de preços: o valor nunca quebra no meio
+   ("R$ 60,00/diária", "R$ 100,00/sessão"). A célula de
+   aviso, que ocupa as 4 colunas, continua quebrando. */
+.tabela-precos td:not([colspan="4"]) {
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: normal;
+}
+
+/* 6) Modais: altura pela viewport dinâmica (dvh), rolagem
+   interna e respiro inferior para o botão principal nunca
+   ficar cortado na borda. O fundo (inset: 0) cobre tudo. */
+.conteudo-agendamento,
+.conteudo-modal-clube,
+.premium-modal-content {
+    max-height: min(90vh, calc(100dvh - 40px));
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scroll-padding-bottom: 24px;
+}
+
+.conteudo-confirmacao {
+    max-height: min(85vh, calc(100dvh - 40px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.dialogo-cookies {
+    width: calc(100vw - 32px);
+    max-height: calc(100dvh - 32px);
+    margin: auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-bottom: calc(26px + env(safe-area-inset-bottom));
+}
+
+.dialogo-cookies .botao-principal {
+    min-height: 52px;
+}
+
+/* 7) Descrição do produto com limite limpo: no máximo
+   3 linhas, terminando em reticências, sem cortar palavra. */
+.descricao-produto {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-height: calc(3 * 1.55em);
+}
+
+/* 8) Veterinários contidos no modal de agendamento: a lista
+   rola por dentro e nenhum cartão estoura a largura. */
+.lista-veterinarios {
+    max-height: min(340px, 45dvh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 4px;
+    scroll-padding-bottom: 12px;
+}
+
+.veterinario-opcao {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.veterinario-dados {
+    flex: 1 1 auto;
+}
+
+.veterinario-preco {
+    white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+    /* 2) Menu móvel cobrindo a página inteira abaixo do
+       cabeçalho (64px): fundo sólido, altura total da
+       viewport dinâmica e rolagem só dentro do painel.
+       O botão do hero não aparece duplicado nem cortado. */
+    .header.menu-aberto {
+        background-color: var(--color-cream);
+    }
+
+    .navegacao {
+        height: calc(100vh - 64px);
+        height: calc(100dvh - 64px);
+        max-height: calc(100dvh - 64px);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        background: var(--color-cream);
+        padding-bottom: calc(24px + env(safe-area-inset-bottom));
+    }
+}
+
+@media (max-width: 768px) {
+    /* 3) WhatsApp menor e mais encostado no canto; as seções
+       onde ele tapava descrição, preço, tabela e newsletter
+       ganham respiro inferior maior que o botão (50px +
+       12px de margem), para o fim do conteúdo ficar livre.
+       Ele segue abaixo do menu (100) e dos modais (2000+). */
+    .whatsapp-flutuante {
+        right: max(12px, env(safe-area-inset-right));
+        bottom: max(12px, env(safe-area-inset-bottom));
+        width: 50px;
+        height: 50px;
+    }
+
+    .whatsapp-flutuante svg {
+        width: 25px;
+        height: 25px;
+    }
+
+    .secao.servicos,
+    .secao.precos,
+    .secao.newsletter {
+        padding-bottom: 120px;
+    }
+
+    /* 4) No celular o título desce um ponto, o resto igual. */
+    .destaque-servico h3 {
+        font-size: 19px;
+    }
+
+    /* 5) Colunas rebalanceadas: serviço 28%, cada porte 24%.
+       Em 540px a área útil é ~464px, cada preço fica com
+       ~111px e o valor de 12px (~80px) cabe sem quebrar. */
+    .tabela-precos th:first-child {
+        width: 28%;
+    }
+
+    .tabela-precos th,
+    .tabela-precos td {
+        padding: 14px 8px;
+    }
+
+    .tabela-precos td {
+        font-size: 12px;
+        letter-spacing: -0.01em;
+    }
+
+    /* 6) Em 540px e abaixo, todo modal centra com margem
+       automática (sem cortar topo nem base), rola por
+       dentro e mantém o botão alcançável acima da área
+       segura do aparelho. */
+    .janela-agendamento,
+    .modal-clube,
+    .premium-modal,
+    .janela-confirmacao {
+        padding: 12px;
+        align-items: flex-start;
+    }
+
+    .conteudo-agendamento,
+    .conteudo-modal-clube,
+    .premium-modal-content,
+    .conteudo-confirmacao {
+        max-height: calc(100dvh - 24px);
+        margin: auto;
+        padding-bottom: calc(28px + env(safe-area-inset-bottom));
+    }
+
+    .premium-modal {
+        align-items: flex-start;
+    }
+}
+
+@media (max-width: 480px) {
+    /* 5) Em 390px: seção com 14px laterais, área útil de
+       362px, cada preço com ~90px (82px de texto) e valor
+       de 11px (~74px) inteiro, sem rolagem horizontal. */
+    .secao.precos {
+        padding-right: 14px;
+        padding-left: 14px;
+    }
+
+    .tabela-precos th:first-child {
+        width: 25%;
+    }
+
+    .tabela-precos th,
+    .tabela-precos td {
+        padding: 12px 4px;
+    }
+
+    .tabela-precos td {
+        font-size: 11px;
+    }
+
+    .tabela-precos thead th {
+        font-size: 10px;
+    }
+
+    /* 8) Cartão do veterinário compacto, sem cortar na
+       borda do modal: ícone e respiros menores, preço
+       inteiro à direita e nome quebrando por palavra. */
+    .veterinario-opcao {
+        gap: 10px;
+        padding: 10px;
+    }
+
+    .veterinario-icone {
+        width: 36px;
+        height: 36px;
+    }
+
+    .veterinario-preco strong {
+        font-size: 15px;
+    }
+}
+
+@media (max-width: 380px) {
+    /* 5) Em 360px: área útil de 332px, cada preço com 83px
+       (75px de texto); o valor a 10,5px (~71px) cabe
+       inteiro na célula, sem quebrar nem estourar. */
+    .tabela-precos td {
+        font-size: 10.5px;
+    }
+}
+
+/* Auditoria: painel do Universo visível sob o cabeçalho fixo ao rolar */
+.destaque-servico { scroll-margin-top: 84px; }
+option.horario-ocupado { color: #9a9184; }
+.modalidade-opcao:has(input:disabled) { opacity: .55; }

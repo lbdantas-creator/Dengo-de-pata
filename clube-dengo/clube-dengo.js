@@ -261,7 +261,6 @@ function updateMembershipDisplay() {
    Os pontos somente serão creditados após a confirmação
    do pagamento ou da conclusão do serviço.
 
-   Nesta etapa, os valores são apenas demonstrativos.
 ========================================================= */
 
 function updatePointsDisplay() {
@@ -1666,44 +1665,13 @@ document.addEventListener("DOMContentLoaded", () => {
    veterinário já escolhido, o valor dele (nunca zero) e
    os horários livres dele naquele dia.
 
-   Sem veterinário na API (ou com a API fora), os três
-   perfis demonstrativos abaixo ficam como reserva honesta:
-   marcados como demonstração, sem inventar modalidade nem
-   horários, e o agendamento segue sem veterinário
-   escolhido, a partir de R$ 100, com a loja confirmando
-   quem atende.
+   Sem veterinário cadastrado na API (ou com a API fora),
+   nenhum nome, especialidade ou preço é inventado: as
+   listas mostram um aviso honesto e o agendamento segue
+   sem veterinário escolhido, com valor a confirmar e a
+   loja confirmando quem atende. Enquanto a API carrega,
+   só aparece o estado de carregamento.
 ======================================== */
-
-// Perfis demonstrativos de reserva (só sem veterinário na API).
-const veterinariosDemonstrativosClube = [
-    {
-        id: "marina",
-        demonstrativo: true,
-        nome: "Dra. Marina Alves",
-        especialidade: "Clínica geral e preventiva",
-        apresentacao: "Atendimento acolhedor para acompanhar a saúde do seu pet, orientar cuidados preventivos e esclarecer dúvidas sobre bem-estar.",
-        valorCentavos: 12000,
-        experiencia: "Atendimento clínico e cuidados preventivos"
-    },
-    {
-        id: "rafael",
-        demonstrativo: true,
-        nome: "Dr. Rafael Martins",
-        especialidade: "Dermatologia veterinária",
-        apresentacao: "Atuação voltada à avaliação de questões relacionadas à pele, pelos, coceiras e cuidados dermatológicos dos pets.",
-        valorCentavos: 15000,
-        experiencia: "Cuidados com a pele e saúde dermatológica"
-    },
-    {
-        id: "camila",
-        demonstrativo: true,
-        nome: "Dra. Camila Rocha",
-        especialidade: "Nutrição e bem-estar animal",
-        apresentacao: "Orientações sobre alimentação, rotina nutricional e hábitos que contribuem para a qualidade de vida dos animais.",
-        valorCentavos: 13000,
-        experiencia: "Orientação nutricional e bem-estar animal"
-    }
-];
 
 const veterinariansList = document.getElementById("veterinariansList");
 const veterinarianProfile = document.getElementById("veterinarianProfile");
@@ -1733,9 +1701,18 @@ let horarioConsultaClube = null;
 let consultaDisponibilidadeClube = 0;
 
 function veterinariosExibidosClube() {
-    return veterinariosReaisClube && veterinariosReaisClube.length
-        ? veterinariosReaisClube
-        : veterinariosDemonstrativosClube;
+    // Só cadastrados na API; carregando ou vazio = lista vazia.
+    return veterinariosReaisClube || [];
+}
+
+function avisoVeterinariosClube() {
+    const aviso = document.createElement("p");
+    aviso.className = "veterinarios-vazio";
+    aviso.textContent = veterinariosReaisClube === null
+        ? "Carregando veterinários da loja…"
+        : "Nenhum veterinário cadastrado no momento. " +
+          "Fale com a loja pelo WhatsApp para saber sobre consultas.";
+    return aviso;
 }
 
 function nomeVeterinarioClube(nome) {
@@ -1771,9 +1748,7 @@ function formatarValorClube(centavos) {
 }
 
 function valorCentavosVeterinarioClube(veterinario) {
-    return veterinario.demonstrativo
-        ? veterinario.valorCentavos
-        : Number(veterinario.valor_consulta_centavos);
+    return Number(veterinario.valor_consulta_centavos);
 }
 
 function modalidadeVeterinarioClube(veterinario) {
@@ -1783,9 +1758,6 @@ function modalidadeVeterinarioClube(veterinario) {
 }
 
 function rotuloModalidadeClube(veterinario) {
-    if (veterinario.demonstrativo) {
-        return "Modalidade a confirmar com a loja";
-    }
     const modalidade = modalidadeVeterinarioClube(veterinario);
     if (modalidade === "teleconsulta") return "Teleconsulta";
     if (modalidade === "ambos") return "Presencial ou teleconsulta";
@@ -1820,9 +1792,6 @@ function gradeHorariosClube(veterinario) {
 }
 
 function resumoHorariosClube(veterinario) {
-    if (veterinario.demonstrativo) {
-        return "Horários a confirmar com a loja";
-    }
     const grade = gradeHorariosClube(veterinario);
     const dias = Object.keys(grade);
     if (!dias.length) {
@@ -1893,9 +1862,8 @@ function createVeterinarianCard(veterinario) {
     price.className = "veterinarian-price";
     const valor = formatarValorClube(
         valorCentavosVeterinarioClube(veterinario));
-    price.textContent = veterinario.demonstrativo
-        ? "Consulta demonstrativa: " + (valor || "a confirmar")
-        : "Consulta: " + (valor || "valor a confirmar pela loja");
+    price.textContent =
+        "Consulta: " + (valor || "valor a confirmar pela loja");
 
     const button = document.createElement("button");
     button.type = "button";
@@ -1913,7 +1881,11 @@ function createVeterinarianCard(veterinario) {
 function renderVeterinarians() {
     if (veterinariansList) {
         veterinariansList.replaceChildren();
-        veterinariosExibidosClube().forEach(veterinario => {
+        const exibidos = veterinariosExibidosClube();
+        if (!exibidos.length) {
+            veterinariansList.appendChild(avisoVeterinariosClube());
+        }
+        exibidos.forEach(veterinario => {
             veterinariansList.appendChild(
                 createVeterinarianCard(veterinario));
         });
@@ -1926,6 +1898,10 @@ function renderVeterinarians() {
 function renderTeleconsultaProfissionais() {
     if (!teleconsultaProfissionais) return;
     teleconsultaProfissionais.replaceChildren();
+    if (!veterinariosExibidosClube().length) {
+        teleconsultaProfissionais.appendChild(
+            avisoVeterinariosClube());
+    }
     veterinariosExibidosClube().forEach(veterinario => {
         const card = document.createElement("article");
         const avatar = document.createElement("div");
@@ -1950,11 +1926,12 @@ function renderTeleconsultaProfissionais() {
     });
     if (teleconsultaNota) {
         teleconsultaNota.textContent =
-            veterinariosReaisClube && veterinariosReaisClube.length
-                ? "Veterinários cadastrados pela loja. Toque em um " +
-                  "cartão para conhecer o perfil."
-                : "Profissionais fictícios para demonstração da " +
-                  "plataforma.";
+            veterinariosReaisClube === null
+                ? "Carregando veterinários da loja…"
+                : veterinariosReaisClube.length
+                    ? "Veterinários cadastrados pela loja. Toque em " +
+                      "um cartão para conhecer o perfil."
+                    : "Nenhum veterinário cadastrado no momento.";
     }
 }
 
@@ -1965,9 +1942,7 @@ function mostrarPerfilTeleconsulta(veterinario) {
     conteudo.className = "teleconsulta-perfil-conteudo";
     const etiqueta = document.createElement("span");
     etiqueta.className = "teleconsulta-perfil-etiqueta";
-    etiqueta.textContent = veterinario.demonstrativo
-        ? "Perfil demonstrativo"
-        : "Veterinário da loja";
+    etiqueta.textContent = "Veterinário da loja";
     const titulo = document.createElement("h3");
     titulo.textContent = nomeVeterinarioClube(veterinario.nome);
     const especialidade = document.createElement("strong");
@@ -2007,18 +1982,15 @@ function showVeterinarianProfile(veterinarianId) {
     const price = document.createElement("p");
     const valor = formatarValorClube(
         valorCentavosVeterinarioClube(veterinario));
-    price.textContent = veterinario.demonstrativo
-        ? "Valor demonstrativo da consulta: " + (valor || "a confirmar")
-        : "Valor da consulta: " +
-          (valor || "a confirmar pela loja");
+    price.textContent = "Valor da consulta: " +
+        (valor || "a confirmar pela loja");
 
     const bookingButton = document.createElement("button");
     bookingButton.type = "button";
     bookingButton.className = "primary-button";
     bookingButton.textContent = "Solicitar agendamento";
     bookingButton.addEventListener("click", () => {
-        abrirAgendamentoConsulta(
-            veterinario.demonstrativo ? null : veterinario.id);
+        abrirAgendamentoConsulta(veterinario.id);
     });
 
     veterinarianProfileContent.append(
@@ -2041,11 +2013,9 @@ function showVeterinarianProfile(veterinarianId) {
     if (veterinarianReviews) {
         veterinarianReviews.replaceChildren();
         const message = document.createElement("p");
-        message.textContent = veterinario.demonstrativo
-            ? "Perfil demonstrativo. Ao solicitar, a loja confirma " +
-              "quem vai atender, a modalidade, o horário e o valor."
-            : "Ao solicitar, o horário fica reservado e a loja " +
-              "confirma o agendamento.";
+        message.textContent =
+            "Ao solicitar, o horário fica reservado e a loja " +
+            "confirma o agendamento.";
         veterinarianReviews.appendChild(message);
     }
 
@@ -2116,8 +2086,8 @@ function renderizarModalidadeConsultaClube() {
 }
 
 /* Valor exibido: o do veterinário escolhido, nunca zero.
-   Sem escolha, a partir do menor valor; sem veterinário
-   cadastrado, a partir de R$ 100 do serviço. */
+   Sem escolha, a partir do menor valor cadastrado; sem
+   veterinário cadastrado, valor a confirmar pela loja. */
 function atualizarValorConsultaClube() {
     if (!consultationPrice) return;
     const veterinario = veterinarioRealSelecionadoClube();
@@ -2135,7 +2105,7 @@ function atualizarValorConsultaClube() {
             ? "a partir de " + formatarValorClube(Math.min(...valores))
             : "A confirmar pela loja";
     } else if (veterinariosReaisClube) {
-        texto = "a partir de " + formatarValorClube(10000);
+        texto = "A confirmar pela loja";
     } else {
         texto = "Carregando…";
     }
@@ -2425,7 +2395,7 @@ if (consultationForm) {
                     ? formatarValorClube(
                         veterinario.valor_consulta_centavos)
                     : null) ||
-                "a partir de " + formatarValorClube(10000);
+                "a confirmar pela loja";
             const nomeFinal = agendamento.veterinario_nome
                 ? nomeVeterinarioClube(agendamento.veterinario_nome)
                 : (veterinario
