@@ -28,6 +28,7 @@ class PoolFake {
         this.agendamentos = [];
         this.produtos = [];
         this.pedidos = [];
+        this.pontosMovimentos = [];
         this.itensPedido = [];
         this.areasEntrega = [];
         this.servicos = [];
@@ -51,6 +52,7 @@ class PoolFake {
             agendamentos: 1,
             produtos: 1,
             pedidos: 1,
+            pontosMovimentos: 1,
             itensPedido: 1,
             areasEntrega: 1,
             servicos: 1,
@@ -912,6 +914,94 @@ class PoolFake {
             return { rows };
         }
 
+
+        // ---------- pontos do Clube ----------
+        // Crédito na confirmação: ON CONFLICT DO NOTHING imita o
+        // índice único (order_id, tipo) — repetir não duplica.
+        if (consulta.startsWith('INSERT INTO pontos_movimentos') &&
+            consulta.includes("VALUES ($1, $2, 'credito_compra'")) {
+            const [customer_id, order_id, pontos, descricao] = params;
+            const existente = this.pontosMovimentos.find(movimento =>
+                mesmoId(movimento.order_id, order_id) &&
+                movimento.tipo === 'credito_compra');
+            if (existente) {
+                return { rows: [] };
+            }
+            const movimento = {
+                id: this.novoId('pontosMovimentos'),
+                customer_id,
+                order_id,
+                tipo: 'credito_compra',
+                pontos,
+                descricao,
+                created_at: new Date()
+            };
+            this.pontosMovimentos.push(movimento);
+            return { rows: [{ ...movimento }] };
+        }
+
+        // Estorno: INSERT ... SELECT espelha o crédito do pedido;
+        // sem crédito (ou com estorno já feito), nada nasce.
+        if (consulta.startsWith('INSERT INTO pontos_movimentos') &&
+            consulta.includes("'estorno_cancelamento'")) {
+            const [order_id, descricao] = params;
+            const credito = this.pontosMovimentos.find(movimento =>
+                mesmoId(movimento.order_id, order_id) &&
+                movimento.tipo === 'credito_compra');
+            const jaEstornado = this.pontosMovimentos.some(movimento =>
+                mesmoId(movimento.order_id, order_id) &&
+                movimento.tipo === 'estorno_cancelamento');
+            if (!credito || jaEstornado) {
+                return { rows: [] };
+            }
+            const movimento = {
+                id: this.novoId('pontosMovimentos'),
+                customer_id: credito.customer_id,
+                order_id: credito.order_id,
+                tipo: 'estorno_cancelamento',
+                pontos: -credito.pontos,
+                descricao,
+                created_at: new Date()
+            };
+            this.pontosMovimentos.push(movimento);
+            return { rows: [{ ...movimento }] };
+        }
+
+        if (consulta.includes('FROM pontos_movimentos') &&
+            consulta.includes('COALESCE(SUM(pontos)')) {
+            const [customer_id] = params;
+            const saldo = this.pontosMovimentos
+                .filter(movimento =>
+                    mesmoId(movimento.customer_id, customer_id))
+                .reduce((soma, movimento) => soma + movimento.pontos, 0);
+            return { rows: [{ saldo }] };
+        }
+
+        if (consulta.includes('FROM pontos_movimentos') &&
+            consulta.includes('ORDER BY created_at DESC')) {
+            const [customer_id] = params;
+            const rows = this.pontosMovimentos
+                .filter(movimento =>
+                    mesmoId(movimento.customer_id, customer_id))
+                .sort((a, b) => b.created_at - a.created_at ||
+                    b.id - a.id)
+                .slice(0, 50)
+                .map(movimento => ({ ...movimento }));
+            return { rows };
+        }
+
+        // Compras pendentes para os pontos previstos (não somam).
+        if (consulta.startsWith('SELECT total_centavos FROM orders')) {
+            const [customer_id] = params;
+            const rows = this.pedidos
+                .filter(pedido =>
+                    mesmoId(pedido.customer_id, customer_id) &&
+                    pedido.status === 'aguardando_confirmacao')
+                .map(pedido => ({
+                    total_centavos: pedido.total_centavos
+                }));
+            return { rows };
+        }
 
         // ---------- pedidos ----------
         if (consulta.startsWith('INSERT INTO orders')) {
