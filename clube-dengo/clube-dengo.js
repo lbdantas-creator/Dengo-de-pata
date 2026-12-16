@@ -38,6 +38,51 @@ const API_BASE_URL_CLUBE =
             ? 'https://landing-pet.onrender.com'
             : '';
 
+/* Segurança da conta (pacote de segurança). Contrato
+   assumido com o backend — ver docs/seguranca-frontend-ci.md:
+   - POST   /api/auth/logout
+   - POST   /api/auth/reenviar-verificacao (autenticado)
+   - DELETE /api/auth/conta { senha }
+   Nomes alternativos são tentados uma única vez se a rota
+   principal responder 404/405; persistindo, o aviso é
+   honesto e nada finge ter funcionado. */
+function emailNaoVerificadoClube(cliente) {
+    if (!cliente || typeof cliente !== 'object') return false;
+    if (cliente.email_verificado_em || cliente.email_verified_at) {
+        return false;
+    }
+    return ['email_verificado', 'email_verified',
+        'email_confirmado', 'verificado']
+        .some(campo => cliente[campo] === false);
+}
+
+async function chamarRotaSegurancaClube(rotas, opcoes) {
+    let ultimoErro = null;
+    for (const rota of rotas) {
+        const resposta = await fetch(API_BASE_URL_CLUBE + rota, {
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            ...(opcoes || {})
+        });
+        const resultado = await resposta.json().catch(() => ({}));
+        if (resposta.ok) return resultado;
+        ultimoErro = new Error(
+            resultado.mensagem || resultado.erro ||
+            'Não foi possível concluir agora. Tente novamente.');
+        ultimoErro.status = resposta.status;
+        if (resposta.status !== 404 && resposta.status !== 405) {
+            throw ultimoErro;
+        }
+    }
+    throw ultimoErro || new Error('Rota indisponível.');
+}
+
+function atualizarAvisoEmailClube(cliente) {
+    const aviso = document.getElementById('avisoEmailNaoVerificado');
+    if (!aviso) return;
+    aviso.hidden = !emailNaoVerificadoClube(cliente);
+}
+
 const clubeConfig = {
     customerName: "Cliente",
     customerFullName: "",
@@ -142,6 +187,18 @@ async function loadCustomerInformation() {
         if (customerNameElement) {
             customerNameElement.textContent = clubeConfig.customerName;
         }
+
+        // Meus dados com os valores reais da sessão e aviso
+        // de e-mail não verificado (sem travar o Clube).
+        const campoNome = document.getElementById('customerFullName');
+        if (campoNome && clubeConfig.customerFullName) {
+            campoNome.value = clubeConfig.customerFullName;
+        }
+        const campoEmail = document.getElementById('customerEmail');
+        if (campoEmail && resultado.cliente.email) {
+            campoEmail.value = resultado.cliente.email;
+        }
+        atualizarAvisoEmailClube(resultado.cliente);
 
         // Atualiza as informações do plano e dos pontos.
         updateMembershipDisplay();
@@ -1908,16 +1965,13 @@ document.querySelectorAll('[data-action="manage-subscription"]').forEach(button 
 
 
 /* =========================================================
-   18. SAÍDA DA CONTA
+   18. SAÍDA DA CONTA (sessão real do backend)
 
-   O botão de sair solicita uma confirmação antes de continuar.
-
-   IMPORTANTE:
-   A saída real precisa ser executada pelo backend, que deverá
-   encerrar a sessão autenticada do cliente.
-
-   Não basta esconder a página ou redirecionar o navegador:
-   a sessão também precisa ser invalidada no servidor.
+   Sair encerra a sessão no servidor (POST /api/auth/logout,
+   o mesmo da página inicial). Só redirecionamos depois da
+   confirmação — ou se o servidor disser que já não havia
+   sessão (401). Em erro, a pessoa continua no Clube com um
+   aviso honesto, em vez de achar que saiu.
 ========================================================= */
 
 const logoutButton = document.getElementById("logoutButton");
@@ -1926,86 +1980,228 @@ const logoutAllButton = document.getElementById("logoutAllButton");
 
 const deleteAccountButton = document.getElementById("deleteAccountButton");
 
+let saindoDaConta = false;
 
-/* Solicita confirmação antes de iniciar o processo de saída. */
-
-function requestLogout() {
-
-    const confirmed = confirm(
-        "Deseja realmente sair da sua conta?"
-    );
-
-    if (!confirmed) {
-        return;
+async function encerrarSessaoClube(botao) {
+    if (saindoDaConta) return;
+    saindoDaConta = true;
+    if (botao) botao.disabled = true;
+    try {
+        const resposta = await fetch(
+            API_BASE_URL_CLUBE + "/api/auth/logout", {
+                method: "POST",
+                credentials: "include",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({})
+            });
+        if (!resposta.ok && resposta.status !== 401) {
+            throw new Error("logout recusado");
+        }
+        window.location.href = "../index.html";
+    } catch (erro) {
+        console.error("Erro ao sair da conta:", erro);
+        alert(
+            "Não foi possível sair da conta agora. " +
+            "Sua sessão continua ativa; tente novamente."
+        );
+        saindoDaConta = false;
+        if (botao) botao.disabled = false;
     }
-
-
-    // A invalidação da sessão ainda não foi implementada.
-    // Não redirecionamos o cliente para não sugerir que ele
-    // saiu de uma conta que ainda pode estar autenticada.
-    alert(
-        "A saída da conta será conectada ao sistema de autenticação. Sua sessão ainda não foi encerrada por este botão."
-    );
 }
 
+function requestLogout() {
+    if (!confirm("Deseja realmente sair da sua conta?")) return;
+    encerrarSessaoClube(logoutButton);
+}
 
-// Evento do botão de saída da conta.
 if (logoutButton) {
-
     logoutButton.addEventListener("click", requestLogout);
 }
 
-
-// O botão de encerramento de todas as sessões também depende
-// da autenticação. Por enquanto, apresenta o mesmo aviso.
+/* Encerrar sessões em outros aparelhos: usa a rota do
+   backend quando ela existir; sem ela, dizemos isso com
+   clareza e oferecemos sair deste aparelho. */
 if (logoutAllButton) {
-
-    logoutAllButton.addEventListener("click", () => {
-
-        const confirmed = confirm(
-            "Deseja solicitar o encerramento das sessões da sua conta?"
-        );
-
-        if (confirmed) {
-
+    logoutAllButton.addEventListener("click", async () => {
+        if (!confirm(
+            "Encerrar as sessões da sua conta em outros " +
+            "aparelhos? Você continuará conectado aqui."
+        )) return;
+        logoutAllButton.disabled = true;
+        try {
+            await chamarRotaSegurancaClube([
+                "/api/auth/logout-todas-sessoes",
+                "/api/auth/encerrar-sessoes"
+            ], { method: "POST", body: JSON.stringify({}) });
             alert(
-                "O encerramento das sessões será conectado ao sistema de autenticação."
+                "Sessões em outros aparelhos encerradas. " +
+                "Esta sessão continua ativa."
             );
+        } catch (erro) {
+            if (erro.status === 404 || erro.status === 405) {
+                alert(
+                    "O encerramento de sessões em outros " +
+                    "aparelhos ainda não está disponível. " +
+                    "Você pode sair da conta neste aparelho " +
+                    "pelo botão Sair da conta do seu perfil."
+                );
+            } else {
+                alert(
+                    "Não foi possível encerrar as outras " +
+                    "sessões agora. Tente novamente."
+                );
+            }
+        } finally {
+            logoutAllButton.disabled = false;
         }
     });
 }
 
+/* Reenvio do link de verificação de e-mail (autenticado). */
+const reenviarVerificacaoButton =
+    document.getElementById("reenviarVerificacaoButton");
+
+if (reenviarVerificacaoButton) {
+    reenviarVerificacaoButton.addEventListener("click", async () => {
+        const texto = document.getElementById(
+            "textoAvisoEmailNaoVerificado");
+        reenviarVerificacaoButton.disabled = true;
+        try {
+            await chamarRotaSegurancaClube([
+                "/api/auth/reenviar-verificacao",
+                "/api/auth/reenviar-email-verificacao"
+            ], { method: "POST", body: JSON.stringify({}) });
+            if (texto) {
+                texto.textContent =
+                    "Se sua conta ainda precisar de " +
+                    "verificação, enviamos um novo link para " +
+                    "o seu e-mail. Confira também a caixa de spam.";
+            }
+            reenviarVerificacaoButton.remove();
+        } catch (erro) {
+            if (texto) {
+                texto.textContent = erro.status === 429
+                    ? "Muitos pedidos em pouco tempo. Aguarde " +
+                        "alguns minutos e tente de novo."
+                    : "Não foi possível reenviar agora. Tente " +
+                        "novamente em instantes ou fale com a " +
+                        "loja pelo WhatsApp.";
+            }
+            reenviarVerificacaoButton.disabled = false;
+        }
+    });
+}
 
 /* =========================================================
-   19. SOLICITAÇÃO DE EXCLUSÃO DA CONTA
+   19. EXCLUSÃO DA CONTA (com confirmação de senha)
 
-   A exclusão de uma conta precisa ser tratada com cuidado.
-
-   Antes de executar essa operação, o sistema deverá:
-   - Confirmar a identidade do cliente.
-   - Explicar quais dados poderão ser excluídos.
-   - Informar quais registros precisam ser mantidos
-     por obrigações legais.
-   - Tratar a assinatura Premium, se estiver ativa.
-   - Informar o que acontecerá com os pontos acumulados.
-
-   Nesta etapa, o botão apenas apresenta um aviso.
+   A tela explica a retenção legal antes; a exclusão pede a
+   senha atual e uma confirmação explícita. Quem exclui ou
+   anonimiza de verdade é o backend — aqui só enviamos o
+   pedido autenticado e mostramos o resultado real.
 ========================================================= */
 
-if (deleteAccountButton) {
+const deleteAccountForm = document.getElementById("deleteAccountForm");
 
+if (deleteAccountButton && deleteAccountForm) {
     deleteAccountButton.addEventListener("click", () => {
+        const abrir = deleteAccountForm.hidden;
+        deleteAccountForm.hidden = !abrir;
+        deleteAccountButton.setAttribute(
+            "aria-expanded", String(abrir));
+        if (abrir) {
+            const campoSenha = document.getElementById(
+                "deleteAccountPassword");
+            if (campoSenha) campoSenha.focus();
+        }
+    });
 
-        const confirmed = confirm(
-            "Deseja iniciar uma solicitação de exclusão da sua conta?"
-        );
+    const cancelDeleteAccountButton = document.getElementById(
+        "cancelDeleteAccountButton");
+    if (cancelDeleteAccountButton) {
+        cancelDeleteAccountButton.addEventListener("click", () => {
+            deleteAccountForm.reset();
+            deleteAccountForm.hidden = true;
+            deleteAccountButton.setAttribute("aria-expanded", "false");
+            const status = document.getElementById(
+                "deleteAccountStatus");
+            if (status) status.textContent = "";
+            deleteAccountButton.focus();
+        });
+    }
 
+    deleteAccountForm.addEventListener("submit", async evento => {
+        evento.preventDefault();
+        const status = document.getElementById("deleteAccountStatus");
+        const senha = document.getElementById(
+            "deleteAccountPassword").value;
+        const entendeu = document.getElementById(
+            "deleteAccountUnderstanding").checked;
+        const botaoConfirmar = document.getElementById(
+            "confirmDeleteAccountButton");
 
-        if (confirmed) {
+        if (!senha) {
+            if (status) {
+                status.textContent =
+                    "Digite sua senha para confirmar a exclusão.";
+            }
+            return;
+        }
+        if (!entendeu) {
+            if (status) {
+                status.textContent =
+                    "Confirme que você entendeu que a exclusão " +
+                    "é definitiva.";
+            }
+            return;
+        }
+        if (!confirm(
+            "Excluir sua conta definitivamente? " +
+            "Essa ação não pode ser desfeita."
+        )) return;
 
+        if (botaoConfirmar) botaoConfirmar.disabled = true;
+        if (status) status.textContent = "Excluindo sua conta…";
+        try {
+            try {
+                await chamarRotaSegurancaClube(
+                    ["/api/auth/conta"],
+                    {
+                        method: "DELETE",
+                        body: JSON.stringify({ senha })
+                    });
+            } catch (erroRota) {
+                if (erroRota.status !== 404 &&
+                    erroRota.status !== 405) {
+                    throw erroRota;
+                }
+                await chamarRotaSegurancaClube(
+                    ["/api/auth/excluir-conta"],
+                    {
+                        method: "POST",
+                        body: JSON.stringify({ senha })
+                    });
+            }
+            deleteAccountForm.reset();
             alert(
-                "A solicitação de exclusão ainda não foi enviada. Essa função será conectada ao sistema de segurança da conta."
+                "Sua conta foi excluída. Registros que a lei " +
+                "obriga a conservar ficam guardados pelo prazo " +
+                "legal. Obrigado por ter feito parte do Clube Dengo."
             );
+            window.location.href = "../index.html";
+        } catch (erro) {
+            if (status) {
+                status.textContent =
+                    erro.status === 401 || erro.status === 403
+                        ? "Senha incorreta. Confira e tente de novo."
+                        : erro.status === 404 || erro.status === 405
+                            ? "A exclusão pelo site ainda não está " +
+                                "disponível. Fale com a loja pelo " +
+                                "WhatsApp para solicitar a exclusão."
+                            : "Não foi possível excluir agora: " +
+                                erro.message;
+            }
+            if (botaoConfirmar) botaoConfirmar.disabled = false;
         }
     });
 }

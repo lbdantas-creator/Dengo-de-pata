@@ -58,6 +58,35 @@
     let cotacaoAtual = null; // { cep, frete_centavos, distancia_km, prazo_min, frete, origem }
     let retornoAposLogin = null; // 'checkout' ou 'meus-pedidos'
     let enviandoPedido = false;
+    /* Idempotência do pedido: uma chave por tentativa de
+       compra. Clique duplo já é barrado por enviandoPedido;
+       se a rede falhar depois de o servidor criar o pedido,
+       o retry com os mesmos dados reusa a MESMA chave e o
+       backend devolve o pedido existente em vez de criar
+       outro. Mudou qualquer dado do pedido, a chave muda;
+       pedido confirmado limpa a chave para a próxima compra. */
+    let chaveIdempotenciaPedido = null;
+    let assinaturaPedidoAtual = null;
+
+    function novaChaveIdempotencia() {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+            return window.crypto.randomUUID();
+        }
+        const bytes = new Uint8Array(16);
+        window.crypto.getRandomValues(bytes);
+        return Array.from(bytes, byte =>
+            byte.toString(16).padStart(2, '0')).join('');
+    }
+
+    function chaveParaPedido(dados) {
+        const assinatura = JSON.stringify(dados);
+        if (!chaveIdempotenciaPedido ||
+            assinatura !== assinaturaPedidoAtual) {
+            chaveIdempotenciaPedido = novaChaveIdempotencia();
+            assinaturaPedidoAtual = assinatura;
+        }
+        return chaveIdempotenciaPedido;
+    }
 
     const fundoCheckout = document.getElementById('fundo-checkout');
     const fundoMeusPedidos = document.getElementById('fundo-meus-pedidos');
@@ -121,10 +150,14 @@
     }
 
     async function chamarApi(caminho, opcoes) {
+        const { headers: headersExtras, ...resto } = opcoes || {};
         const resposta = await fetch(API_BASE_URL + caminho, {
             credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            ...opcoes
+            ...resto,
+            headers: {
+                'Content-Type': 'application/json',
+                ...(headersExtras || {})
+            }
         });
         const resultado = await resposta.json().catch(() => null);
         if (!resposta.ok) {
@@ -648,8 +681,13 @@
             enviandoPedido = true;
             atualizarResumoCheckout();
             try {
+                const chaveIdempotencia = chaveParaPedido(dados);
                 const resultado = await chamarApi('/api/pedidos', {
                     method: 'POST',
+                    headers: {
+                        'Idempotency-Key': chaveIdempotencia,
+                        'X-Idempotency-Key': chaveIdempotencia
+                    },
                     body: JSON.stringify(dados)
                 });
                 const pedido = resultado.pedido || resultado;
@@ -666,6 +704,9 @@
                 // Só limpa a sacola depois do sucesso confirmado.
                 window.DengoLoja.limparCarrinho();
                 cotacaoAtual = null;
+                // Próxima compra é outra tentativa: chave nova.
+                chaveIdempotenciaPedido = null;
+                assinaturaPedidoAtual = null;
 
                 document.getElementById('formulario-checkout').hidden = true;
                 const sucesso = document.getElementById('sucesso-pedido');

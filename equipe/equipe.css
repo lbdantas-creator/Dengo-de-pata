@@ -1142,3 +1142,39 @@ body[data-area="funcionario"] .selo-perfil {
     height: 1em;
     margin-right: 0.12em;
 }
+
+/* Paginação das listas e trilha de auditoria
+   (pacote de segurança). */
+.paginacao {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+}
+
+.paginacao:empty { display: none; }
+
+.paginacao .pagina-info {
+    color: var(--color-brown);
+    font-size: .92rem;
+}
+
+.paginacao button:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+}
+
+.registro-auditoria p {
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+    .paginacao { justify-content: space-between; }
+    .paginacao .pagina-info {
+        order: -1;
+        flex-basis: 100%;
+        text-align: center;
+    }
+    .paginacao button { flex: 1; }
+}

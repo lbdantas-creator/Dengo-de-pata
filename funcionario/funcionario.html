@@ -121,11 +121,18 @@
                                 <option value="cancelado">Cancelado</option>
                             </select>
                         </label>
+                        <label for="filtro-agenda-inicio">Período: de
+                            <input type="date" id="filtro-agenda-inicio">
+                        </label>
+                        <label for="filtro-agenda-fim">Até
+                            <input type="date" id="filtro-agenda-fim">
+                        </label>
                     </div>
                     <p><button class="botao secundario" id="botao-filtrar-agenda" type="button">Filtrar agendamentos</button></p>
                     <div class="lista" id="lista-agendamentos" aria-live="polite">
                         <p class="estado">Carregando agendamentos…</p>
                     </div>
+                    <nav class="paginacao" id="paginacao-agendamentos" aria-label="Páginas de agendamentos"></nav>
                 </section>
 
                 <aside class="dica">
@@ -245,10 +252,19 @@
                             </select>
                         </label>
                     </div>
+                    <div class="filtros">
+                        <label for="filtro-pedido-inicio">Período: de
+                            <input type="date" id="filtro-pedido-inicio">
+                        </label>
+                        <label for="filtro-pedido-fim">Até
+                            <input type="date" id="filtro-pedido-fim">
+                        </label>
+                    </div>
                     <p><button class="botao secundario" id="botao-filtrar-pedidos" type="button">Atualizar pedidos</button></p>
                     <div class="lista" id="lista-pedidos-admin" aria-live="polite">
                         <p class="estado">Carregando pedidos…</p>
                     </div>
+                    <nav class="paginacao" id="paginacao-pedidos" aria-label="Páginas de pedidos"></nav>
                 </div>
             </section>
             <!-- 04 · Serviços (preços por porte; edição só do dono) -->

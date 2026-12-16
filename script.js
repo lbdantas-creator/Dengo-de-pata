@@ -18,6 +18,58 @@ const API_BASE_URL =
 // prefere aquele valor e usa este como reserva.
 const WHATSAPP_LOJA = '5574981119595';
 
+/* Tokens que chegam por link de e-mail (verificação de
+   conta, confirmação/descadastro da newsletter e
+   recuperação de senha): são lidos uma única vez, ficam
+   só na memória desta página e saem da barra de endereço
+   na hora, para não vazarem em histórico, compartilhamento
+   da URL nem no cabeçalho de referência de recursos
+   externos. Nunca são guardados em localStorage/cookie. */
+const TOKENS_LINK_EMAIL = (() => {
+    const parametros = new URLSearchParams(window.location.search);
+    const nomes = [
+        'verificar-email',
+        'confirmar-newsletter',
+        'descadastrar-newsletter',
+        'redefinir-senha'
+    ];
+    const tokens = {};
+    let encontrou = false;
+    nomes.forEach(nome => {
+        const valor = parametros.get(nome);
+        if (valor) {
+            tokens[nome] = valor;
+            encontrou = true;
+        }
+        parametros.delete(nome);
+    });
+    if (encontrou) {
+        const resto = parametros.toString();
+        window.history.replaceState(null, '',
+            window.location.pathname +
+            (resto ? '?' + resto : '') +
+            window.location.hash);
+    }
+    return tokens;
+})();
+
+/* O cadastro já foi verificado? A API pode mandar o campo
+   em formatos diferentes conforme a versão; só tratamos
+   como "não verificado" quando ela diz isso explicitamente
+   (campo falso e nenhum carimbo de verificação). Sem o
+   campo (backend antigo), não mostramos aviso nenhum. */
+function emailNaoVerificado(cliente) {
+    if (!cliente || typeof cliente !== 'object') return false;
+    if (cliente.email_verificado_em || cliente.email_verified_at) {
+        return false;
+    }
+    const campos = [
+        'email_verificado', 'email_verified',
+        'email_confirmado', 'verificado'
+    ];
+    return campos.some(campo => cliente[campo] === false);
+}
+
 /* Efeito de rolagem do cabeçalho */
 const header = document.querySelector('.header');
 
@@ -1506,12 +1558,53 @@ if (formularioNewsletter && mensagemNewsletter) {
             });
             const resultado = await resposta.json().catch(() => null);
             if (!resposta.ok) {
+                /* Resposta genérica: não confirmamos nem negamos
+                   que o e-mail já esteja inscrito. */
+                const textoErro = (resultado && resultado.mensagem) || '';
+                if (resposta.status === 409 ||
+                    /já|existe|inscrit|cadastrad/i.test(textoErro)) {
+                    mensagemNewsletter.textContent =
+                        'Pedido recebido. Se este e-mail puder ser ' +
+                        'inscrito, você receberá as próximas ' +
+                        'orientações por e-mail. Confira também a ' +
+                        'caixa de spam.';
+                    mensagemNewsletter.style.color = 'var(--color-beige)';
+                    formularioNewsletter.reset();
+                    return;
+                }
                 throw new Error(
-                    (resultado && resultado.mensagem) ||
-                    'Não foi possível realizar o cadastro.'
+                    textoErro || 'Não foi possível realizar o cadastro.'
                 );
             }
-            mensagemNewsletter.textContent = resultado.mensagem;
+            /* Confirmação em duas etapas: enquanto a pessoa não
+               abrir o link do e-mail, a inscrição não está
+               concluída — e a tela diz exatamente isso. */
+            const aguardandoConfirmacao = Boolean(resultado) && (
+                resultado.confirmacao_pendente === true ||
+                resultado.pendente_confirmacao === true ||
+                ['pendente', 'pendente_confirmacao',
+                    'aguardando_confirmacao'].includes(
+                        resultado.status || resultado.estado));
+            if (aguardandoConfirmacao) {
+                mensagemNewsletter.textContent =
+                    'Quase lá: enviamos um link de confirmação ' +
+                    'para o seu e-mail. Abra a mensagem e ' +
+                    'confirme para concluir a inscrição. ' +
+                    'Confira também a caixa de spam.';
+            } else if (resultado &&
+                (resultado.inscrito === true ||
+                    resultado.confirmado === true)) {
+                mensagemNewsletter.textContent =
+                    resultado.mensagem ||
+                    'Inscrição confirmada. Obrigado por fazer ' +
+                    'parte do Clube Dengo!';
+            } else {
+                mensagemNewsletter.textContent =
+                    (resultado && resultado.mensagem) ||
+                    'Pedido recebido. Confira seu e-mail: se ' +
+                    'enviarmos um link de confirmação, abra a ' +
+                    'mensagem para concluir a inscrição.';
+            }
             mensagemNewsletter.style.color = 'var(--color-beige)';
             formularioNewsletter.reset();
         } catch (erro) {
@@ -5117,13 +5210,154 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('nova-senha-clube').focus();
     }
 
-    // Tira o token da barra de endereço sem recarregar a
-    // página, preservando os outros parâmetros e a âncora.
+    // O token já saiu da barra de endereço ao ser lido, no
+    // topo deste arquivo (TOKENS_LINK_EMAIL). Esta função é
+    // só uma rede de segurança para qualquer resíduo.
     function limparParametroRecuperacao() {
         const url = new URL(window.location.href);
-        if (!url.searchParams.has('redefinir-senha')) return;
-        url.searchParams.delete('redefinir-senha');
-        window.history.replaceState(null, '', url);
+        let mudou = false;
+        ['redefinir-senha', 'verificar-email',
+            'confirmar-newsletter', 'descadastrar-newsletter']
+            .forEach(nome => {
+                if (url.searchParams.has(nome)) {
+                    url.searchParams.delete(nome);
+                    mudou = true;
+                }
+            });
+        if (mudou) window.history.replaceState(null, '', url);
+    }
+
+    /* ---------- Segurança da conta (pacote de segurança) ----------
+       Contrato assumido com o backend (ver
+       docs/seguranca-frontend-ci.md):
+       - POST /api/auth/verificar-email { token }
+       - POST /api/auth/reenviar-verificacao (autenticado)
+       - POST /api/newsletter/confirmar { token }
+       - POST /api/newsletter/descadastrar { token }
+       Se a rota principal responder 404/405 (backend ainda
+       sem o pacote, ou nome equivalente), tentamos o nome
+       alternativo uma única vez e, persistindo, mostramos
+       um aviso honesto em vez de fingir sucesso. */
+
+    async function chamarRotaSeguranca(rotas, corpo) {
+        let ultimoErro = null;
+        for (const rota of rotas) {
+            const resposta = await fetch(API_BASE_URL + rota, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'include',
+                body: JSON.stringify(corpo || {})
+            });
+            const resultado = await resposta.json().catch(() => ({}));
+            if (resposta.ok) return resultado;
+            ultimoErro = new Error(
+                resultado.mensagem || resultado.erro ||
+                'Não foi possível concluir agora. Tente novamente.');
+            ultimoErro.status = resposta.status;
+            if (resposta.status !== 404 && resposta.status !== 405) {
+                throw ultimoErro;
+            }
+        }
+        throw ultimoErro || new Error('Rota indisponível.');
+    }
+
+    // Tela simples de aviso dentro da janela do Clube, com
+    // um botão de ação opcional (confirmar, entrar, fechar).
+    function mostrarAvisoSeguranca(titulo, texto, rotuloBotao, aoClicar) {
+        modoAtual = 'aviso-seguranca';
+        limparMensagem();
+        tituloCadastro.textContent = titulo;
+        textoCadastro.textContent = texto;
+        formulario.innerHTML = '';
+        acesso.innerHTML = '';
+        if (rotuloBotao) {
+            const botao = document.createElement('button');
+            botao.type = 'button';
+            botao.className = 'botao-cadastro-clube';
+            botao.textContent = rotuloBotao;
+            botao.addEventListener('click', () => {
+                if (typeof aoClicar === 'function') aoClicar(botao);
+            });
+            formulario.appendChild(botao);
+            botao.focus();
+        }
+    }
+
+    // Aviso de e-mail não verificado: aparece sem travar a
+    // loja (dá para fechar e continuar comprando) e oferece
+    // o reenvio do link para quem está logado.
+    let avisoVerificacaoFechado = false;
+
+    function removerAvisoVerificacao() {
+        const aviso = document.getElementById('aviso-verificar-email');
+        if (aviso) aviso.remove();
+    }
+
+    function atualizarAvisoVerificacao(cliente) {
+        if (avisoVerificacaoFechado ||
+            !emailNaoVerificado(cliente) ||
+            (cliente.role && cliente.role !== 'cliente')) {
+            if (!emailNaoVerificado(cliente)) removerAvisoVerificacao();
+            return;
+        }
+        if (document.getElementById('aviso-verificar-email')) return;
+
+        const aviso = document.createElement('div');
+        aviso.id = 'aviso-verificar-email';
+        aviso.className = 'aviso-verificar-email';
+        aviso.setAttribute('role', 'status');
+
+        const texto = document.createElement('p');
+        texto.textContent =
+            'Seu e-mail ainda não foi verificado. Confirme pelo ' +
+            'link que enviamos para proteger sua conta — você ' +
+            'pode continuar usando a loja normalmente.';
+        aviso.appendChild(texto);
+
+        const botaoReenviar = document.createElement('button');
+        botaoReenviar.type = 'button';
+        botaoReenviar.className = 'botao-reenviar-verificacao';
+        botaoReenviar.textContent = 'Reenviar link de verificação';
+        botaoReenviar.addEventListener('click', async () => {
+            botaoReenviar.disabled = true;
+            try {
+                await chamarRotaSeguranca([
+                    '/api/auth/reenviar-verificacao',
+                    '/api/auth/reenviar-email-verificacao'
+                ], {});
+                texto.textContent =
+                    'Se sua conta ainda precisar de verificação, ' +
+                    'enviamos um novo link para o seu e-mail. ' +
+                    'Confira também a caixa de spam.';
+                botaoReenviar.remove();
+            } catch (erro) {
+                texto.textContent = erro.status === 429
+                    ? 'Muitos pedidos em pouco tempo. Aguarde ' +
+                        'alguns minutos e tente de novo.'
+                    : 'Não foi possível reenviar agora. Tente ' +
+                        'novamente em instantes ou fale com a loja ' +
+                        'pelo WhatsApp.';
+                botaoReenviar.disabled = false;
+            }
+        });
+        aviso.appendChild(botaoReenviar);
+
+        const botaoFecharAviso = document.createElement('button');
+        botaoFecharAviso.type = 'button';
+        botaoFecharAviso.className = 'botao-fechar-aviso-verificacao';
+        botaoFecharAviso.setAttribute('aria-label', 'Fechar aviso');
+        botaoFecharAviso.innerHTML =
+            '<svg class="icone-svg" viewBox="0 0 24 24" fill="none" ' +
+            'stroke="currentColor" stroke-width="2" ' +
+            'stroke-linecap="round" aria-hidden="true" ' +
+            'focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+        botaoFecharAviso.addEventListener('click', () => {
+            avisoVerificacaoFechado = true;
+            removerAvisoVerificacao();
+        });
+        aviso.appendChild(botaoFecharAviso);
+
+        document.body.appendChild(aviso);
     }
 
     // Quem já está cadastrado/logado não vê cadastro de novo:
@@ -5282,6 +5516,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function esconderPerfilHeader() {
         clienteAutenticado = false;
         clienteSessao = null;
+        removerAvisoVerificacao();
         fecharMenuPerfil();
         if (perfilHeader) perfilHeader.hidden = true;
         if (botaoEntrarHeader) {
@@ -5370,6 +5605,7 @@ document.addEventListener('DOMContentLoaded', () => {
             clienteSessao = cliente;
             papelCliente = cliente.role || 'cliente';
             mostrarPerfilHeader(cliente);
+            atualizarAvisoVerificacao(cliente);
             return cliente;
         } catch (erro) {
             esconderPerfilHeader();
@@ -5441,14 +5677,118 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // Chegada pelo link de recuperação enviado por e-mail
-    // (/?redefinir-senha=TOKEN): abre direto a tela de nova
-    // senha. O token fica só na memória; o parâmetro sai da
-    // URL quando a senha é redefinida com sucesso.
-    const tokenDaUrl = new URLSearchParams(window.location.search)
-        .get('redefinir-senha');
+    // Chegada pelos links enviados por e-mail. Os tokens já
+    // foram lidos e removidos da URL no topo do arquivo;
+    // aqui eles vivem só na memória desta página.
+    const tokenDaUrl = TOKENS_LINK_EMAIL['redefinir-senha'] || '';
+    const tokenVerificarEmail =
+        TOKENS_LINK_EMAIL['verificar-email'] || '';
+    const tokenConfirmarNewsletter =
+        TOKENS_LINK_EMAIL['confirmar-newsletter'] || '';
+    const tokenDescadastrarNewsletter =
+        TOKENS_LINK_EMAIL['descadastrar-newsletter'] || '';
+    const chegouPorLinkEmail = Boolean(
+        tokenDaUrl || tokenVerificarEmail ||
+        tokenConfirmarNewsletter || tokenDescadastrarNewsletter);
 
-    if (tokenDaUrl) {
+    if (tokenVerificarEmail) {
+        // Verificação de e-mail: acontece ao abrir o link.
+        abrirModalClube(() => mostrarAvisoSeguranca(
+            'Verificando seu e-mail…',
+            'Só um instante: estamos confirmando o link que ' +
+            'você recebeu.'));
+        chamarRotaSeguranca(
+            ['/api/auth/verificar-email'],
+            { token: tokenVerificarEmail }
+        ).then(async () => {
+            avisoVerificacaoFechado = false;
+            removerAvisoVerificacao();
+            const cliente = await verificarSessaoCliente();
+            mostrarAvisoSeguranca(
+                'E-mail verificado!',
+                'Sua conta está confirmada. Obrigado por ' +
+                'proteger seu cadastro na Dengo de Pata.',
+                cliente ? 'Ir para o Meu Clube' : 'Entrar na minha conta',
+                () => {
+                    if (cliente) {
+                        window.location.href = paginaDaArea(papelCliente);
+                    } else {
+                        mostrarLogin();
+                    }
+                });
+        }).catch(erro => {
+            mostrarAvisoSeguranca(
+                'Não foi possível verificar',
+                (erro.status === 404 || erro.status === 405
+                    ? 'A verificação por link ainda não está ' +
+                        'disponível. Entre na sua conta e, se o ' +
+                        'aviso aparecer, peça um novo link por lá.'
+                    : 'Este link pode ter expirado ou já ter ' +
+                        'sido usado. Entre na sua conta e peça ' +
+                        'um novo link de verificação no aviso ' +
+                        'que aparece na página.'),
+                'Entrar na minha conta',
+                () => mostrarLogin());
+        });
+    } else if (tokenConfirmarNewsletter ||
+        tokenDescadastrarNewsletter) {
+        /* Newsletter: a confirmação/descadastro só acontece
+           no clique da pessoa — leitores automáticos de
+           e-mail que pré-abrem links não inscrevem nem
+           descadastram ninguém sozinhos. */
+        const descadastrando = Boolean(tokenDescadastrarNewsletter);
+        const tokenNewsletter = descadastrando
+            ? tokenDescadastrarNewsletter
+            : tokenConfirmarNewsletter;
+        abrirModalClube(() => mostrarAvisoSeguranca(
+            descadastrando
+                ? 'Descadastrar da newsletter?'
+                : 'Confirmar sua inscrição?',
+            descadastrando
+                ? 'Ao confirmar, você deixa de receber as ' +
+                    'novidades da Dengo de Pata por e-mail. ' +
+                    'Sua conta e seus pedidos não são afetados.'
+                : 'Ao confirmar, você passa a receber as ' +
+                    'novidades e ofertas da Dengo de Pata ' +
+                    'por e-mail. Dá para descadastrar quando ' +
+                    'quiser pelo link no fim de cada mensagem.',
+            descadastrando
+                ? 'Confirmar descadastro'
+                : 'Confirmar inscrição',
+            async botao => {
+                botao.disabled = true;
+                try {
+                    await chamarRotaSeguranca(
+                        descadastrando
+                            ? ['/api/newsletter/descadastrar',
+                                '/api/newsletter/cancelar']
+                            : ['/api/newsletter/confirmar',
+                                '/api/newsletter/confirmar-inscricao'],
+                        { token: tokenNewsletter });
+                    mostrarAvisoSeguranca(
+                        descadastrando
+                            ? 'Descadastro confirmado'
+                            : 'Inscrição confirmada!',
+                        descadastrando
+                            ? 'Você não receberá mais a newsletter ' +
+                                'neste e-mail. Se mudar de ideia, ' +
+                                'é só se inscrever de novo no site.'
+                            : 'Pronto: você receberá as novidades ' +
+                                'da Dengo de Pata neste e-mail.',
+                        'Fechar',
+                        () => fecharModalClube());
+                } catch (erro) {
+                    mostrarAvisoSeguranca(
+                        'Não foi possível concluir',
+                        'Este link pode ter expirado ou já ter ' +
+                        'sido usado. Se precisar, inscreva-se ' +
+                        'novamente no site ou fale com a loja ' +
+                        'pelo WhatsApp.',
+                        'Fechar',
+                        () => fecharModalClube());
+                }
+            }));
+    } else if (tokenDaUrl) {
         tokenRecuperacao = tokenDaUrl;
         abrirModalClube(mostrarRedefinirSenha);
     }
@@ -5458,7 +5798,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const sessaoNaoReconhecida = new URLSearchParams(
         window.location.search).get('sessao') === 'nao-reconhecida';
 
-    if (sessaoNaoReconhecida && !tokenDaUrl) {
+    if (sessaoNaoReconhecida && !chegouPorLinkEmail) {
         abrirModalClube();
         mostrarLogin();
         mostrarMensagem(
@@ -5480,7 +5820,8 @@ document.addEventListener('DOMContentLoaded', () => {
         evento.preventDefault();
         limparMensagem();
 
-        if (modoAtual === 'ja-cadastrado') return;
+        if (modoAtual === 'ja-cadastrado' ||
+            modoAtual === 'aviso-seguranca') return;
 
         const cadastrando = modoAtual === 'cadastro';
 
@@ -5638,6 +5979,10 @@ document.addEventListener('DOMContentLoaded', () => {
             dados = { email, senha };
         }
 
+        const botaoEnviarAuth =
+            formulario.querySelector('button[type="submit"]');
+        if (botaoEnviarAuth) botaoEnviarAuth.disabled = true;
+
         try {
             // Escolhe a rota correspondente à operação.
             const rota = cadastrando
@@ -5654,18 +5999,58 @@ document.addEventListener('DOMContentLoaded', () => {
                 body: JSON.stringify(dados)
             });
 
-            const resultado = await resposta.json();
+            const resultado = await resposta.json().catch(() => ({}));
 
             if (!resposta.ok) {
+                /* Cadastro com resposta genérica: nunca dizemos
+                   se o e-mail/CPF já tem conta (isso vazaria
+                   quem é cliente da loja). Erros de validação
+                   dos próprios dados continuam aparecendo. */
+                const textoErro = resultado.mensagem || resultado.erro || '';
+                if (cadastrando && (resposta.status === 409 ||
+                    /já|existe|cadastrad|em uso|duplicad/i.test(textoErro))) {
+                    mostrarMensagem(
+                        'Não foi possível concluir com esses dados. ' +
+                        'Se você já tiver conta, entre com seu ' +
+                        'e-mail; se acabou de se cadastrar, confira ' +
+                        'sua caixa de entrada para verificar o e-mail.'
+                    );
+                    return;
+                }
                 mostrarMensagem(
-                    resultado.mensagem || 'Não foi possível concluir a operação.'
+                    textoErro || 'Não foi possível concluir a operação.'
+                );
+                return;
+            }
+
+            /* Backend novo pode responder o cadastro de forma
+               genérica, sem criar sessão: a conta só é
+               confirmada pelo link de verificação. Nesse caso
+               não fingimos login nem redirecionamos. */
+            if (cadastrando && !resultado.cliente) {
+                const emailDigitado = dados.email;
+                mostrarLogin();
+                const campoEmailLogin =
+                    document.getElementById('email-login-clube');
+                if (campoEmailLogin) campoEmailLogin.value = emailDigitado;
+                mostrarMensagem(
+                    'Recebemos seu cadastro. Se os dados estiverem ' +
+                    'corretos, enviamos um link de verificação ' +
+                    'para o seu e-mail — confira também a caixa ' +
+                    'de spam. Depois de verificar, entre por aqui. ' +
+                    'Se você já tiver conta, é só entrar.',
+                    true
                 );
                 return;
             }
 
             mostrarMensagem(
                 cadastrando
-                    ? 'Conta criada com sucesso! Estamos preparando seu Clube Dengo...'
+                    ? (emailNaoVerificado(resultado.cliente)
+                        ? 'Conta criada! Enviamos um link de ' +
+                            'verificação para o seu e-mail. ' +
+                            'Estamos preparando seu Clube Dengo...'
+                        : 'Conta criada com sucesso! Estamos preparando seu Clube Dengo...')
                     : 'Login realizado com sucesso! Estamos preparando seu Clube Dengo...',
                 true
             );
@@ -5732,6 +6117,8 @@ document.addEventListener('DOMContentLoaded', () => {
             );
 
             console.error('Erro na autenticação:', erro);
+        } finally {
+            if (botaoEnviarAuth) botaoEnviarAuth.disabled = false;
         }
     });
 

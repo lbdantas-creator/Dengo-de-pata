@@ -1,0 +1,34 @@
+version: 2
+updates:
+  # Dependências do backend (Express, pg etc.)
+  - package-ecosystem: npm
+    directory: /backend
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels: [dependencies, backend]
+    groups:
+      backend-menores:
+        update-types: [minor, patch]
+
+  # Dependências da raiz do repositório
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    labels: [dependencies]
+    groups:
+      raiz-menores:
+        update-types: [minor, patch]
+
+  # Versões das actions usadas nos workflows
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    labels: [dependencies, ci]

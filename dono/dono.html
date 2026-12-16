@@ -41,6 +41,7 @@
                 <button type="button" data-secao-alvo="clientes" aria-pressed="false"><span class="numero" aria-hidden="true">06</span> Clientes e Clube</button>
                 <button type="button" data-secao-alvo="equipe" aria-pressed="false"><span class="numero" aria-hidden="true">07</span> Equipe e acessos</button>
                 <button type="button" data-secao-alvo="config" aria-pressed="false"><span class="numero" aria-hidden="true">08</span> Configurações</button>
+                <button type="button" data-secao-alvo="auditoria" aria-pressed="false"><span class="numero" aria-hidden="true">09</span> Auditoria</button>
             </div>
             </div>
             <!-- Nome e selo ficam fora do painel recolhível:
@@ -126,11 +127,18 @@
                                 <option value="cancelado">Cancelado</option>
                             </select>
                         </label>
+                        <label for="filtro-agenda-inicio">Período: de
+                            <input type="date" id="filtro-agenda-inicio">
+                        </label>
+                        <label for="filtro-agenda-fim">Até
+                            <input type="date" id="filtro-agenda-fim">
+                        </label>
                     </div>
                     <p><button class="botao secundario" id="botao-filtrar-agenda" type="button">Filtrar agendamentos</button></p>
                     <div class="lista" id="lista-agendamentos" aria-live="polite">
                         <p class="estado">Carregando agendamentos…</p>
                     </div>
+                    <nav class="paginacao" id="paginacao-agendamentos" aria-label="Páginas de agendamentos"></nav>
                 </section>
 
                 <aside class="dica">
@@ -257,10 +265,19 @@
                             </select>
                         </label>
                     </div>
+                    <div class="filtros">
+                        <label for="filtro-pedido-inicio">Período: de
+                            <input type="date" id="filtro-pedido-inicio">
+                        </label>
+                        <label for="filtro-pedido-fim">Até
+                            <input type="date" id="filtro-pedido-fim">
+                        </label>
+                    </div>
                     <p><button class="botao secundario" id="botao-filtrar-pedidos" type="button">Atualizar pedidos</button></p>
                     <div class="lista" id="lista-pedidos-admin" aria-live="polite">
                         <p class="estado">Carregando pedidos…</p>
                     </div>
+                    <nav class="paginacao" id="paginacao-pedidos" aria-label="Páginas de pedidos"></nav>
                 </div>
             </section>
             <!-- 04 · Serviços (preços por porte; edição só do dono) -->
@@ -496,10 +513,18 @@
                                 <option value="todos">Todos</option><option value="ativo">Ativo</option><option value="inativo">Inativo</option>
                             </select>
                         </label>
+                        <label for="filtro-cliente-inicio">Cadastro: de
+                            <input type="date" id="filtro-cliente-inicio">
+                        </label>
+                        <label for="filtro-cliente-fim">Até
+                            <input type="date" id="filtro-cliente-fim">
+                        </label>
                     </div>
+                    <p><button class="botao secundario" id="botao-filtrar-clientes" type="button">Filtrar clientes</button></p>
                     <div class="lista" id="lista-clientes" aria-live="polite">
                         <p class="estado">Carregando clientes…</p>
                     </div>
+                    <nav class="paginacao" id="paginacao-clientes" aria-label="Páginas de clientes"></nav>
                     <p class="nota">Quando o Clube tiver backend próprio, plano, pontos e situação aparecem nesta lista.</p>
                 </div>
             </section>
@@ -565,6 +590,26 @@
                     </form>
                     <h3>Senha e segurança</h3>
                     <p>A troca e a recuperação de senha serão feitas pelo serviço de autenticação, quando ele tiver essa etapa. Por enquanto, senhas iniciais são definidas pelo proprietário em Equipe e acessos.</p>
+                </div>
+            </section>
+            <!-- 09 · Auditoria (só proprietário; dados reais da API) -->
+            <section data-secao="auditoria" hidden>
+                <div class="cartao">
+                    <h3>Trilha de auditoria</h3>
+                    <p>Registro das ações importantes na Central, como a API devolver. Se a trilha ainda não estiver disponível, esta área avisa em vez de mostrar dados inventados.</p>
+                    <div class="filtros">
+                        <label for="filtro-auditoria-inicio">Período: de
+                            <input type="date" id="filtro-auditoria-inicio">
+                        </label>
+                        <label for="filtro-auditoria-fim">Até
+                            <input type="date" id="filtro-auditoria-fim">
+                        </label>
+                    </div>
+                    <p><button class="botao secundario" id="botao-filtrar-auditoria" type="button">Filtrar auditoria</button></p>
+                    <div class="lista" id="lista-auditoria" aria-live="polite">
+                        <p class="estado">Carregando auditoria…</p>
+                    </div>
+                    <nav class="paginacao" id="paginacao-auditoria" aria-label="Páginas da auditoria"></nav>
                 </div>
             </section>
             </div>
