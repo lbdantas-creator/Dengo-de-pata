@@ -2198,13 +2198,24 @@ a {
     color: var(--color-white);
 }
 
-/* Informações do projeto */
+/* Contato da loja */
 .informacoes-rodape strong {
     display: block;
     margin-bottom: 7px;
     color: var(--color-cream);
     font-size: 10px;
     letter-spacing: .15em;
+}
+
+.informacoes-rodape a {
+    color: rgba(248, 245, 237, .9);
+    text-decoration: none;
+    transition: color .3s ease;
+}
+
+.informacoes-rodape a:hover {
+    color: var(--color-white);
+    text-decoration: underline;
 }
 
 /* Faixa inferior */
