@@ -246,7 +246,8 @@ class PoolFake {
         // ---------- pets ----------
         if (consulta.startsWith('INSERT INTO pets')) {
             const [customer_id, nome, especie, raca, sexo,
-                data_nascimento, peso_kg, informacoes_saude] = params;
+                data_nascimento, peso_kg, informacoes_saude,
+                foto_url, avatar_modelo] = params;
 
             const pet = {
                 id: this.novoId('pets'),
@@ -258,6 +259,8 @@ class PoolFake {
                 data_nascimento,
                 peso_kg,
                 informacoes_saude,
+                foto_url: foto_url ?? null,
+                avatar_modelo: avatar_modelo ?? null,
                 ativo: true,
                 created_at: new Date(),
                 updated_at: new Date()
@@ -419,6 +422,8 @@ class PoolFake {
                         pet_nome: pet.nome,
                         pet_especie: pet.especie,
                         pet_raca: pet.raca,
+                        pet_foto_url: pet.foto_url ?? null,
+                        pet_avatar_modelo: pet.avatar_modelo ?? null,
                         cliente_id: tutor.id,
                         cliente_nome: tutor.full_name,
                         cliente_whatsapp: tutor.whatsapp,
@@ -442,7 +447,9 @@ class PoolFake {
                     return {
                         ...item,
                         pet_nome: pet.nome,
-                        pet_especie: pet.especie
+                        pet_especie: pet.especie,
+                        pet_foto_url: pet.foto_url ?? null,
+                        pet_avatar_modelo: pet.avatar_modelo ?? null
                     };
                 });
             return { rows };

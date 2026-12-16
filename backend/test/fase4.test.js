@@ -706,3 +706,126 @@ test('disponibilidade: domingo sem horários e validações', async (t) => {
     );
     assert.equal(semData.status, 400);
 });
+
+
+// ---------- foto do pet ----------
+
+const FOTO_PET = 'data:image/jpeg;base64,' + Buffer.from(
+    'foto-de-teste-do-pet').toString('base64');
+const FOTO_PET_NOVA = 'data:image/png;base64,' + Buffer.from(
+    'outra-foto-do-pet').toString('base64');
+
+test('foto do pet: salvar, trocar, remover e ler de volta', async (t) => {
+    const { base, cookieAna, cookieDono } = await montarEquipe(t);
+
+    const criado = await post(base, '/api/pets', {
+        nome: 'Thor', especie: 'Cachorro', foto_url: FOTO_PET
+    }, cookieAna);
+    assert.equal(criado.status, 201);
+    const pet = (await criado.json()).pet;
+    assert.equal(pet.foto_url, FOTO_PET);
+
+    const lista = await get(base, '/api/pets', cookieAna);
+    assert.equal((await lista.json()).pets[0].foto_url, FOTO_PET);
+
+    // Trocar a foto quando quiser.
+    const trocado = await patch(base, `/api/pets/${pet.id}`, {
+        foto_url: FOTO_PET_NOVA
+    }, cookieAna);
+    assert.equal(trocado.status, 200);
+    assert.equal((await trocado.json()).pet.foto_url, FOTO_PET_NOVA);
+
+    // A equipe vê a foto na lista de pets.
+    const listaEquipe = await get(base, '/api/admin/pets', cookieDono);
+    assert.equal(
+        (await listaEquipe.json()).pets[0].foto_url, FOTO_PET_NOVA);
+
+    // Remover com null.
+    const removido = await patch(base, `/api/pets/${pet.id}`, {
+        foto_url: null
+    }, cookieAna);
+    assert.equal(removido.status, 200);
+    assert.equal((await removido.json()).pet.foto_url, null);
+});
+
+test('foto do pet: formato/tamanho inválidos e pet alheio', async (t) => {
+    const pool = new PoolFake();
+    semearConta(pool, { nome: 'Ana', email: 'ana@exemplo.com' });
+    semearConta(pool, { nome: 'Bia', email: 'bia@exemplo.com' });
+    const { base } = await iniciarApi(t, pool);
+    const cookieAna = await login(base, 'ana@exemplo.com');
+    const cookieBia = await login(base, 'bia@exemplo.com');
+
+    for (const foto_url of [
+        'https://exemplo.com/foto.jpg',
+        'data:image/gif;base64,R0lGODlhAQABAAAAADs=',
+        'data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==',
+        'data:image/jpeg;base64,' + 'A'.repeat(401 * 1024)
+    ]) {
+        const resposta = await post(base, '/api/pets', {
+            nome: 'Thor', especie: 'Cachorro', foto_url
+        }, cookieAna);
+        assert.equal(resposta.status, 400, foto_url.slice(0, 40));
+    }
+
+    const criado = await post(base, '/api/pets', {
+        nome: 'Thor', especie: 'Cachorro', foto_url: FOTO_PET
+    }, cookieAna);
+    const pet = (await criado.json()).pet;
+
+    // Outro cliente não troca nem remove a foto do pet alheio.
+    const alheio = await patch(base, `/api/pets/${pet.id}`, {
+        foto_url: FOTO_PET_NOVA
+    }, cookieBia);
+    assert.equal(alheio.status, 404);
+
+    const leitura = await get(base, `/api/pets/${pet.id}`, cookieAna);
+    assert.equal((await leitura.json()).pet.foto_url, FOTO_PET);
+});
+
+
+test('avatar do pet: modelo por raça salvo, trocado e validado', async (t) => {
+    const { base, cookieAna, cookieDono } = await montarEquipe(t);
+
+    const criado = await post(base, '/api/pets', {
+        nome: 'Mel', especie: 'Cachorro', raca: 'Shih Tzu',
+        avatar_modelo: 'cao-shih-tzu'
+    }, cookieAna);
+    assert.equal(criado.status, 201);
+    const pet = (await criado.json()).pet;
+    assert.equal(pet.avatar_modelo, 'cao-shih-tzu');
+    assert.equal(pet.foto_url, null);
+
+    // Foto e modelo coexistem; a exibição prioriza a foto.
+    const comFoto = await patch(base, `/api/pets/${pet.id}`, {
+        foto_url: FOTO_PET
+    }, cookieAna);
+    const petComFoto = (await comFoto.json()).pet;
+    assert.equal(petComFoto.foto_url, FOTO_PET);
+    assert.equal(petComFoto.avatar_modelo, 'cao-shih-tzu');
+
+    // Trocar e remover o modelo.
+    const trocado = await patch(base, `/api/pets/${pet.id}`, {
+        avatar_modelo: 'cao-srd'
+    }, cookieAna);
+    assert.equal((await trocado.json()).pet.avatar_modelo, 'cao-srd');
+    const removido = await patch(base, `/api/pets/${pet.id}`, {
+        avatar_modelo: null
+    }, cookieAna);
+    assert.equal((await removido.json()).pet.avatar_modelo, null);
+
+    // Modelo fora da lista é rejeitado.
+    const invalido = await post(base, '/api/pets', {
+        nome: 'Rex', especie: 'Cachorro',
+        avatar_modelo: 'cao-inventado'
+    }, cookieAna);
+    assert.equal(invalido.status, 400);
+
+    // Equipe lê o modelo na lista de pets.
+    await patch(base, `/api/pets/${pet.id}`, {
+        avatar_modelo: 'cao-shih-tzu'
+    }, cookieAna);
+    const listaEquipe = await get(base, '/api/admin/pets', cookieDono);
+    assert.equal(
+        (await listaEquipe.json()).pets[0].avatar_modelo, 'cao-shih-tzu');
+});

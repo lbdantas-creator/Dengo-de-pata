@@ -110,6 +110,12 @@ CREATE TABLE IF NOT EXISTS pets (
     peso_kg           NUMERIC(6, 2)
         CHECK (peso_kg IS NULL OR (peso_kg > 0 AND peso_kg <= 200)),
     informacoes_saude VARCHAR(1000),
+    -- Foto do pet enviada pelo cliente (data URL de imagem,
+    -- redimensionada no navegador e validada na API).
+    foto_url          TEXT,
+    -- Modelo de avatar por raça (ilustração do site), usado
+    -- quando o pet não tem foto. Lista validada na API.
+    avatar_modelo     VARCHAR(40),
     ativo             BOOLEAN NOT NULL DEFAULT TRUE,
     created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()

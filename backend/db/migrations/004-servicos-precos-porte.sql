@@ -1,4 +1,4 @@
--- Migração 004: serviços com preços por porte.
+-- Migração 004: serviços com preços por porte, foto e avatar do pet.
 --
 -- Aplique DEPOIS da migração 003, no banco que já está no ar:
 --   psql "$DATABASE_URL" -f db/migrations/004-servicos-precos-porte.sql
@@ -143,3 +143,20 @@ BEGIN
             ));
     END IF;
 END $$;
+
+
+-- ==========================================================
+-- Foto do pet
+-- ==========================================================
+-- O cliente carrega a foto do pet no cadastro e troca quando
+-- quiser. A foto vai como data URL de imagem (o site
+-- redimensiona/comprime antes de enviar e a API valida formato
+-- e tamanho); NULL significa pet sem foto.
+ALTER TABLE pets
+    ADD COLUMN IF NOT EXISTS foto_url TEXT;
+
+-- Sem foto, o cliente pode escolher um modelo de avatar por raça
+-- (ilustração própria do site). NULL = sem modelo; a foto real,
+-- quando existe, tem prioridade na exibição.
+ALTER TABLE pets
+    ADD COLUMN IF NOT EXISTS avatar_modelo VARCHAR(40);

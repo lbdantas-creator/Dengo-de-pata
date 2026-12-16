@@ -259,7 +259,9 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
             const resultado = await pool.query(
                 `SELECT ${COLUNAS_AGENDAMENTO},
                         pets.nome AS pet_nome,
-                        pets.especie AS pet_especie
+                        pets.especie AS pet_especie,
+                        pets.foto_url AS pet_foto_url,
+                        pets.avatar_modelo AS pet_avatar_modelo
                  FROM appointments
                  INNER JOIN pets ON pets.id = appointments.pet_id
                  WHERE appointments.customer_id = $1
@@ -274,7 +276,9 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                 pet: {
                     id: linha.pet_id,
                     nome: linha.pet_nome,
-                    especie: linha.pet_especie
+                    especie: linha.pet_especie,
+                    foto_url: linha.pet_foto_url,
+                    avatar_modelo: linha.pet_avatar_modelo
                 },
                 servico: linha.servico,
                 data_hora: linha.data_hora,

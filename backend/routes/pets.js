@@ -25,8 +25,44 @@ const SEXOS = ['Macho', 'Fêmea'];
 const COLUNAS_PET = `
     id, nome, especie, raca, sexo,
     TO_CHAR(data_nascimento, 'YYYY-MM-DD') AS data_nascimento,
-    peso_kg, informacoes_saude, ativo, created_at, updated_at
+    peso_kg, informacoes_saude, foto_url, avatar_modelo, ativo,
+    created_at, updated_at
 `;
+
+// Foto do pet: o site redimensiona/comprime no navegador e envia
+// como data URL de imagem. Só aceitamos esse formato (nada de URL
+// externa arbitrária) e com teto de tamanho do texto, para a foto
+// caber no banco sem virar arquivo gigante. null remove a foto.
+const FOTO_PET_MAX_CARACTERES = 400 * 1024;
+const FOTO_PET_PADRAO =
+    /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+
+// Modelos de avatar por raça, para pet sem foto: o site mostra a
+// ilustração do modelo escolhido. Lista fechada, espelhada no
+// frontend; foto real (foto_url) tem prioridade na exibição.
+const AVATARES_PET = [
+    'cao-srd', 'cao-poodle', 'cao-shih-tzu', 'cao-lhasa-apso',
+    'cao-yorkshire', 'cao-maltes', 'cao-spitz-alemao', 'cao-pinscher',
+    'cao-dachshund', 'cao-pug', 'cao-bulldog-frances',
+    'cao-golden-retriever', 'cao-labrador', 'cao-border-collie',
+    'cao-husky', 'cao-pastor-alemao',
+    'gato-srd', 'gato-siames', 'gato-persa', 'gato-maine-coon',
+    'gato-angora', 'gato-british-shorthair', 'gato-ragdoll',
+    'gato-bengal'
+];
+
+function validarFotoPet(valor) {
+    if (valor === null || valor === '') return { valor: null };
+    if (typeof valor !== 'string' ||
+        valor.length > FOTO_PET_MAX_CARACTERES ||
+        !FOTO_PET_PADRAO.test(valor)) {
+        return {
+            erro: 'A foto do pet deve ser uma imagem JPEG, PNG ou ' +
+                'WebP de até cerca de 300 KB. Tente outra foto.'
+        };
+    }
+    return { valor };
+}
 
 // Valida os campos de um pet. Com "parcial", só valida o que veio no
 // corpo (edição); sem, exige os campos obrigatórios (cadastro).
@@ -116,6 +152,25 @@ function validarPet(corpo, { parcial = false } = {}) {
         }
     }
 
+    if (corpo.foto_url !== undefined) {
+        const foto = validarFotoPet(corpo.foto_url);
+
+        if (foto.erro) {
+            return { erro: foto.erro };
+        }
+
+        dados.foto_url = foto.valor;
+    }
+
+    if (corpo.avatar_modelo !== undefined) {
+        if (corpo.avatar_modelo !== null && corpo.avatar_modelo !== '' &&
+            !AVATARES_PET.includes(corpo.avatar_modelo)) {
+            return { erro: 'Escolha um modelo de avatar válido.' };
+        }
+
+        dados.avatar_modelo = corpo.avatar_modelo || null;
+    }
+
     if (corpo.informacoes_saude !== undefined) {
         const informacoes = textoOpcional(corpo.informacoes_saude, 1000);
 
@@ -177,8 +232,9 @@ function criarRotasPets({ pool, exigirAutenticacao }) {
             const resultado = await pool.query(
                 `INSERT INTO pets
                     (customer_id, nome, especie, raca, sexo,
-                     data_nascimento, peso_kg, informacoes_saude)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                     data_nascimento, peso_kg, informacoes_saude, foto_url,
+                     avatar_modelo)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
                  RETURNING ${COLUNAS_PET}`,
                 [
                     req.cliente.id,
@@ -188,7 +244,9 @@ function criarRotasPets({ pool, exigirAutenticacao }) {
                     dados.sexo ?? null,
                     dados.data_nascimento ?? null,
                     dados.peso_kg ?? null,
-                    dados.informacoes_saude ?? null
+                    dados.informacoes_saude ?? null,
+                    dados.foto_url ?? null,
+                    dados.avatar_modelo ?? null
                 ]
             );
 
@@ -370,5 +428,6 @@ function criarRotasPets({ pool, exigirAutenticacao }) {
 module.exports = {
     criarRotasPets,
     ESPECIES,
-    SEXOS
+    SEXOS,
+    AVATARES_PET
 };
