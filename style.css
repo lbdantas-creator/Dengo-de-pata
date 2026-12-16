@@ -4838,3 +4838,15 @@ h2 {
     .nome-perfil-header { max-width: 72px; }
     .botao-perfil-header { padding-right: 10px; }
 }
+
+.ajuda-horario-agendamento {
+    display: block;
+    margin-top: 6px;
+    color: #6f6357;
+    font-size: 0.82rem;
+    line-height: 1.45;
+}
+
+.ajuda-horario-agendamento:empty { display: none; }
+
+.campo-agendamento select option:disabled { color: #a39a8d; }

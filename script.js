@@ -1220,6 +1220,142 @@ if (campoPesoPet) {
     });
 }
 
+/* ========================================
+   DISPONIBILIDADE DE HORÁRIOS
+
+   Ao escolher serviço e data, consulta
+   GET /api/agendamentos/disponibilidade e mostra os inícios
+   de hora em hora (08:00 às 17:00, segunda a sábado) com os
+   ocupados desabilitados e rotulados "Ocupado". Se a consulta
+   falhar, avisa sem inventar disponibilidade: os horários
+   aparecem para escolha, mas a confirmação continua sujeita
+   ao bloqueio do backend/loja.
+======================================== */
+
+const campoDataAgendamento = document.querySelector('#data-agendamento');
+const campoHorarioAgendamento = document.querySelector('#horario-agendamento');
+const avisoHorarioAgendamento = document.querySelector('#aviso-horario-agendamento');
+
+// Nome do formulário -> nome canônico da API. Hospedagem e Táxi pet
+// não têm agenda de horário nesta entrega.
+const SERVICO_CANONICO_AGENDAMENTO = {
+    'Banho': 'Banho',
+    'Tosa': 'Tosa',
+    'Banho e tosa': 'Banho e tosa',
+    'Tosa higiênica': 'Tosa higiênica',
+    'Hidratação e estética': 'Hidratação e estética',
+    'Atendimento veterinário': 'Consulta veterinária',
+    'Vacinação': 'Vacinação',
+    'Creche / Day care': 'Creche/Day Care',
+    'Adestramento': 'Adestramento'
+};
+
+const HORARIOS_AGENDAMENTO = [
+    '08:00', '09:00', '10:00', '11:00', '12:00',
+    '13:00', '14:00', '15:00', '16:00', '17:00'
+];
+
+let consultaDisponibilidadeAtual = 0;
+
+function preencherHorariosAgendamento(horarios, aviso) {
+    if (!campoHorarioAgendamento) return;
+    const selecionado = campoHorarioAgendamento.value;
+    campoHorarioAgendamento.replaceChildren();
+
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = horarios.length
+        ? 'Selecione'
+        : 'Nenhum horário neste dia';
+    campoHorarioAgendamento.appendChild(placeholder);
+
+    horarios.forEach(item => {
+        const opcao = document.createElement('option');
+        opcao.value = item.horario;
+        opcao.textContent = item.ocupado
+            ? item.horario + ' — Ocupado'
+            : item.horario;
+        opcao.disabled = Boolean(item.ocupado);
+        campoHorarioAgendamento.appendChild(opcao);
+    });
+
+    // Mantém a escolha se ela continuar livre.
+    const aindaLivre = horarios.some(item =>
+        item.horario === selecionado && !item.ocupado
+    );
+    campoHorarioAgendamento.value = aindaLivre ? selecionado : '';
+
+    if (avisoHorarioAgendamento) {
+        avisoHorarioAgendamento.textContent = aviso || '';
+    }
+}
+
+async function atualizarDisponibilidadeAgendamento() {
+    if (!servicoAgendamento || !campoDataAgendamento ||
+        !campoHorarioAgendamento) return;
+
+    const servico = SERVICO_CANONICO_AGENDAMENTO[servicoAgendamento.value];
+    const data = campoDataAgendamento.value;
+    const consulta = ++consultaDisponibilidadeAtual;
+
+    if (!servico) {
+        preencherHorariosAgendamento(
+            HORARIOS_AGENDAMENTO.map(horario => ({ horario, ocupado: false })),
+            servicoAgendamento.value
+                ? 'Este serviço é combinado direto com a loja pelo WhatsApp.'
+                : 'Escolha o serviço e a data para ver os horários livres.'
+        );
+        return;
+    }
+
+    if (!data) {
+        preencherHorariosAgendamento([], 'Escolha a data para ver os horários livres.');
+        return;
+    }
+
+    preencherHorariosAgendamento([], 'Consultando os horários deste dia…');
+
+    try {
+        const resposta = await fetch(
+            API_BASE_URL + '/api/agendamentos/disponibilidade' +
+            '?servico=' + encodeURIComponent(servico) +
+            '&data=' + encodeURIComponent(data)
+        );
+
+        if (!resposta.ok) throw new Error('disponibilidade');
+        const corpo = await resposta.json();
+        if (consulta !== consultaDisponibilidadeAtual) return;
+
+        const horarios = Array.isArray(corpo.horarios) ? corpo.horarios : [];
+        preencherHorariosAgendamento(
+            horarios,
+            corpo.aviso ||
+                (horarios.some(item => !item.ocupado)
+                    ? 'Horários marcados como ocupado já têm outro pet neste serviço.'
+                    : 'Todos os horários deste dia estão ocupados para este serviço.')
+        );
+    } catch (erro) {
+        if (consulta !== consultaDisponibilidadeAtual) return;
+        preencherHorariosAgendamento(
+            HORARIOS_AGENDAMENTO.map(horario => ({ horario, ocupado: false })),
+            'Não foi possível consultar os horários agora. ' +
+            'Escolha um horário e a loja confirma se ele está livre.'
+        );
+    }
+}
+
+if (servicoAgendamento) {
+    servicoAgendamento.addEventListener(
+        'change', atualizarDisponibilidadeAgendamento
+    );
+}
+
+if (campoDataAgendamento) {
+    campoDataAgendamento.addEventListener(
+        'change', atualizarDisponibilidadeAgendamento
+    );
+}
+
 if (campoPortePet) {
     campoPortePet.addEventListener('change', () => {
         // Porte escolhido à mão manda: se diverge do peso,
@@ -1694,6 +1830,7 @@ function abrirJanelaAgendamento(servico = '') {
     /* Atualiza os campos específicos do serviço selecionado. */
     atualizarCamposTaxiPet();
     atualizarPrecoServicoAgendamento();
+    atualizarDisponibilidadeAgendamento();
 }
 
 
