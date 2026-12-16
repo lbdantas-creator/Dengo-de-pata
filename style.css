@@ -2130,7 +2130,7 @@ a {
 
 /* Rodapé */
 .rodape {
-    padding: 65px max(7%, calc((100vw - 1250px) / 2)) 25px;
+    padding: 28px max(7%, calc((100vw - 1250px) / 2)) 14px;
     background: var(--color-dark-green);
     color: var(--color-cream);
 }
@@ -2138,22 +2138,29 @@ a {
 /* Conteúdo principal do rodapé */
 .conteudo-rodape {
     display: grid;
-    grid-template-columns: 1.2fr 1fr 1fr;
-    gap: 70px;
-    padding-bottom: 50px;
+    grid-template-columns: 1.2fr 1.3fr 1fr;
+    gap: 36px;
+    padding-bottom: 16px;
 }
 
 /* Marca */
 .marca-rodape .logo {
     display: inline-flex;
-    margin-bottom: 22px;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.rodape .imagem-logo {
+    width: 34px;
+    height: 34px;
 }
 
 .marca-rodape p,
 .informacoes-rodape p {
     color: rgba(248, 245, 237, .75);
     font-size: 11px;
-    line-height: 1.9;
+    line-height: 1.55;
 }
 
 /* Logo no rodapé */
@@ -2167,10 +2174,10 @@ a {
 
 /* Navegação */
 .navegacao-rodape {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 14px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-content: start;
+    gap: 7px 20px;
 }
 
 .navegacao-rodape a,
@@ -2194,7 +2201,7 @@ a {
 /* Informações do projeto */
 .informacoes-rodape strong {
     display: block;
-    margin-bottom: 18px;
+    margin-bottom: 7px;
     color: var(--color-cream);
     font-size: 10px;
     letter-spacing: .15em;
@@ -2202,11 +2209,11 @@ a {
 
 /* Faixa inferior */
 .rodape-inferior {
-    padding-top: 22px;
+    padding-top: 10px;
     border-top: 1px solid rgba(248, 245, 237, .2);
     color: rgba(248, 245, 237, .6);
     font-size: 10px;
-    line-height: 1.8;
+    line-height: 1.55;
 }
 
 /* Garante que os elementos ocultos não apareçam */
@@ -3434,12 +3441,12 @@ h2 {
 
     /* Rodapé */
     .rodape {
-        padding: 50px 6% 25px;
+        padding: 26px 6% 14px;
     }
 
     .conteudo-rodape {
         grid-template-columns: 1fr 1fr;
-        gap: 35px;
+        gap: 18px 28px;
     }
 
     .marca-rodape {
@@ -3814,13 +3821,13 @@ h2 {
 
     /* Rodapé */
     .rodape {
-        padding: 45px 6% 20px;
+        padding: 24px 6% 14px;
     }
 
     .conteudo-rodape {
         grid-template-columns: 1fr;
-        gap: 30px;
-        padding-bottom: 35px;
+        gap: 16px;
+        padding-bottom: 14px;
     }
 
     .marca-rodape {
@@ -6449,4 +6456,42 @@ main section[id],
     opacity: 0.65;
     cursor: wait;
     transform: none;
+}
+
+/* Diálogo de preferências de cookies */
+.dialogo-cookies {
+    max-width: min(430px, calc(100vw - 32px));
+    padding: 26px;
+    border: 1px solid var(--color-border, #d8d2c5);
+    border-radius: 18px;
+    background: var(--color-cream, #f8f5ed);
+    color: var(--color-brown, #493e35);
+    font-family: 'DM Sans', sans-serif;
+}
+
+.dialogo-cookies::backdrop {
+    background: rgba(53, 77, 62, .55);
+}
+
+.dialogo-cookies h2 {
+    margin: 0 0 12px;
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 26px;
+    font-weight: 600;
+    color: var(--color-dark-green, #354d3e);
+}
+
+.dialogo-cookies p {
+    margin: 0 0 12px;
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.dialogo-cookies a {
+    color: var(--color-green, #465f4e);
+}
+
+.dialogo-cookies .botao-principal {
+    margin-top: 4px;
+    cursor: pointer;
 }
