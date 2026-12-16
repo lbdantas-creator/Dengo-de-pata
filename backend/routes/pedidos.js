@@ -115,7 +115,9 @@ function montarPedido(linha, itens) {
 
 // Busca os itens de vários pedidos de uma vez e agrupa por pedido.
 async function buscarItens(pool, pedidosIds) {
-    const porPedido = new Map(pedidosIds.map(id => [id, []]));
+    // O pg devolve bigint como string e idValido devolve número:
+    // as chaves do Map são sempre String para os dois lados casarem.
+    const porPedido = new Map(pedidosIds.map(id => [String(id), []]));
 
     if (pedidosIds.length === 0) {
         return porPedido;
@@ -130,8 +132,8 @@ async function buscarItens(pool, pedidosIds) {
     );
 
     for (const item of resultado.rows) {
-        if (porPedido.has(item.order_id)) {
-            porPedido.get(item.order_id).push(item);
+        if (porPedido.has(String(item.order_id))) {
+            porPedido.get(String(item.order_id)).push(item);
         }
     }
 
@@ -347,15 +349,19 @@ function criarRotasPedidos({ pool, exigirAutenticacao }) {
                      WHERE id = ANY($1::bigint[])`,
                     [validacaoItens.itens.map(item => item.produto_id)]
                 );
+                // produto.id vem string do pg (bigint) e
+                // item.produto_id é número: chave sempre String.
                 const produtosPorId = new Map(
-                    produtosResultado.rows.map(produto => [produto.id, produto])
+                    produtosResultado.rows.map(produto => [
+                        String(produto.id), produto
+                    ])
                 );
 
                 let subtotalCentavos = 0;
                 const itensSnapshot = [];
 
                 for (const item of validacaoItens.itens) {
-                    const produto = produtosPorId.get(item.produto_id);
+                    const produto = produtosPorId.get(String(item.produto_id));
 
                     if (!produto) {
                         return res.status(400).json({
@@ -496,7 +502,7 @@ function criarRotasPedidos({ pool, exigirAutenticacao }) {
 
             return res.status(200).json({
                 pedidos: resultado.rows.map(pedido =>
-                    montarPedido(pedido, itensPorPedido.get(pedido.id))
+                    montarPedido(pedido, itensPorPedido.get(String(pedido.id)))
                 )
             });
 
@@ -537,7 +543,7 @@ function criarRotasPedidos({ pool, exigirAutenticacao }) {
 
             return res.status(200).json({
                 pedido: montarPedido(
-                    resultado.rows[0], itensPorPedido.get(id)
+                    resultado.rows[0], itensPorPedido.get(String(id))
                 )
             });
 
@@ -609,7 +615,7 @@ function criarRotasPedidos({ pool, exigirAutenticacao }) {
                 return res.status(200).json({
                     mensagem: 'Pedido cancelado.',
                     pedido: montarPedido(
-                        resultado.rows[0], itensPorPedido.get(id)
+                        resultado.rows[0], itensPorPedido.get(String(id))
                     )
                 });
 
@@ -672,7 +678,7 @@ function criarRotasAdminPedidos({ pool, exigirAutenticacao }) {
             );
 
             const pedidos = resultado.rows.map(linha => ({
-                ...montarPedido(linha, itensPorPedido.get(linha.id)),
+                ...montarPedido(linha, itensPorPedido.get(String(linha.id))),
                 cliente: {
                     id: linha.cliente_id,
                     full_name: linha.cliente_nome,
@@ -912,7 +918,7 @@ function criarRotasAdminPedidos({ pool, exigirAutenticacao }) {
                     mensagem: 'Status do pedido atualizado.',
                     pedido: {
                         ...montarPedido(
-                            resultado.rows[0], itensPorPedido.get(id)
+                            resultado.rows[0], itensPorPedido.get(String(id))
                         ),
                         cliente: clienteResultado.rows[0] || null
                     }

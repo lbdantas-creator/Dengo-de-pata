@@ -6,6 +6,15 @@
 // um agendamento ativo por serviço/horário, sessões expiradas, etc.
 // Assim os testes exercitam as rotas de verdade, sem precisar de um
 // PostgreSQL instalado.
+//
+// Como o pg de verdade, os ids (bigint) voltam como STRING. As
+// comparações internas usam mesmoId() para imitar a coerção que o
+// PostgreSQL faz ao comparar bigint com número no SQL; as rotas é
+// que precisam lidar com id string ao montar Map/comparar em JS.
+
+function mesmoId(a, b) {
+    return String(a) === String(b);
+}
 
 class PoolFake {
     constructor() {
@@ -36,7 +45,7 @@ class PoolFake {
     }
 
     novoId(tabela) {
-        return this.proximosIds[tabela]++;
+        return String(this.proximosIds[tabela]++);
     }
 
     async connect() {
@@ -152,7 +161,7 @@ class PoolFake {
             consulta.includes('expires_at <= NOW()')) {
             const [customer_id] = params;
             this.sessoes = this.sessoes.filter(sessao =>
-                !(sessao.customer_id === customer_id &&
+                !(mesmoId(sessao.customer_id, customer_id) &&
                     sessao.expires_at <= new Date())
             );
             return { rows: [] };
@@ -162,13 +171,13 @@ class PoolFake {
             consulta.includes('NOT IN')) {
             const [customer_id, limite] = params;
             const doCliente = this.sessoes
-                .filter(sessao => sessao.customer_id === customer_id)
+                .filter(sessao => mesmoId(sessao.customer_id, customer_id))
                 .sort((a, b) => b.expires_at - a.expires_at);
             const manter = new Set(
                 doCliente.slice(0, limite).map(sessao => sessao.token_hash)
             );
             this.sessoes = this.sessoes.filter(sessao =>
-                sessao.customer_id !== customer_id || manter.has(sessao.token_hash)
+                !mesmoId(sessao.customer_id, customer_id) || manter.has(sessao.token_hash)
             );
             return { rows: [] };
         }
@@ -178,7 +187,7 @@ class PoolFake {
             consulta.includes('WHERE customer_id = $1')) {
             const [customer_id] = params;
             this.sessoes = this.sessoes.filter(
-                sessao => sessao.customer_id !== customer_id
+                sessao => !mesmoId(sessao.customer_id, customer_id)
             );
             return { rows: [] };
         }
@@ -203,7 +212,7 @@ class PoolFake {
             }
 
             const cliente = this.clientes.find(
-                item => item.id === sessao.customer_id
+                item => mesmoId(item.id, sessao.customer_id)
             );
 
             if (!cliente) {
@@ -273,7 +282,7 @@ class PoolFake {
         if (consulta.startsWith('UPDATE pets')) {
             const [id, customer_id] = params;
             const pet = this.pets.find(
-                item => item.id === id && item.customer_id === customer_id
+                item => mesmoId(item.id, id) && mesmoId(item.customer_id, customer_id)
             );
 
             if (!pet) {
@@ -288,8 +297,8 @@ class PoolFake {
         if (consulta.startsWith('SELECT id FROM pets')) {
             const [id, customer_id] = params;
             const pet = this.pets.find(item =>
-                item.id === id &&
-                item.customer_id === customer_id &&
+                mesmoId(item.id, id) &&
+                mesmoId(item.customer_id, customer_id) &&
                 item.ativo
             );
             return { rows: pet ? [{ id: pet.id }] : [] };
@@ -302,7 +311,7 @@ class PoolFake {
                 .sort((a, b) => a.nome.localeCompare(b.nome))
                 .map(pet => {
                     const tutor = this.clientes.find(
-                        cliente => cliente.id === pet.customer_id
+                        cliente => mesmoId(cliente.id, pet.customer_id)
                     );
                     return {
                         ...pet,
@@ -320,7 +329,7 @@ class PoolFake {
             consulta.includes('WHERE customer_id = $1')) {
             const [customer_id, incluirArquivados] = params;
             const rows = this.pets
-                .filter(pet => pet.customer_id === customer_id &&
+                .filter(pet => mesmoId(pet.customer_id, customer_id) &&
                     (incluirArquivados || pet.ativo))
                 .sort((a, b) => a.nome.localeCompare(b.nome))
                 .map(pet => ({ ...pet }));
@@ -332,7 +341,7 @@ class PoolFake {
             consulta.includes('WHERE id = $1 AND customer_id = $2')) {
             const [id, customer_id] = params;
             const pet = this.pets.find(
-                item => item.id === id && item.customer_id === customer_id
+                item => mesmoId(item.id, id) && mesmoId(item.customer_id, customer_id)
             );
             return { rows: pet ? [{ ...pet }] : [] };
         }
@@ -408,9 +417,9 @@ class PoolFake {
                 .sort((a, b) =>
                     new Date(a.data_hora) - new Date(b.data_hora))
                 .map(item => {
-                    const pet = this.pets.find(p => p.id === item.pet_id);
+                    const pet = this.pets.find(p => mesmoId(p.id, item.pet_id));
                     const tutor = this.clientes.find(
-                        cliente => cliente.id === item.customer_id
+                        cliente => mesmoId(cliente.id, item.customer_id)
                     );
                     return {
                         id: item.id,
@@ -438,12 +447,12 @@ class PoolFake {
             consulta.includes('pet_nome')) {
             const [customer_id, status] = params;
             const rows = this.agendamentos
-                .filter(item => item.customer_id === customer_id &&
+                .filter(item => mesmoId(item.customer_id, customer_id) &&
                     (!status || item.status === status))
                 .sort((a, b) =>
                     new Date(b.data_hora) - new Date(a.data_hora))
                 .map(item => {
-                    const pet = this.pets.find(p => p.id === item.pet_id);
+                    const pet = this.pets.find(p => mesmoId(p.id, item.pet_id));
                     return {
                         ...item,
                         pet_nome: pet.nome,
@@ -459,8 +468,8 @@ class PoolFake {
         if (consulta.startsWith('SELECT id, data_hora, status')) {
             const [id, customer_id] = params;
             const item = this.agendamentos.find(
-                agendamento => agendamento.id === id &&
-                    agendamento.customer_id === customer_id
+                agendamento => mesmoId(agendamento.id, id) &&
+                    mesmoId(agendamento.customer_id, customer_id)
             );
             return { rows: item ? [{ ...item }] : [] };
         }
@@ -469,7 +478,7 @@ class PoolFake {
         if (consulta.startsWith('SELECT id, status FROM appointments')) {
             const [id] = params;
             const item = this.agendamentos.find(
-                agendamento => agendamento.id === id
+                agendamento => mesmoId(agendamento.id, id)
             );
             return { rows: item ? [{ ...item }] : [] };
         }
@@ -479,8 +488,8 @@ class PoolFake {
             if (consulta.includes("status = 'cancelado'")) {
                 const [id, customer_id] = params;
                 const item = this.agendamentos.find(agendamento =>
-                    agendamento.id === id &&
-                    agendamento.customer_id === customer_id &&
+                    mesmoId(agendamento.id, id) &&
+                    mesmoId(agendamento.customer_id, customer_id) &&
                     ['aguardando_confirmacao', 'confirmado']
                         .includes(agendamento.status)
                 );
@@ -497,7 +506,7 @@ class PoolFake {
             // Mudança de status pela equipe.
             const [id, novoStatus, statusAtual] = params;
             const item = this.agendamentos.find(agendamento =>
-                agendamento.id === id &&
+                mesmoId(agendamento.id, id) &&
                 agendamento.status === statusAtual
             );
 
@@ -542,7 +551,7 @@ class PoolFake {
         if (consulta.startsWith('UPDATE products') &&
             !consulta.includes('estoque = estoque')) {
             const [id] = params;
-            const produto = this.produtos.find(item => item.id === id);
+            const produto = this.produtos.find(item => mesmoId(item.id, id));
 
             if (!produto) {
                 return { rows: [] };
@@ -571,7 +580,7 @@ class PoolFake {
         if (consulta.includes('FROM products') &&
             consulta.includes('WHERE id = $1')) {
             const [id] = params;
-            const produto = this.produtos.find(item => item.id === id);
+            const produto = this.produtos.find(item => mesmoId(item.id, id));
             return { rows: produto ? [{ ...produto }] : [] };
         }
 
@@ -649,7 +658,7 @@ class PoolFake {
             consulta.includes('ANY')) {
             const [ids] = params;
             const rows = this.itensPedido
-                .filter(item => ids.includes(item.order_id))
+                .filter(item => ids.some(id => mesmoId(id, item.order_id)))
                 .sort((a, b) => a.id - b.id)
                 .map(item => ({ ...item }));
             return { rows };
@@ -659,7 +668,7 @@ class PoolFake {
             consulta.includes('WHERE order_id = $1')) {
             const [order_id] = params;
             const rows = this.itensPedido
-                .filter(item => item.order_id === order_id)
+                .filter(item => mesmoId(item.order_id, order_id))
                 .sort((a, b) =>
                     (a.product_id ?? Infinity) - (b.product_id ?? Infinity) ||
                     a.id - b.id)
@@ -672,11 +681,11 @@ class PoolFake {
             consulta.includes('cliente_nome')) {
             const [status] = params;
             const rows = this.pedidos
-                .filter(pedido => !status || pedido.status === status)
+                .filter(pedido => !status || mesmoId(pedido.status, status))
                 .sort((a, b) => b.created_at - a.created_at || b.id - a.id)
                 .map(pedido => {
                     const cliente = this.clientes.find(
-                        item => item.id === pedido.customer_id
+                        item => mesmoId(item.id, pedido.customer_id)
                     );
                     return {
                         ...pedido,
@@ -693,7 +702,7 @@ class PoolFake {
         if (consulta.includes('FROM orders') &&
             consulta.includes('FOR UPDATE')) {
             const [id] = params;
-            const pedido = this.pedidos.find(item => item.id === id);
+            const pedido = this.pedidos.find(item => mesmoId(item.id, id));
             return { rows: pedido ? [{ ...pedido }] : [] };
         }
 
@@ -702,7 +711,7 @@ class PoolFake {
             consulta.includes('WHERE customer_id = $1')) {
             const [customer_id] = params;
             const rows = this.pedidos
-                .filter(pedido => pedido.customer_id === customer_id)
+                .filter(pedido => mesmoId(pedido.customer_id, customer_id))
                 .sort((a, b) => b.created_at - a.created_at || b.id - a.id)
                 .map(pedido => ({ ...pedido }));
             return { rows };
@@ -713,7 +722,7 @@ class PoolFake {
             consulta.includes('WHERE id = $1 AND customer_id = $2')) {
             const [id, customer_id] = params;
             const pedido = this.pedidos.find(item =>
-                item.id === id && item.customer_id === customer_id
+                mesmoId(item.id, id) && mesmoId(item.customer_id, customer_id)
             );
             return { rows: pedido ? [{ ...pedido }] : [] };
         }
@@ -723,8 +732,8 @@ class PoolFake {
             if (consulta.includes("status = 'cancelado'")) {
                 const [id, customer_id] = params;
                 const pedido = this.pedidos.find(item =>
-                    item.id === id &&
-                    item.customer_id === customer_id &&
+                    mesmoId(item.id, id) &&
+                    mesmoId(item.customer_id, customer_id) &&
                     item.status === 'aguardando_confirmacao'
                 );
 
@@ -740,7 +749,7 @@ class PoolFake {
             // Mudança de status pela equipe, com a flag de estoque.
             const [id, novoStatus, estoqueBaixado, statusAtual] = params;
             const pedido = this.pedidos.find(item =>
-                item.id === id && item.status === statusAtual
+                mesmoId(item.id, id) && item.status === statusAtual
             );
 
             if (!pedido) {
@@ -758,7 +767,7 @@ class PoolFake {
             consulta.includes('ANY')) {
             const [ids] = params;
             const rows = this.produtos
-                .filter(produto => ids.includes(produto.id))
+                .filter(produto => ids.some(id => mesmoId(id, produto.id)))
                 .map(produto => ({ ...produto }));
             return { rows };
         }
@@ -767,7 +776,7 @@ class PoolFake {
         if (consulta.includes('FROM products') &&
             consulta.includes('FOR UPDATE')) {
             const [id] = params;
-            const produto = this.produtos.find(item => item.id === id);
+            const produto = this.produtos.find(item => mesmoId(item.id, id));
             return { rows: produto ? [{ ...produto }] : [] };
         }
 
@@ -776,7 +785,7 @@ class PoolFake {
             consulta.includes('estoque = estoque -')) {
             const [id, quantidade] = params;
             const produto = this.produtos.find(item =>
-                item.id === id && item.estoque >= quantidade
+                mesmoId(item.id, id) && item.estoque >= quantidade
             );
 
             if (!produto) {
@@ -791,7 +800,7 @@ class PoolFake {
         if (consulta.startsWith('UPDATE products') &&
             consulta.includes('estoque = estoque +')) {
             const [id, quantidade] = params;
-            const produto = this.produtos.find(item => item.id === id);
+            const produto = this.produtos.find(item => mesmoId(item.id, id));
 
             if (!produto) {
                 return { rows: [] };
@@ -843,7 +852,7 @@ class PoolFake {
 
         if (consulta.startsWith('UPDATE delivery_zones')) {
             const [id] = params;
-            const area = this.areasEntrega.find(item => item.id === id);
+            const area = this.areasEntrega.find(item => mesmoId(item.id, id));
 
             if (!area) {
                 return { rows: [] };
@@ -853,7 +862,7 @@ class PoolFake {
             this.aplicarUpdate(copia, consulta, params, 2);
 
             if (copia.ativo && this.areasEntrega.some(outra =>
-                outra.id !== id &&
+                !mesmoId(outra.id, id) &&
                 outra.ativo &&
                 outra.prefixo_cep === copia.prefixo_cep
             )) {
@@ -869,7 +878,7 @@ class PoolFake {
         if (consulta.startsWith('DELETE FROM delivery_zones')) {
             const [id] = params;
             const indice = this.areasEntrega.findIndex(
-                area => area.id === id
+                area => mesmoId(area.id, id)
             );
 
             if (indice === -1) {
@@ -911,7 +920,7 @@ class PoolFake {
         // Cliente do pedido (depois de mudar o status).
         if (consulta.startsWith('SELECT id, full_name, whatsapp, email')) {
             const [id] = params;
-            const cliente = this.clientes.find(item => item.id === id);
+            const cliente = this.clientes.find(item => mesmoId(item.id, id));
             return {
                 rows: cliente
                     ? [{
@@ -987,7 +996,7 @@ class PoolFake {
 
             if (consulta.startsWith('UPDATE services')) {
                 const [id] = params;
-                const servico = this.servicos.find(item => item.id === id);
+                const servico = this.servicos.find(item => mesmoId(item.id, id));
 
                 if (!servico) {
                     return { rows: [] };
@@ -997,7 +1006,7 @@ class PoolFake {
                 this.aplicarUpdate(copia, consulta, params, 2);
 
                 if (this.servicos.some(outro =>
-                    outro.id !== id && outro.nome === copia.nome
+                    !mesmoId(outro.id, id) && outro.nome === copia.nome
                 )) {
                     throw this.erroDuplicado('services_nome_unique');
                 }
@@ -1041,7 +1050,7 @@ class PoolFake {
 
         if (consulta.startsWith('SELECT id, role FROM customers')) {
             const [id] = params;
-            const cliente = this.clientes.find(item => item.id === id);
+            const cliente = this.clientes.find(item => mesmoId(item.id, id));
             return {
                 rows: cliente
                     ? [{ id: cliente.id, role: cliente.role || 'cliente' }]
@@ -1052,7 +1061,7 @@ class PoolFake {
         if (consulta.startsWith('UPDATE customers')) {
             const [id, ativo] = params;
             const cliente = this.clientes.find(item =>
-                item.id === id && item.role === 'funcionario'
+                mesmoId(item.id, id) && item.role === 'funcionario'
             );
 
             if (!cliente) {
@@ -1086,7 +1095,7 @@ class PoolFake {
                     ativo: cliente.ativo !== false,
                     created_at: cliente.created_at || new Date(),
                     total_pets: this.pets.filter(pet =>
-                        pet.customer_id === cliente.id && pet.ativo
+                        mesmoId(pet.customer_id, cliente.id) && pet.ativo
                     ).length
                 }));
             return { rows };

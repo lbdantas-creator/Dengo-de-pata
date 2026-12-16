@@ -358,7 +358,7 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                 });
             }
 
-            if (id === req.cliente.id) {
+            if (String(id) === String(req.cliente.id)) {
                 return res.status(403).json({
                     mensagem: 'Você não pode desativar a própria conta ' +
                         'por aqui.'
