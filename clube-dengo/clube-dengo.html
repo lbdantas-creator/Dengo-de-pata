@@ -584,6 +584,78 @@
 
                 </div>
 
+                <div class="agenda-actions">
+                    <button
+                        type="button"
+                        class="primary-button"
+                        id="scheduleServiceButton"
+                        aria-expanded="false"
+                        aria-controls="scheduleServiceForm"
+                    >
+                        <svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>
+                        Agendar
+                    </button>
+                </div>
+
+                <!-- Novo agendamento de serviço, sem sair da Agenda -->
+                <form
+                    class="schedule-service-form"
+                    id="scheduleServiceForm"
+                    hidden
+                >
+                    <h2>Agendar um serviço</h2>
+
+                    <label for="scheduleService">Serviço</label>
+                    <select id="scheduleService" required>
+                        <option value="">Escolha o serviço</option>
+                    </select>
+
+                    <label for="schedulePet">Pet</label>
+                    <select id="schedulePet" required>
+                        <option value="">Escolha o pet</option>
+                    </select>
+
+                    <label for="scheduleDate">Data</label>
+                    <input type="date" id="scheduleDate" required>
+
+                    <div class="available-times">
+                        <h3>Horário</h3>
+                        <div id="scheduleTimes">
+                            <p class="available-times-aviso">
+                                Escolha o serviço e a data para ver
+                                os horários livres.
+                            </p>
+                        </div>
+                    </div>
+
+                    <p class="schedule-summary" id="scheduleSummary"></p>
+                    <p
+                        class="schedule-result"
+                        id="scheduleResult"
+                        aria-live="polite"
+                    ></p>
+
+                    <div class="schedule-actions">
+                        <button
+                            type="submit"
+                            class="primary-button"
+                            id="scheduleSubmit"
+                        >
+                            Confirmar agendamento
+                        </button>
+                        <button
+                            type="button"
+                            id="scheduleCancel"
+                        >
+                            Fechar
+                        </button>
+                    </div>
+
+                    <p class="schedule-note">
+                        Para consulta veterinária, use a aba Consultas.
+                    </p>
+                </form>
+
 
                 <!-- Filtros de agendamentos -->
                 <div class="filter-area">
@@ -641,27 +713,6 @@
                 </div>
 
 
-                <!-- Atalho para consultas veterinárias -->
-                <section class="consultation-card">
-
-                    <img class="quick-icon"  src="../img/vet.png" alt="">
-
-                    <h2>Consultas veterinárias</h2>
-
-                    <p>
-                        Cuide da saúde do seu pet com profissionais
-                        veterinários parceiros.
-                    </p>
-
-                    <button
-                        type="button"
-                        class="primary-button"
-                        data-navigate="consultas"
-                    >
-                        Conhecer veterinários
-                    </button>
-
-                </section>
 
             </section>
 
@@ -944,7 +995,7 @@
 
                     <div class="rule-item">
                         <span>1</span>
-                        <p>Você ganha 1 ponto a cada R$ 1 elegível gasto.</p>
+                        <p>Você ganha 1 ponto a cada R$ 1 do total da compra, arredondando para baixo (R$ 377,44 = 377 pontos). Os pontos só somam depois que a loja confirma a compra; compra pendente ainda não soma.</p>
                     </div>
 
                     <div class="rule-item">
@@ -966,8 +1017,9 @@
                     <h2>Pontos pendentes</h2>
 
                     <p>
-                        Pontos aguardando a confirmação da compra
-                        ou conclusão do serviço.
+                        Pontos das compras aguardando a confirmação
+                        da loja. Eles entram no saldo quando a compra
+                        é aprovada.
                     </p>
 
                     <strong id="pendingPoints">0 pontos</strong>
@@ -1349,9 +1401,10 @@
 
                 <select id="purchaseStatusFilter">
                     <option value="">Todos os pedidos</option>
-                    <option value="Em andamento">Em andamento</option>
-                    <option value="Concluído">Concluídos</option>
-                    <option value="Cancelado">Cancelados</option>
+                    <option value="pendente">Pendentes</option>
+                    <option value="aprovada">Aprovadas</option>
+                    <option value="concluido">Concluídos</option>
+                    <option value="cancelado">Cancelados ou recusados</option>
                 </select>
 
 

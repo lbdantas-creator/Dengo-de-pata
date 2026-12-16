@@ -2944,3 +2944,35 @@ input[type="checkbox"] {
         justify-content: center;
     }
 }
+
+/* Minhas compras reais, pontos e agendar pela Agenda */
+.agenda-actions{margin:18px 0}
+.schedule-service-form{margin:0 0 22px;padding:22px;border:1px solid var(--border);border-radius:18px;background:var(--white);display:grid;gap:10px}
+.schedule-service-form[hidden]{display:none}
+.schedule-service-form h2{margin:0;font-family:'Barlow Condensed','DM Sans',sans-serif;font-weight:600;color:var(--brown)}
+.schedule-service-form label{font-weight:700;font-size:14px;color:var(--brown)}
+.schedule-service-form select,.schedule-service-form input{width:100%;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--cream);color:var(--brown)}
+.schedule-summary{font-weight:600;color:var(--sage)}
+.schedule-summary:empty,.schedule-result:empty{display:none}
+.schedule-result{color:var(--brown);font-size:14px;line-height:1.6}
+.schedule-actions{display:flex;flex-wrap:wrap;gap:10px}
+.schedule-note{font-size:13px;color:var(--brown-light)}
+.whatsapp-agendamento-clube{display:block;margin-top:12px}
+.whatsapp-button-clube{display:inline-flex;margin-top:10px;background:#1f7a4d;color:#fff;text-decoration:none}
+.whatsapp-button-clube:hover{background:#17603c}
+.purchase-card{background:var(--white);border:1px solid var(--border);border-radius:14px;padding:16px;min-width:0;overflow-wrap:anywhere}
+.purchase-card-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.purchase-card h3{margin:0;font-family:'Barlow Condensed','DM Sans',sans-serif;font-size:20px;font-weight:600;color:var(--brown)}
+.purchase-card p{margin:6px 0 0;font-size:14px;color:var(--brown-light)}
+.purchase-card .purchase-when{font-weight:700;color:var(--sage)}
+.purchase-status{display:inline-block;padding:3px 10px;border-radius:999px;background:#f3ead2;color:#6b5420;font-size:12px;font-weight:700}
+.purchase-status.status-aprovada,.purchase-status.status-concluido{background:#e2eee4;color:#354d3e}
+.purchase-status.status-cancelado{background:#f3e2e2;color:#8a3b3b}
+.purchase-items{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--brown)}
+.purchase-card .purchase-total{font-size:16px;font-weight:700;color:var(--brown)}
+.purchase-card .purchase-points{font-weight:700;color:var(--sage)}
+.points-history-item{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--border);font-size:14px;color:var(--brown)}
+.points-history-item:last-child{border-bottom:0}
+.points-plus{color:var(--sage)}
+.points-minus{color:var(--danger)}
+@media (max-width:560px){.schedule-service-form{padding:16px}.schedule-actions .primary-button,.schedule-actions button{width:100%}}

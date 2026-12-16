@@ -41,6 +41,7 @@ const API_BASE_URL_CLUBE =
 
 const clubeConfig = {
     customerName: "Cliente",
+    customerFullName: "",
     isPremium: false,
     points: 0,
     pendingPoints: 0
@@ -131,6 +132,7 @@ async function loadCustomerInformation() {
         clubeConfig.customerName =
             primeiroNome.charAt(0).toLocaleUpperCase('pt-BR') +
             primeiroNome.slice(1);
+        clubeConfig.customerFullName = nomeCompleto.trim();
 
         // Atualiza a saudação com o nome verdadeiro do cliente.
         if (customerNameElement) {
@@ -372,6 +374,14 @@ function navigateToSection(sectionId) {
 
     if (sectionId === "notificacoes") {
         carregarPreferenciasComunicacao();
+    }
+
+    if (sectionId === "inicio" || sectionId === "compras") {
+        carregarComprasClube();
+    }
+
+    if (sectionId === "inicio" || sectionId === "pontos") {
+        carregarPontosClube();
     }
 
     // Leva o cliente ao início da página depois da troca de seção.
@@ -1933,6 +1943,8 @@ document.addEventListener("DOMContentLoaded", () => {
     // Exibe a lista de pets ou a mensagem de lista vazia.
     loadPetsClube();
     carregarAgendaClube();
+    carregarComprasClube();
+    carregarPontosClube();
 
 
     // Define a página inicial como a primeira seção exibida.
@@ -2746,15 +2758,23 @@ if (consultationForm) {
                     ? nomeVeterinarioClube(veterinario.nome)
                     : "a confirmar pela loja");
             const dataTexto = data.split("-").reverse().join("/");
+            const petNome = consultationPet &&
+                consultationPet.selectedOptions[0]
+                ? consultationPet.selectedOptions[0].textContent.trim()
+                : "";
             const linhas = [
-                "Veterinário: " + nomeFinal,
+                ["Serviço", "Consulta veterinária"],
+                ...(petNome ? [["Pet", petNome]] : []),
+                ...(clubeConfig.customerFullName
+                    ? [["Tutor", clubeConfig.customerFullName]] : []),
+                ["Veterinário", nomeFinal],
                 ...(modalidadeFinal
-                    ? ["Modalidade: " +
-                       rotuloModalidadeEscolhidaClube(modalidadeFinal)]
+                    ? [["Modalidade",
+                        rotuloModalidadeEscolhidaClube(modalidadeFinal)]]
                     : []),
-                "Data e horário: " + dataTexto + " às " +
-                    horarioConsultaClube,
-                "Valor da consulta: " + valorFinal
+                ["Data", dataTexto],
+                ["Horário", horarioConsultaClube],
+                ["Valor da consulta", valorFinal]
             ];
             if (consultationResult) {
                 consultationResult.replaceChildren();
@@ -2763,18 +2783,12 @@ if (consultationForm) {
                     "Agendamento solicitado! Aguarde a confirmação " +
                     "da Dengo de Pata.") + " ";
                 const detalhe = document.createElement("span");
-                detalhe.textContent = linhas.join(" · ") + ". ";
-                const whatsapp = document.createElement("a");
-                whatsapp.href = "https://wa.me/5574981119595?text=" +
-                    encodeURIComponent(
-                        "*Dengo de Pata - agendamento pelo Clube*\n\n" +
-                        linhas.map(linha => "*" +
-                            linha.replace(": ", ":* ")).join("\n") +
-                        "\n*Situação:* aguardando confirmação da loja");
-                whatsapp.target = "_blank";
-                whatsapp.rel = "noopener noreferrer";
-                whatsapp.textContent = "Avisar a loja no WhatsApp";
-                consultationResult.append(titulo, detalhe, whatsapp);
+                detalhe.textContent = linhas
+                    .map(([rotulo, valor]) => rotulo + ": " + valor)
+                    .join(" · ") + ". ";
+                consultationResult.append(
+                    titulo, detalhe,
+                    criarBotaoWhatsAppAgendamentoClube(linhas));
             }
             horarioConsultaClube = null;
             atualizarHorariosConsultaClube();
@@ -3087,3 +3101,675 @@ async function carregarAgendaClube() {
 document.addEventListener("DOMContentLoaded", () => {
     carregarVeterinariosClube();
 });
+
+/* =========================================================
+   MINHAS COMPRAS E PONTOS REAIS DO CLUBE
+
+   As compras vêm de GET /api/pedidos (pedidos reais do
+   cliente logado) e os pontos de GET /api/pontos. Compra
+   aguardando confirmação aparece como Pendente e mostra os
+   pontos a ganhar, sem somar no saldo; a partir da
+   confirmação da loja ela aparece como Aprovada (e depois
+   preparando, pronto para retirada, saiu para entrega e
+   concluído) com os pontos creditados. Estado vazio só sem
+   pedido nenhum; erro mostra tentar de novo e deslogado
+   pede login — nunca finge lista vazia.
+========================================================= */
+
+const ROTULOS_STATUS_COMPRA = {
+    aguardando_confirmacao: "Pendente — aguardando confirmação da loja",
+    confirmado: "Aprovada",
+    preparando: "Aprovada — preparando",
+    pronto_retirada: "Aprovada — pronto para retirada",
+    saiu_entrega: "Aprovada — saiu para entrega",
+    concluido: "Concluído",
+    recusado: "Recusado pela loja",
+    cancelado: "Cancelado"
+};
+
+const STATUS_COMPRA_APROVADA_CLUBE = [
+    "confirmado", "preparando", "pronto_retirada",
+    "saiu_entrega", "concluido"
+];
+
+let comprasClube = [];
+let estadoComprasClube = "carregando";
+let estadoPontosClube = "carregando";
+let historicoPontosClube = [];
+
+function formatarReaisClube(centavos) {
+    const valor = Number(centavos);
+    if (!Number.isFinite(valor)) return "R$ 0,00";
+    return (valor / 100).toLocaleString("pt-BR", {
+        style: "currency", currency: "BRL"
+    });
+}
+
+function pontosDaCompraClube(pedido) {
+    if (Number.isFinite(Number(pedido.pontos_previstos))) {
+        return Number(pedido.pontos_previstos);
+    }
+    return Math.floor((Number(pedido.total_centavos) || 0) / 100);
+}
+
+function grupoCompraClube(pedido) {
+    if (pedido.status === "aguardando_confirmacao") return "pendente";
+    if (pedido.status === "concluido") return "concluido";
+    if (pedido.status === "cancelado" ||
+        pedido.status === "recusado") return "cancelado";
+    return "aprovada";
+}
+
+function mensagemComprasClube(texto, aoTentarDeNovo) {
+    const caixa = document.createElement("div");
+    caixa.className = "empty-state";
+    const msg = document.createElement("p");
+    msg.textContent = texto;
+    caixa.appendChild(msg);
+    if (aoTentarDeNovo) {
+        const botao = document.createElement("button");
+        botao.type = "button";
+        botao.textContent = "Tentar de novo";
+        botao.addEventListener("click", aoTentarDeNovo);
+        caixa.appendChild(botao);
+    }
+    return caixa;
+}
+
+function criarCartaoCompraClube(pedido) {
+    const cartao = document.createElement("article");
+    cartao.className = "purchase-card";
+
+    const cabecalho = document.createElement("div");
+    cabecalho.className = "purchase-card-head";
+    const titulo = document.createElement("h3");
+    titulo.textContent = "Pedido nº " + pedido.id;
+    const selo = document.createElement("span");
+    selo.className = "purchase-status status-" + grupoCompraClube(pedido);
+    selo.textContent = ROTULOS_STATUS_COMPRA[pedido.status] ||
+        pedido.status || "";
+    cabecalho.append(titulo, selo);
+    cartao.appendChild(cabecalho);
+
+    const quando = document.createElement("p");
+    quando.className = "purchase-when";
+    quando.textContent = formatarDataHoraAgenda(pedido.created_at);
+    cartao.appendChild(quando);
+
+    const itens = Array.isArray(pedido.itens) ? pedido.itens : [];
+    if (itens.length) {
+        const lista = document.createElement("ul");
+        lista.className = "purchase-items";
+        itens.forEach(item => {
+            const linha = document.createElement("li");
+            const nome = [item.nome, item.marca, item.tamanho_volume]
+                .filter(Boolean).join(" · ");
+            linha.textContent = item.quantidade + " × " + nome +
+                " — " + formatarReaisClube(
+                    (Number(item.preco_unitario_centavos) || 0) *
+                    (Number(item.quantidade) || 0));
+            lista.appendChild(linha);
+        });
+        cartao.appendChild(lista);
+    }
+
+    const recebimento = pedido.recebimento === "entrega"
+        ? "Entrega" +
+            (pedido.endereco && pedido.endereco.bairro
+                ? " — " + pedido.endereco.bairro : "")
+        : "Retirada na loja (Shopping Barra)";
+    const pagamento = pedido.pagamento === "pagar_na_retirada"
+        ? "Pagar na retirada"
+        : "Pix após a confirmação da loja";
+    const detalhes = document.createElement("p");
+    detalhes.textContent = recebimento + " · " + pagamento +
+        " · Subtotal " + formatarReaisClube(pedido.subtotal_centavos) +
+        (Number(pedido.frete_centavos) > 0
+            ? " · Frete " + formatarReaisClube(pedido.frete_centavos)
+            : " · Frete grátis");
+    cartao.appendChild(detalhes);
+
+    const total = document.createElement("p");
+    total.className = "purchase-total";
+    total.textContent = "Total: " +
+        formatarReaisClube(pedido.total_centavos);
+    cartao.appendChild(total);
+
+    const pontos = pontosDaCompraClube(pedido);
+    const linhaPontos = document.createElement("p");
+    linhaPontos.className = "purchase-points";
+    if (pedido.status === "aguardando_confirmacao") {
+        linhaPontos.textContent = "Você vai ganhar " + pontos +
+            " pontos quando a loja confirmar esta compra.";
+    } else if (STATUS_COMPRA_APROVADA_CLUBE.includes(pedido.status)) {
+        linhaPontos.textContent = pontos +
+            " pontos creditados no seu saldo do Clube.";
+    } else {
+        linhaPontos.textContent =
+            "Esta compra não vale pontos no Clube.";
+    }
+    cartao.appendChild(linhaPontos);
+
+    return cartao;
+}
+
+function renderizarComprasClube() {
+    const lista = document.getElementById("purchasesList");
+    const previa = document.getElementById("homePurchases");
+
+    if (estadoComprasClube !== "ok") {
+        const textos = {
+            carregando: "Carregando suas compras…",
+            deslogado: "Entre na sua conta para ver suas compras.",
+            erro: "Não foi possível carregar suas compras agora. " +
+                "Isso não quer dizer que você não tenha compras."
+        };
+        const tentar = estadoComprasClube === "erro"
+            ? () => carregarComprasClube() : null;
+        if (lista) {
+            lista.replaceChildren(mensagemComprasClube(
+                textos[estadoComprasClube], tentar));
+        }
+        if (previa) {
+            previa.replaceChildren(mensagemComprasClube(
+                textos[estadoComprasClube], tentar));
+        }
+        return;
+    }
+
+    if (previa) {
+        previa.replaceChildren(...(comprasClube.length
+            ? comprasClube.slice(0, 3).map(criarCartaoCompraClube)
+            : [mensagemComprasClube(
+                "Você ainda não realizou compras.")]));
+    }
+
+    if (!lista) return;
+    const filtro = document.getElementById("purchaseStatusFilter");
+    const filtradas = filtro && filtro.value
+        ? comprasClube.filter(pedido =>
+            grupoCompraClube(pedido) === filtro.value)
+        : comprasClube;
+
+    lista.replaceChildren(...(filtradas.length
+        ? filtradas.map(criarCartaoCompraClube)
+        : [mensagemComprasClube(comprasClube.length
+            ? "Nenhuma compra encontrada para este filtro."
+            : "Você ainda não realizou compras.")]));
+}
+
+async function carregarComprasClube() {
+    estadoComprasClube = "carregando";
+    renderizarComprasClube();
+    try {
+        const resposta = await fetch(
+            API_BASE_URL_CLUBE + "/api/pedidos",
+            { credentials: "include" });
+        if (resposta.status === 401) {
+            estadoComprasClube = "deslogado";
+            comprasClube = [];
+        } else {
+            if (!resposta.ok) throw new Error("compras");
+            const dados = await resposta.json();
+            comprasClube = Array.isArray(dados.pedidos)
+                ? dados.pedidos : [];
+            estadoComprasClube = "ok";
+        }
+    } catch (erro) {
+        console.error("Erro ao carregar compras do clube:", erro);
+        estadoComprasClube = "erro";
+    }
+    renderizarComprasClube();
+}
+
+function renderizarHistoricoPontosClube() {
+    const caixa = document.getElementById("pointsHistory");
+    if (!caixa) return;
+
+    if (estadoPontosClube !== "ok") {
+        const textos = {
+            carregando: "Carregando seus pontos…",
+            deslogado: "Entre na sua conta para ver seus pontos.",
+            erro: "Não foi possível carregar seus pontos agora."
+        };
+        caixa.replaceChildren(mensagemComprasClube(
+            textos[estadoPontosClube],
+            estadoPontosClube === "erro"
+                ? () => carregarPontosClube() : null));
+        return;
+    }
+
+    if (!historicoPontosClube.length) {
+        caixa.replaceChildren(mensagemComprasClube(
+            "Você ainda não tem pontos. Compre na loja e, quando " +
+            "a compra for aprovada, os pontos aparecem aqui."));
+        return;
+    }
+
+    caixa.replaceChildren(...historicoPontosClube.map(movimento => {
+        const linha = document.createElement("div");
+        linha.className = "points-history-item";
+        const descricao = document.createElement("span");
+        descricao.textContent = movimento.descricao +
+            " · " + formatarDataHoraAgenda(movimento.created_at);
+        const valor = document.createElement("strong");
+        const pontos = Number(movimento.pontos) || 0;
+        valor.className = pontos >= 0 ? "points-plus" : "points-minus";
+        valor.textContent = (pontos >= 0 ? "+" : "") + pontos +
+            " pontos";
+        linha.append(descricao, valor);
+        return linha;
+    }));
+}
+
+async function carregarPontosClube() {
+    estadoPontosClube = "carregando";
+    renderizarHistoricoPontosClube();
+    try {
+        const resposta = await fetch(
+            API_BASE_URL_CLUBE + "/api/pontos",
+            { credentials: "include" });
+        if (resposta.status === 401) {
+            estadoPontosClube = "deslogado";
+            historicoPontosClube = [];
+        } else {
+            if (!resposta.ok) throw new Error("pontos");
+            const dados = await resposta.json();
+            const pontos = dados.pontos || {};
+            clubeConfig.points = Number(pontos.saldo) || 0;
+            clubeConfig.pendingPoints = Number(pontos.pendentes) || 0;
+            historicoPontosClube = Array.isArray(pontos.historico)
+                ? pontos.historico : [];
+            estadoPontosClube = "ok";
+            updatePointsDisplay();
+        }
+    } catch (erro) {
+        console.error("Erro ao carregar pontos do clube:", erro);
+        estadoPontosClube = "erro";
+    }
+    renderizarHistoricoPontosClube();
+}
+
+const filtroComprasClube =
+    document.getElementById("purchaseStatusFilter");
+if (filtroComprasClube) {
+    filtroComprasClube.addEventListener(
+        "change", renderizarComprasClube);
+}
+
+/* =========================================================
+   WHATSAPP DA LOJA PARA AGENDAMENTOS
+
+   Não há envio automático: o botão abre o WhatsApp da loja
+   com o resumo já preenchido e é o clique do cliente que
+   envia o aviso. Vale para consulta veterinária e para
+   qualquer serviço agendado pelo Clube.
+========================================================= */
+
+function criarBotaoWhatsAppAgendamentoClube(linhas) {
+    const caixa = document.createElement("span");
+    caixa.className = "whatsapp-agendamento-clube";
+
+    const aviso = document.createElement("span");
+    aviso.textContent = "Para a loja receber seu agendamento agora, " +
+        "toque no botão abaixo e envie a mensagem já pronta no " +
+        "WhatsApp. Nada é enviado sem o seu clique. ";
+
+    const botao = document.createElement("a");
+    botao.className = "primary-button whatsapp-button-clube";
+    botao.href = "https://wa.me/5574981119595?text=" +
+        encodeURIComponent(
+            "*Dengo de Pata - agendamento pelo Clube*\n\n" +
+            linhas.map(([rotulo, valor]) =>
+                "*" + rotulo + ":* " + valor).join("\n") +
+            "\n*Situação:* aguardando confirmação da loja");
+    botao.target = "_blank";
+    botao.rel = "noopener noreferrer";
+    botao.textContent = "Enviar para o WhatsApp da loja";
+
+    caixa.append(aviso, botao);
+    return caixa;
+}
+
+/* =========================================================
+   AGENDAR SERVIÇO PELA AGENDA
+
+   Botão "Agendar" da aba Agenda: serviço, pet, data,
+   horário livre (disponibilidade real da API) e resumo,
+   sem sair do Clube. Ao confirmar, o novo agendamento
+   entra na lista da própria Agenda e a tela de sucesso
+   traz o botão de enviar o resumo para o WhatsApp da loja.
+   Consulta veterinária continua na aba Consultas.
+========================================================= */
+
+let servicosAgendarClube = null;
+let horarioAgendarClube = null;
+let consultaDisponibilidadeAgendar = 0;
+
+function elementosAgendarClube() {
+    return {
+        botao: document.getElementById("scheduleServiceButton"),
+        formulario: document.getElementById("scheduleServiceForm"),
+        servico: document.getElementById("scheduleService"),
+        pet: document.getElementById("schedulePet"),
+        data: document.getElementById("scheduleDate"),
+        horarios: document.getElementById("scheduleTimes"),
+        resumo: document.getElementById("scheduleSummary"),
+        resultado: document.getElementById("scheduleResult"),
+        enviar: document.getElementById("scheduleSubmit"),
+        fechar: document.getElementById("scheduleCancel")
+    };
+}
+
+function servicoAgendarSelecionado() {
+    const { servico } = elementosAgendarClube();
+    if (!servico || !servicosAgendarClube) return null;
+    return servicosAgendarClube.find(item =>
+        item.nome === servico.value) || null;
+}
+
+function textoValorServicoClube(servico) {
+    if (!servico) return null;
+    const fixo = formatarValorClube(servico.preco_fixo_centavos);
+    if (fixo) {
+        return (servico.a_partir_de ? "a partir de " : "") + fixo;
+    }
+    const precos = [
+        servico.preco_pequeno_centavos,
+        servico.preco_medio_centavos,
+        servico.preco_grande_centavos
+    ].map(Number).filter(valor => Number.isFinite(valor) && valor > 0);
+    if (!precos.length) return null;
+    const menor = formatarValorClube(Math.min(...precos));
+    const maior = formatarValorClube(Math.max(...precos));
+    return menor === maior
+        ? menor
+        : menor + " a " + maior + " (conforme o porte)";
+}
+
+function atualizarResumoAgendarClube() {
+    const { servico, pet, data, resumo } = elementosAgendarClube();
+    if (!resumo) return;
+    const partes = [];
+    if (servico && servico.value) partes.push(servico.value);
+    if (pet && pet.value && pet.selectedOptions[0]) {
+        partes.push("para " +
+            pet.selectedOptions[0].textContent.trim());
+    }
+    if (data && data.value) {
+        partes.push("em " + data.value.split("-").reverse().join("/"));
+    }
+    if (horarioAgendarClube) {
+        partes.push("às " + horarioAgendarClube);
+    }
+    const valor = textoValorServicoClube(servicoAgendarSelecionado());
+    if (valor) partes.push("Valor: " + valor);
+    resumo.textContent = partes.length
+        ? "Resumo: " + partes.join(" · ") + "."
+        : "";
+}
+
+function preencherHorariosAgendarClube(horarios, aviso) {
+    const { horarios: caixa } = elementosAgendarClube();
+    if (!caixa) return;
+    caixa.replaceChildren();
+    if (aviso) {
+        const mensagem = document.createElement("p");
+        mensagem.className = "available-times-aviso";
+        mensagem.textContent = aviso;
+        caixa.appendChild(mensagem);
+    }
+    const grade = document.createElement("div");
+    grade.className = "available-times-grade";
+    horarios.forEach(item => {
+        const botao = document.createElement("button");
+        botao.type = "button";
+        botao.className = "available-time" +
+            (item.horario === horarioAgendarClube ? " selecionado" : "");
+        botao.textContent = item.ocupado
+            ? item.horario + " — Ocupado" : item.horario;
+        botao.disabled = Boolean(item.ocupado);
+        botao.addEventListener("click", () => {
+            horarioAgendarClube = item.horario;
+            grade.querySelectorAll(".available-time").forEach(outro =>
+                outro.classList.toggle("selecionado", outro === botao));
+            atualizarResumoAgendarClube();
+        });
+        grade.appendChild(botao);
+    });
+    caixa.appendChild(grade);
+}
+
+async function atualizarHorariosAgendarClube() {
+    const { servico, data } = elementosAgendarClube();
+    if (!servico || !data) return;
+    const consulta = ++consultaDisponibilidadeAgendar;
+    if (!servico.value || !data.value) {
+        preencherHorariosAgendarClube([],
+            "Escolha o serviço e a data para ver os horários livres.");
+        atualizarResumoAgendarClube();
+        return;
+    }
+    preencherHorariosAgendarClube([],
+        "Consultando os horários deste dia…");
+    try {
+        const resposta = await fetch(
+            API_BASE_URL_CLUBE + "/api/agendamentos/disponibilidade" +
+            "?servico=" + encodeURIComponent(servico.value) +
+            "&data=" + encodeURIComponent(data.value),
+            { credentials: "include" });
+        if (!resposta.ok) throw new Error("disponibilidade");
+        const corpo = await resposta.json();
+        if (consulta !== consultaDisponibilidadeAgendar) return;
+        const horarios = Array.isArray(corpo.horarios)
+            ? corpo.horarios : [];
+        if (horarioAgendarClube &&
+            !horarios.some(item => item.horario ===
+                horarioAgendarClube && !item.ocupado)) {
+            horarioAgendarClube = null;
+        }
+        preencherHorariosAgendarClube(horarios,
+            corpo.aviso || (horarios.length
+                ? "Horários marcados como ocupado já têm outro pet."
+                : "Sem atendimento neste dia. Escolha outra data."));
+    } catch (erro) {
+        if (consulta !== consultaDisponibilidadeAgendar) return;
+        console.error("Erro ao consultar horários:", erro);
+        preencherHorariosAgendarClube([],
+            "Não foi possível consultar os horários agora. " +
+            "Tente de novo em instantes.");
+    }
+    atualizarResumoAgendarClube();
+}
+
+async function prepararAgendarClube() {
+    const { servico, pet, data, resultado } = elementosAgendarClube();
+    if (data && !data.min) {
+        data.min = new Date().toISOString().slice(0, 10);
+    }
+
+    if (pet) {
+        const escolhido = pet.value;
+        pet.replaceChildren();
+        const vazio = document.createElement("option");
+        vazio.value = "";
+        vazio.textContent = registeredPets.length
+            ? "Escolha o pet"
+            : "Cadastre um pet na aba Pets primeiro";
+        pet.appendChild(vazio);
+        registeredPets.forEach(item => {
+            const opcao = document.createElement("option");
+            opcao.value = item.id;
+            opcao.textContent = nomeExibicaoClube(item.name || "Pet");
+            pet.appendChild(opcao);
+        });
+        pet.value = escolhido;
+    }
+
+    if (servico && !servicosAgendarClube) {
+        try {
+            const resposta = await fetch(
+                API_BASE_URL_CLUBE + "/api/servicos",
+                { credentials: "include" });
+            if (!resposta.ok) throw new Error("servicos");
+            const corpo = await resposta.json();
+            servicosAgendarClube = (Array.isArray(corpo.servicos)
+                ? corpo.servicos : [])
+                .filter(item => item.nome !== "Consulta veterinária");
+            const escolhido = servico.value;
+            servico.replaceChildren();
+            const vazio = document.createElement("option");
+            vazio.value = "";
+            vazio.textContent = "Escolha o serviço";
+            servico.appendChild(vazio);
+            servicosAgendarClube.forEach(item => {
+                const opcao = document.createElement("option");
+                opcao.value = item.nome;
+                opcao.textContent = item.nome;
+                servico.appendChild(opcao);
+            });
+            servico.value = escolhido;
+        } catch (erro) {
+            console.error("Erro ao carregar serviços:", erro);
+            if (resultado) {
+                resultado.textContent = "Não foi possível carregar " +
+                    "os serviços agora. Feche e tente de novo.";
+            }
+        }
+    }
+    atualizarResumoAgendarClube();
+}
+
+(function ligarAgendarClube() {
+    const { botao, formulario, servico, pet, data, resultado,
+        enviar, fechar } = elementosAgendarClube();
+    if (!botao || !formulario) return;
+
+    botao.addEventListener("click", async () => {
+        const abrir = formulario.hidden;
+        formulario.hidden = !abrir;
+        botao.setAttribute("aria-expanded", String(abrir));
+        if (abrir) {
+            await prepararAgendarClube();
+            formulario.scrollIntoView({
+                behavior: "smooth", block: "start"
+            });
+        }
+    });
+
+    if (fechar) {
+        fechar.addEventListener("click", () => {
+            formulario.hidden = true;
+            botao.setAttribute("aria-expanded", "false");
+        });
+    }
+
+    [servico, data].forEach(campo => {
+        if (campo) {
+            campo.addEventListener("change", () => {
+                horarioAgendarClube = null;
+                atualizarHorariosAgendarClube();
+            });
+        }
+    });
+    if (pet) {
+        pet.addEventListener("change", atualizarResumoAgendarClube);
+    }
+
+    formulario.addEventListener("submit", async evento => {
+        evento.preventDefault();
+        const avisar = texto => {
+            if (resultado) resultado.textContent = texto;
+        };
+
+        if (!servico || !servico.value) {
+            avisar("Escolha o serviço.");
+            servico?.focus();
+            return;
+        }
+        if (!pet || !pet.value) {
+            avisar("Escolha o pet que será atendido.");
+            pet?.focus();
+            return;
+        }
+        if (!data || !data.value || !horarioAgendarClube) {
+            avisar("Escolha a data e um horário livre.");
+            data?.focus();
+            return;
+        }
+
+        if (enviar) {
+            enviar.disabled = true;
+            enviar.textContent = "Agendando…";
+        }
+        try {
+            const resposta = await fetch(
+                API_BASE_URL_CLUBE + "/api/agendamentos", {
+                    method: "POST",
+                    credentials: "include",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        pet_id: Number(pet.value),
+                        servico: servico.value,
+                        data_hora: data.value + "T" +
+                            horarioAgendarClube + ":00",
+                        observacoes: null
+                    })
+                });
+            const corpo = await resposta.json().catch(() => ({}));
+            if (resposta.status === 401) {
+                avisar("Entre na sua conta para agendar.");
+                window.location.href = "../index.html";
+                return;
+            }
+            if (!resposta.ok) {
+                throw new Error(corpo.mensagem ||
+                    "Não foi possível agendar.");
+            }
+
+            const petNome = pet.selectedOptions[0]
+                ? pet.selectedOptions[0].textContent.trim() : "";
+            const valor = textoValorServicoClube(
+                servicoAgendarSelecionado());
+            const linhas = [
+                ["Serviço", servico.value],
+                ...(petNome ? [["Pet", petNome]] : []),
+                ...(clubeConfig.customerFullName
+                    ? [["Tutor", clubeConfig.customerFullName]] : []),
+                ["Data", data.value.split("-").reverse().join("/")],
+                ["Horário", horarioAgendarClube],
+                ...(valor ? [["Valor do serviço", valor]] : [])
+            ];
+
+            if (resultado) {
+                resultado.replaceChildren();
+                const titulo = document.createElement("strong");
+                titulo.textContent = (corpo.mensagem ||
+                    "Agendamento solicitado! Aguarde a confirmação " +
+                    "da Dengo de Pata.") + " ";
+                const detalhe = document.createElement("span");
+                detalhe.textContent = linhas
+                    .map(([rotulo, valorLinha]) =>
+                        rotulo + ": " + valorLinha)
+                    .join(" · ") + ". ";
+                resultado.append(
+                    titulo, detalhe,
+                    criarBotaoWhatsAppAgendamentoClube(linhas));
+            }
+
+            horarioAgendarClube = null;
+            atualizarHorariosAgendarClube();
+            // O novo agendamento aparece na própria Agenda.
+            await carregarAgendaClube();
+        } catch (erro) {
+            console.error("Erro ao agendar serviço:", erro);
+            avisar(erro.message + " Confira os dados e tente de novo.");
+            atualizarHorariosAgendarClube();
+        } finally {
+            if (enviar) {
+                enviar.disabled = false;
+                enviar.textContent = "Confirmar agendamento";
+            }
+        }
+    });
+})();
