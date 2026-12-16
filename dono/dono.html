@@ -309,6 +309,24 @@
                                 <label>Grande <input id="servico-preco-grande" type="text" inputmode="decimal" placeholder="Ex.: 90,00"></label>
                             </div>
                         </fieldset>
+                        <fieldset class="inteiro foto-servico-bloco">
+                            <legend>Foto do serviço</legend>
+                            <p class="ajuda">Aparece no cartão do serviço no Universo de cuidados da página principal. Carregue uma foto ou informe a URL de uma imagem; sem foto, o cartão mostra a patinha da loja.</p>
+                            <div class="foto-servico-linha">
+                                <div class="foto-servico-previa" id="servico-foto-previa" aria-live="polite"></div>
+                                <div class="foto-servico-acoes">
+                                    <button type="button" class="botao secundario" id="botao-carregar-foto-servico">Carregar foto</button>
+                                    <button type="button" class="botao secundario" id="botao-remover-foto-servico" hidden>Remover foto</button>
+                                    <input type="file" id="servico-foto-arquivo" accept="image/jpeg,image/png,image/webp" hidden>
+                                    <span class="ajuda">JPEG, PNG ou WebP. A foto é reduzida no navegador antes de salvar.</span>
+                                </div>
+                            </div>
+                            <label>URL da imagem (opcional)
+                                <input id="servico-imagem-url" type="url" inputmode="url" placeholder="https://…" autocomplete="off">
+                                <span class="ajuda">Só endereço https. Se carregar uma foto, ela substitui a URL.</span>
+                            </label>
+                            <p class="servico-retorno" id="servico-foto-erro" aria-live="polite"></p>
+                        </fieldset>
                         <label class="inteiro">Descrição (opcional)
                             <textarea id="servico-descricao" rows="2" placeholder="Como o serviço é feito na loja"></textarea>
                         </label>

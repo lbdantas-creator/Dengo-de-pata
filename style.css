@@ -6850,7 +6850,12 @@ main section[id],
 }
 
 /* Serviço novo cadastrado na Central, no Universo de cuidados:
-   sem foto própria, entra a patinha desenhada nas cores da loja. */
+   com foto própria, ela usa o mesmo desenho da foto dos
+   cartões fixos (.destaque-servico img, inclusive no celular);
+   sem foto, entra a patinha desenhada nas cores da loja. */
+.destaque-servico img.foto-servico-novo {
+    max-width: 100%;
+}
 .destaque-servico .imagem-servico-novo {
     display: flex;
     align-items: center;
