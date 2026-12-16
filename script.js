@@ -3360,6 +3360,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Guarda o estado de autenticação do cliente.
     let clienteAutenticado = false;
+    let clienteSessao = null;
 
     // Quando o checkout pede login, voltamos para ele em vez de
     // redirecionar para a área do cliente.
@@ -3621,6 +3622,43 @@ document.addEventListener('DOMContentLoaded', () => {
         window.history.replaceState(null, '', url);
     }
 
+    // Quem já está cadastrado/logado não vê cadastro de novo:
+    // recebe uma saudação e o caminho para a sua página.
+    function mostrarSaudacaoJaCadastrado() {
+        modoAtual = 'ja-cadastrado';
+        limparMensagem();
+
+        const nome = nomeExibicao(
+            clienteSessao?.full_name || clienteSessao?.nome || '');
+        const primeiroNome = nome ? nome.split(/\s+/)[0] : '';
+        const daLoja = papelCliente === 'dono' ||
+            papelCliente === 'funcionario';
+
+        tituloCadastro.textContent = primeiroNome
+            ? `Olá, ${primeiroNome}!`
+            : 'Olá!';
+        textoCadastro.textContent =
+            'Você já está cadastrado. Quer ir para a sua página?';
+
+        formulario.innerHTML = `
+            <a class="botao-cadastro-clube botao-ir-minha-pagina"
+               href="${paginaDaArea(papelCliente)}">
+                ${daLoja ? 'Ir para o Painel da loja' : 'Ir para o Meu Clube'}
+                <span aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg></span>
+            </a>
+            <button type="button" class="botao-ficar-pagina"
+                    id="ficar-nesta-pagina">
+                Ficar nesta página
+            </button>
+        `;
+
+        acesso.innerHTML = '';
+
+        document.getElementById('ficar-nesta-pagina')
+            .addEventListener('click', fecharModalClube);
+        formulario.querySelector('.botao-ir-minha-pagina').focus();
+    }
+
     // Abre a janela de cadastro. Quem chama pode pedir para
     // abrir direto em outra tela (login, recuperação...).
     function abrirModalClube(abrirEm) {
@@ -3722,7 +3760,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const daLoja = papelCliente === 'dono' || papelCliente === 'funcionario';
         linkPainel.hidden = !daLoja;
         if (daLoja) linkPainel.href = paginaDaArea(papelCliente);
+        document.getElementById('link-meu-clube-perfil').hidden = daLoja;
         document.getElementById('link-meus-pedidos-perfil').hidden = daLoja;
+        document.getElementById('link-meu-clube-perfil')
+            .addEventListener('click', () => {
+                fecharMenuPerfil();
+                window.location.href = paginaDaArea('cliente');
+            });
+
         document.getElementById('link-meus-pets-perfil').hidden = daLoja;
 
         if (botaoEntrarHeader) botaoEntrarHeader.hidden = true;
@@ -3732,6 +3777,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function esconderPerfilHeader() {
         clienteAutenticado = false;
+        clienteSessao = null;
         fecharMenuPerfil();
         if (perfilHeader) perfilHeader.hidden = true;
         if (botaoEntrarHeader) {
@@ -3761,6 +3807,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 botaoPerfilHeader.focus();
             }
         });
+
+        document.getElementById('link-meu-clube-perfil')
+            .addEventListener('click', () => {
+                fecharMenuPerfil();
+                window.location.href = paginaDaArea('cliente');
+            });
 
         document.getElementById('link-meus-pets-perfil')
             .addEventListener('click', () => {
@@ -3804,18 +3856,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
             if (!resposta.ok) {
                 esconderPerfilHeader();
-                return;
+                return null;
             }
 
             const resultado = await resposta.json();
             const cliente = resultado.cliente || {};
 
             clienteAutenticado = true;
+            clienteSessao = cliente;
             papelCliente = cliente.role || 'cliente';
             mostrarPerfilHeader(cliente);
+            return cliente;
         } catch (erro) {
             esconderPerfilHeader();
             console.error('Erro ao verificar a sessão do cliente:', erro);
+            return null;
         }
     }
 
@@ -3843,7 +3898,16 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // Configura os botões de abertura e fechamento.
-    botaoAbrir.addEventListener('click', abrirModalClube);
+    botaoAbrir.addEventListener('click', async () => {
+        // Confere a sessão na hora do clique: quem já está
+        // cadastrado vê a saudação, não o cadastro de novo.
+        if (!clienteAutenticado) await verificarSessaoCliente();
+        if (clienteAutenticado) {
+            abrirModalClube(mostrarSaudacaoJaCadastrado);
+        } else {
+            abrirModalClube();
+        }
+    });
     botaoFechar.addEventListener('click', fecharModalClube);
 
     // Configura o botão de acesso no cabeçalho.
@@ -3896,6 +3960,8 @@ document.addEventListener('DOMContentLoaded', () => {
     formulario.addEventListener('submit', async evento => {
         evento.preventDefault();
         limparMensagem();
+
+        if (modoAtual === 'ja-cadastrado') return;
 
         const cadastrando = modoAtual === 'cadastro';
 
@@ -4087,6 +4153,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             // Atualiza o estado de autenticação.
             clienteAutenticado = true;
+            clienteSessao = resultado.cliente || null;
             papelCliente = resultado.cliente?.role || 'cliente';
 
             // Voltando para o checkout: fecha o login e avisa a
