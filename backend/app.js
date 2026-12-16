@@ -13,6 +13,9 @@ const { origensPermitidas } = require('./config');
 const { criarRotasAuth } = require('./routes/auth');
 const { criarRotasNewsletter } = require('./routes/newsletter');
 const { criarRotasPets } = require('./routes/pets');
+const {
+    criarRotasNotificacoes
+} = require('./routes/notificacoes');
 const { criarRotasAgendamentos } = require('./routes/agendamentos');
 const { criarRotasProdutos } = require('./routes/produtos');
 const { criarRotasAdmin } = require('./routes/admin');
@@ -116,6 +119,13 @@ function criarApp({ pool, enviarEmail, buscarJson }) {
     app.use(
         '/api/agendamentos',
         criarRotasAgendamentos({ pool, exigirAutenticacao })
+    );
+
+    // Notificações do cliente (área do coração): só lê e marca como
+    // lida; quem gera são os eventos de agendamento e pedido.
+    app.use(
+        '/api/notificacoes',
+        criarRotasNotificacoes({ pool, exigirAutenticacao })
     );
 
     // Produtos: vitrine pública e gestão pela equipe

@@ -62,7 +62,13 @@ adiciona `modalidade`/`horarios` em `veterinarians` e
 `modalidade_consulta` em `appointments`, e troca o índice único de
 horário: consulta com veterinário passa a ser única por
 veterinário+horário (dois veterinários podem atender ao mesmo tempo)
-e os demais agendamentos continuam únicos por serviço+horário:
+e os demais agendamentos continuam únicos por serviço+horário. A
+`010-servico-foto.sql` adiciona a foto do serviço (`imagem_url` em
+`services`). A `012-notificacoes.sql` cria a tabela `notifications`
+(notificações do cliente na área do coração); o número 011 foi
+deixado livre para o trabalho paralelo de preferências de
+comunicação, e a 012 é independente dele — pode ser aplicada antes
+ou depois da 011:
 
 ```bash
 psql "$DATABASE_URL" -f db/migrations/002-papeis-pets-agendamentos-produtos.sql
@@ -74,6 +80,7 @@ psql "$DATABASE_URL" -f db/migrations/007-veterinarios.sql
 psql "$DATABASE_URL" -f db/migrations/008-servico-novo-agendavel.sql
 psql "$DATABASE_URL" -f db/migrations/009-veterinarios-modalidade-horarios.sql
 psql "$DATABASE_URL" -f db/migrations/010-servico-foto.sql
+psql "$DATABASE_URL" -f db/migrations/012-notificacoes.sql
 ```
 
 ### Colocando a fase 2 em produção (passo a passo)
@@ -345,6 +352,9 @@ a mensagem genérica sem enviar e-mail.
 | `GET /api/pedidos` | Meus pedidos, mais recentes primeiro |
 | `GET /api/pedidos/:id` | Um pedido meu (de outra pessoa responde `404`) |
 | `PATCH /api/pedidos/:id/cancelar` | Cancela só antes de a loja confirmar; depois, `409` orientando falar com a loja |
+| `GET /api/notificacoes` | Minhas notificações (área do coração), mais recentes primeiro, até 50: `{ notificacoes: [{ id, tipo, titulo, mensagem, lida, created_at }], nao_lidas }`. Só cliente: deslogado `401`, equipe `403` |
+| `PATCH /api/notificacoes/:id/lida` | Marca uma notificação minha como lida: `{ ok: true, nao_lidas, notificacao }`; de outra pessoa ou inexistente, `404` |
+| `PATCH /api/notificacoes/marcar-todas-lidas` | Marca todas as minhas como lidas: `{ ok: true, nao_lidas: 0 }` |
 
 Regras de agendamento: segunda a sábado, inícios de hora em hora das
 08:00 às 17:00 no fuso **America/Bahia** (horário sem fuso é lido como

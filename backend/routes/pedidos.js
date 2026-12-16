@@ -35,6 +35,12 @@ const {
     obterConfiguracaoLoja
 } = require('../utils/entrega');
 const { criarCotadorFrete } = require('../utils/frete-km');
+const {
+    notificacaoPedidoCriado,
+    notificacaoPedidoStatus,
+    notificarCliente,
+    notificarClienteNaTransacao
+} = require('../utils/notificacoes');
 
 const STATUS_PEDIDO = [
     'aguardando_confirmacao',
@@ -482,6 +488,19 @@ function criarRotasPedidos({ pool, exigirAutenticacao, buscarJson, cotarFrete })
                     itensInseridos.push(itemResultado.rows[0]);
                 }
 
+                // Notificação do coração: confirma a compra para o
+                // cliente. Dentro da transação, mas isolada por
+                // savepoint: se falhar, o pedido continua valendo.
+                await notificarClienteNaTransacao(
+                    client,
+                    req.cliente.id,
+                    notificacaoPedidoCriado({
+                        pedidoId: pedido.id,
+                        totalCentavos: pedido.total_centavos,
+                        recebimento: pedido.recebimento
+                    })
+                );
+
                 await client.query('COMMIT');
                 transacaoIniciada = false;
 
@@ -641,6 +660,20 @@ function criarRotasPedidos({ pool, exigirAutenticacao, buscarJson, cotarFrete })
                             'pelo WhatsApp.'
                     });
                 }
+
+                // Registro no coração de quem cancelou: o próprio
+                // cliente. Repetir responde 409 acima, sem duplicar.
+                await notificarCliente(
+                    pool,
+                    req.cliente.id,
+                    notificacaoPedidoStatus({
+                        status: 'cancelado',
+                        pedidoId: resultado.rows[0].id,
+                        totalCentavos: resultado.rows[0].total_centavos,
+                        recebimento: resultado.rows[0].recebimento,
+                        pelaLoja: false
+                    })
+                );
 
                 const itensPorPedido = await buscarItens(pool, [id]);
 
@@ -942,6 +975,22 @@ function criarRotasAdminPedidos({ pool, exigirAutenticacao }) {
                      FROM customers
                      WHERE id = $1`,
                     [pedido.customer_id]
+                );
+
+                // Notificação do coração do cliente a cada avanço
+                // do pedido pela loja. Dentro da transação, isolada
+                // por savepoint; repetir o mesmo status responde
+                // 409 acima, sem duplicar.
+                await notificarClienteNaTransacao(
+                    client,
+                    pedido.customer_id,
+                    notificacaoPedidoStatus({
+                        status: novoStatus,
+                        pedidoId: resultado.rows[0].id,
+                        totalCentavos: resultado.rows[0].total_centavos,
+                        recebimento: resultado.rows[0].recebimento,
+                        pelaLoja: true
+                    })
                 );
 
                 await client.query('COMMIT');
