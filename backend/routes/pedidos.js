@@ -32,9 +32,9 @@ const {
 } = require('../utils/validacao');
 const {
     cepValido,
-    buscarAreaEntrega,
-    obterRetirada
+    obterConfiguracaoLoja
 } = require('../utils/entrega');
+const { criarCotadorFrete } = require('../utils/frete-km');
 
 const STATUS_PEDIDO = [
     'aguardando_confirmacao',
@@ -66,7 +66,8 @@ const PAGAMENTOS = ['pix_apos_confirmacao', 'pagar_na_retirada'];
 
 const COLUNAS_PEDIDO = `
     id, customer_id, status, recebimento, pagamento,
-    subtotal_centavos, frete_centavos, total_centavos,
+    subtotal_centavos, frete_centavos, distancia_entrega_km,
+    total_centavos,
     endereco_cep, endereco_rua, endereco_numero, endereco_complemento,
     endereco_bairro, endereco_cidade, observacoes, estoque_baixado,
     created_at, updated_at
@@ -87,6 +88,13 @@ function montarPedido(linha, itens) {
         pagamento: linha.pagamento,
         subtotal_centavos: linha.subtotal_centavos,
         frete_centavos: linha.frete_centavos,
+        // O pg devolve NUMERIC como string; a API expõe número (ou
+        // null em retirada/pedido antigo).
+        distancia_entrega_km:
+            linha.distancia_entrega_km === null ||
+            linha.distancia_entrega_km === undefined
+                ? null
+                : Number(linha.distancia_entrega_km),
         total_centavos: linha.total_centavos,
         endereco: linha.recebimento === 'entrega'
             ? {
@@ -223,7 +231,11 @@ function validarEndereco(enderecoBruto) {
     };
 }
 
-function criarRotasPedidos({ pool, exigirAutenticacao }) {
+// buscarJson é injetável para os testes mockarem BrasilAPI/OSRM;
+// cotarFrete permite ao app compartilhar um único cotador (e o cache
+// dele) com a cotação pública.
+function criarRotasPedidos({ pool, exigirAutenticacao, buscarJson, cotarFrete }) {
+    const cotar = cotarFrete || criarCotadorFrete({ buscarJson });
     const router = express.Router();
 
     router.use(exigirAutenticacao);
@@ -312,13 +324,15 @@ function criarRotasPedidos({ pool, exigirAutenticacao }) {
 
             try {
                 // Frete: retirada é grátis (se estiver ativa); entrega
-                // vem da área de CEP. Sem área, não atendemos o CEP.
+                // é cotada pelo servidor por quilômetro (base + valor
+                // por km a partir do Shopping Barra, só Salvador),
+                // ignorando qualquer frete enviado pelo navegador.
                 let freteCentavos = 0;
+                let distanciaEntregaKm = null;
+                const configuracao = await obterConfiguracaoLoja(pool);
 
                 if (recebimento === 'retirada') {
-                    const retirada = await obterRetirada(pool);
-
-                    if (!retirada.ativa) {
+                    if (!configuracao.retirada.ativa) {
                         return res.status(409).json({
                             mensagem: 'A retirada na loja está ' +
                                 'indisponível no momento. Escolha ' +
@@ -326,17 +340,33 @@ function criarRotasPedidos({ pool, exigirAutenticacao }) {
                         });
                     }
                 } else {
-                    const area = await buscarAreaEntrega(pool, endereco.cep);
+                    const cotacao = await cotar(
+                        endereco.cep, configuracao.frete
+                    );
 
-                    if (!area) {
-                        return res.status(422).json({
-                            mensagem: 'Ainda não entregamos neste CEP. ' +
-                                'Você pode retirar na loja ou falar ' +
-                                'com a gente pelo WhatsApp.'
+                    if (!cotacao.atende && cotacao.erro) {
+                        // APIs de distância fora do ar: não inventamos
+                        // frete nem criamos o pedido.
+                        return res.status(503).json({
+                            mensagem: 'Não foi possível calcular o ' +
+                                'frete agora. Tente de novo em ' +
+                                'instantes ou fale com a loja pelo ' +
+                                'WhatsApp para fechar o pedido.'
                         });
                     }
 
-                    freteCentavos = area.frete_centavos;
+                    if (!cotacao.atende) {
+                        return res.status(422).json({
+                            mensagem: 'Ainda não entregamos neste CEP. ' +
+                                'Entregamos em Salvador (CEPs de ' +
+                                '40000 a 42599); você pode retirar na ' +
+                                'loja ou falar com a gente pelo ' +
+                                'WhatsApp.'
+                        });
+                    }
+
+                    freteCentavos = cotacao.frete_centavos;
+                    distanciaEntregaKm = cotacao.distancia_km;
                 }
 
                 // Preços e disponibilidade vêm do banco, nunca do
@@ -405,9 +435,10 @@ function criarRotasPedidos({ pool, exigirAutenticacao }) {
                          subtotal_centavos, frete_centavos, total_centavos,
                          endereco_cep, endereco_rua, endereco_numero,
                          endereco_complemento, endereco_bairro,
-                         endereco_cidade, observacoes)
+                         endereco_cidade, observacoes,
+                         distancia_entrega_km)
                      VALUES ($1, 'aguardando_confirmacao', $2, $3, $4, $5,
-                             $6, $7, $8, $9, $10, $11, $12, $13)
+                             $6, $7, $8, $9, $10, $11, $12, $13, $14)
                      RETURNING ${COLUNAS_PEDIDO}`,
                     [
                         req.cliente.id,
@@ -422,7 +453,8 @@ function criarRotasPedidos({ pool, exigirAutenticacao }) {
                         endereco ? endereco.complemento : null,
                         endereco ? endereco.bairro : null,
                         endereco ? endereco.cidade : null,
-                        observacoes.valor
+                        observacoes.valor,
+                        distanciaEntregaKm
                     ]
                 );
                 const pedido = pedidoResultado.rows[0];
@@ -655,6 +687,7 @@ function criarRotasAdminPedidos({ pool, exigirAutenticacao }) {
                     orders.id, orders.customer_id, orders.status,
                     orders.recebimento, orders.pagamento,
                     orders.subtotal_centavos, orders.frete_centavos,
+                    orders.distancia_entrega_km,
                     orders.total_centavos, orders.endereco_cep,
                     orders.endereco_rua, orders.endereco_numero,
                     orders.endereco_complemento, orders.endereco_bairro,

@@ -311,6 +311,12 @@ CREATE TABLE IF NOT EXISTS orders (
     subtotal_centavos     INTEGER NOT NULL CHECK (subtotal_centavos >= 0),
     frete_centavos        INTEGER NOT NULL DEFAULT 0
         CHECK (frete_centavos >= 0),
+    -- Distância de rota (km, 2 casas) usada na conta do frete por
+    -- quilômetro. NULL em retirada e em pedidos antigos (antes da
+    -- migração 006).
+    distancia_entrega_km  NUMERIC(8,2)
+        CHECK (distancia_entrega_km IS NULL
+               OR distancia_entrega_km >= 0),
     total_centavos        INTEGER NOT NULL CHECK (total_centavos >= 0),
     -- Endereço só em pedido de entrega; retirada guarda NULL.
     endereco_cep          CHAR(8),
@@ -378,11 +384,12 @@ CREATE INDEX IF NOT EXISTS order_items_product_id_idx
     ON order_items (product_id);
 
 -- ==========================================================
--- Áreas de entrega por CEP
+-- Áreas de entrega por CEP (LEGADO)
 -- ==========================================================
--- Cada área tem um prefixo de CEP, tarifa e prazo. Para um CEP vale a
--- área ativa de prefixo mais longo que casa com ele. Frete é preço:
--- só o dono cadastra/edita.
+-- O frete fixo por zona foi substituído pelo frete por quilômetro
+-- (migração 006): a cotação e o pedido NÃO usam mais esta tabela.
+-- Ela permanece para não apagar o cadastro/histórico das zonas; as
+-- rotas de áreas continuam consultáveis na Central do lojista.
 CREATE TABLE IF NOT EXISTS delivery_zones (
     id             BIGSERIAL PRIMARY KEY,
     nome           VARCHAR(80) NOT NULL,
@@ -410,10 +417,12 @@ CREATE INDEX IF NOT EXISTS delivery_zones_prefixo_idx
 -- ==========================================================
 -- Configurações da loja (linha única)
 -- ==========================================================
--- Retirada na loja (ativa/orientação) e o WhatsApp que recebe os
--- pedidos. O envio do pedido ao WhatsApp é um link wa.me aberto pelo
--- cliente depois de enviar o pedido, com o resumo da compra — sem API
--- oficial do WhatsApp e sem envio automático pelo servidor.
+-- Retirada na loja (ativa/orientação), o WhatsApp que recebe os
+-- pedidos e o frete por quilômetro (base + valor por km a partir das
+-- coordenadas da loja). O envio do pedido ao WhatsApp é um link wa.me
+-- aberto pelo cliente depois de enviar o pedido, com o resumo da
+-- compra — sem API oficial do WhatsApp e sem envio automático pelo
+-- servidor. Frete é preço: só o dono altera.
 CREATE TABLE IF NOT EXISTS store_settings (
     id                    INTEGER PRIMARY KEY CHECK (id = 1),
     retirada_ativa        BOOLEAN NOT NULL DEFAULT TRUE,
@@ -421,6 +430,16 @@ CREATE TABLE IF NOT EXISTS store_settings (
     -- Só dígitos, com DDI. Valor informado pela dona.
     whatsapp_loja         VARCHAR(13) NOT NULL DEFAULT '5574981119595'
         CHECK (whatsapp_loja ~ '^[0-9]{12,13}$'),
+    -- Frete por quilômetro: R$ 8,00 de base + R$ 1,50/km (padrões
+    -- aprovados pela dona; editáveis na Central do lojista).
+    frete_base_centavos   INTEGER NOT NULL DEFAULT 800
+        CHECK (frete_base_centavos >= 0),
+    frete_por_km_centavos INTEGER NOT NULL DEFAULT 150
+        CHECK (frete_por_km_centavos >= 0),
+    -- Origem das entregas: coordenadas aproximadas do Shopping Barra
+    -- (Av. Centenário, 2992, Salvador/BA), ponto de retirada.
+    loja_latitude         DOUBLE PRECISION NOT NULL DEFAULT -13.0068,
+    loja_longitude        DOUBLE PRECISION NOT NULL DEFAULT -38.5247,
     created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -434,9 +453,11 @@ ON CONFLICT (id) DO NOTHING;
 -- ==========================================================
 -- Cada serviço precifica de um jeito só:
 -- - por porte: preco_pequeno/medio/grande_centavos (banho, tosa...);
--- - fixo: preco_fixo_centavos (consulta, adestramento);
+-- - fixo: preco_fixo_centavos (adestramento, R$ 100 a sessão
+--   para todos os portes);
 -- - "a partir de": preco_fixo_centavos com a_partir_de = TRUE
---   (vacinação, cujo valor final depende da vacina).
+--   (consulta veterinária, a partir de R$ 100; vacinação, cujo
+--   valor final depende da vacina).
 -- cobrado_por diz a que o preço se refere: 'atendimento' (avulso),
 -- 'diaria' (creche) ou 'sessao' (adestramento). especie diz para quem
 -- o serviço é: 'caes', 'gatos' ou 'caes_e_gatos'. Serviço inativo
@@ -507,7 +528,7 @@ VALUES
      'caes', 'atendimento', 5000, 6500, 8000, NULL, FALSE, 60, 5),
     ('Consulta veterinária',
      'Avaliação clínica com o veterinário.',
-     'caes_e_gatos', 'atendimento', NULL, NULL, NULL, 12000, FALSE,
+     'caes_e_gatos', 'atendimento', NULL, NULL, NULL, 10000, TRUE,
      40, 6),
     ('Vacinação',
      'Aplicação de vacinas conforme a carteirinha do pet.',

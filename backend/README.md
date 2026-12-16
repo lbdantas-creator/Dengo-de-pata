@@ -49,13 +49,18 @@ e WhatsApp) e a `004-servicos-precos-porte.sql` adiciona os serviços
 com preços por porte (com o seed da tabela aprovada) e libera "Banho"
 e "Tosa" no agendamento. A `005-seguranca.sql` cria a tabela de tokens
 de redefinição de senha e as colunas do CPF protegido
-(`cpf_hash`/`cpf_ultimos_digitos`, com índice único parcial no hash):
+(`cpf_hash`/`cpf_ultimos_digitos`, com índice único parcial no hash).
+A `006-frete-por-km.sql` troca o frete fixo por zona pelo frete por
+quilômetro (base, valor por km e coordenadas da loja em
+`store_settings`; `distancia_entrega_km` em `orders`), sem apagar as
+zonas antigas, que viram legado:
 
 ```bash
 psql "$DATABASE_URL" -f db/migrations/002-papeis-pets-agendamentos-produtos.sql
 psql "$DATABASE_URL" -f db/migrations/003-pedidos-entregas.sql
 psql "$DATABASE_URL" -f db/migrations/004-servicos-precos-porte.sql
 psql "$DATABASE_URL" -f db/migrations/005-seguranca.sql
+psql "$DATABASE_URL" -f db/migrations/006-frete-por-km.sql
 ```
 
 ### Colocando a fase 2 em produção (passo a passo)
@@ -89,9 +94,10 @@ Nada disto é automático; faça nesta ordem, revisando cada passo:
    retirada ativa.
 2. **Suba o backend novo no Render** e confira `GET /health` e
    `GET /api/entregas/config`.
-3. **Cadastre as áreas de entrega** na área do dono (prefixo de CEP,
-   frete e prazo). Sem nenhuma área, pedido de entrega responde que o
-   CEP ainda não é atendido; a retirada já funciona.
+3. ~~Cadastre as áreas de entrega~~ — **legado**: desde a migração 006
+   o frete é por quilômetro (ver abaixo) e as áreas por prefixo de CEP
+   não entram mais na cotação nem no pedido. A tabela e as rotas de
+   áreas continuam existindo só para consulta/histórico.
 
 ### Colocando os serviços com preços por porte em produção (fase 4)
 
@@ -147,6 +153,48 @@ Nesta ordem:
    1 hora, uso único) e confira que a senha nova entra e as sessões
    antigas caíram.
 
+### Colocando o frete por quilômetro em produção
+
+Nesta ordem:
+
+1. **Aplique a migração 006 no Neon, depois da 005** (comando acima),
+   **antes de subir o backend novo**. Ela é idempotente e não apaga
+   dados: `store_settings` ganha `frete_base_centavos` (padrão 800 =
+   R$ 8,00), `frete_por_km_centavos` (padrão 150 = R$ 1,50/km) e as
+   coordenadas da loja (padrão: Shopping Barra, Av. Centenário 2992,
+   Salvador — coordenadas aproximadas), e `orders` ganha
+   `distancia_entrega_km`. As zonas de `delivery_zones` ficam como
+   legado/histórico.
+2. **Suba o backend novo no Render** e confira `GET /health`,
+   `GET /api/entregas/config` (traz a regra do frete) e uma cotação
+   `POST /api/entregas/cotar` com um CEP de Salvador.
+3. **Ajuste base/valor por km/coordenadas na área do dono**, se
+   precisar (`PATCH /api/admin/entregas/config`, só dono — frete é
+   preço; funcionário consulta em `GET /api/admin/entregas/config`,
+   mas recebe `403` ao editar).
+
+**Regra do frete.** Entrega só em Salvador: prefixo de 3 dígitos do
+CEP entre **400 e 425** inclusive; fora disso a cotação responde
+`atende: false` (e o pedido, `422`) **sem chamar API externa**. Dentro
+da área, o servidor busca as coordenadas do CEP na **BrasilAPI**
+(`https://brasilapi.com.br/api/cep/v2/{cep}`) e a rota de carro da
+loja até o CEP no **OSRM público**
+(`https://router.project-osrm.org/route/v1/driving/...`), com timeout
+de ~6 s por chamada e cache em memória da distância por CEP +
+coordenadas da loja (24 h). A conta é
+`frete = base + round(por_km × km exato da rota)`; a distância exibida
+e gravada no pedido (`distancia_entrega_km`) é o km arredondado a 2
+casas. O prazo estimado é a duração da rota + 30 min de preparo,
+arredondado para cima em múltiplos de 15 min, mínimo 60. Distância de
+rota acima de 80 km é tratada como fora da área (coordenada errada ou
+rota absurda). Se BrasilAPI/OSRM falharem, o CEP não tiver coordenadas
+ou a rota for inválida, a cotação responde `503` pedindo para conferir
+pelo WhatsApp da loja e o pedido de entrega também responde `503` sem
+ser criado — o servidor **nunca inventa um frete**. A leitura da
+configuração tolera banco pré-migração 006 (cai para o frete padrão),
+mas gravar a configuração e criar pedido de entrega usam as colunas
+novas: por isso a migração vem antes do deploy.
+
 ## Variáveis de ambiente
 
 Veja [`.env.example`](.env.example). Resumo:
@@ -191,8 +239,8 @@ a mensagem genérica sem enviar e-mail.
 | `POST /api/auth/redefinir-senha` | Troca a senha com `{ token, nova_senha }` (mesma regra do cadastro); encerra todas as sessões da conta |
 | `GET /api/produtos` | Vitrine: só produtos publicados com preço (inclui indisponível, para mostrar esgotado). Equipe logada vê todos |
 | `GET /api/servicos` | Vitrine de serviços: `{ servicos: [...] }` só com os ativos, ordenados por `ordem` e `id` |
-| `GET /api/entregas/config` | Configuração da loja: `{ retirada: { ativa, orientacao }, whatsapp_loja }` |
-| `POST /api/entregas/cotar` | Simula o frete por CEP (`{ cep }`): `{ atende, area, frete_centavos, prazo_min }` ou `{ atende: false, mensagem }` |
+| `GET /api/entregas/config` | Configuração da loja: `{ retirada: { ativa, orientacao }, whatsapp_loja, frete: { base_centavos, por_km_centavos } }` |
+| `POST /api/entregas/cotar` | Simula o frete por quilômetro (`{ cep }`, só Salvador 400–425): `{ atende: true, frete_centavos, prazo_min, distancia_km, frete: { base_centavos, por_km_centavos, distancia_km, valor_distancia_centavos }, origem }`, `{ atende: false, mensagem }` fora da área ou `503` se a cotação estiver indisponível |
 
 ### Cliente (Clube Dengo)
 
@@ -230,9 +278,10 @@ só na entrega e `pagamento` `pix_apos_confirmacao` ou
 preços enviados pelo navegador**: busca os produtos publicados no
 banco, confere `disponivel`/estoque e calcula `subtotal_centavos`,
 `frete_centavos` e `total_centavos`. Retirada é grátis (se estiver
-ativa; desativada responde `409`); entrega usa a área ativa de prefixo
-de CEP **mais longo** que casa com o CEP, e CEP sem área responde
-`422`. Os itens guardam uma foto do produto (nome, marca,
+ativa; desativada responde `409`); entrega é cotada pelo servidor por
+quilômetro (base + valor por km a partir do Shopping Barra, só CEPs de
+Salvador 400–425), grava `distancia_entrega_km`, responde `422` fora
+da área e `503` se as APIs de distância falharem, sem criar o pedido. Os itens guardam uma foto do produto (nome, marca,
 tamanho/volume e preço unitário). Máximo de 50 itens distintos e 99
 unidades por produto.
 
@@ -276,11 +325,13 @@ automático pelo servidor.
 | `GET /api/admin/servicos` | dono e funcionário | Todos os serviços (inclusive inativos), na ordem da vitrine |
 | `POST /api/admin/servicos` | só dono | Cadastra serviço (`nome` obrigatório e único — repetido responde `409`); ver modelo abaixo |
 | `PATCH /api/admin/servicos/:id` | só dono | Edita serviço (nome, espécie, cobrança, preços, duração, ordem, ativo); funcionário recebe `403` |
-| `GET /api/admin/entregas/areas` | dono e funcionário | Áreas de entrega cadastradas |
-| `POST /api/admin/entregas/areas` | só dono | Cadastra área (`nome`, `prefixo_cep` de 1 a 8 dígitos, `frete_centavos`, `prazo_min`, `ativo`) |
-| `PATCH /api/admin/entregas/areas/:id` | só dono | Edita área (frete é preço: funcionário recebe `403`) |
-| `DELETE /api/admin/entregas/areas/:id` | só dono | Apaga a área (pedidos antigos guardam o frete cobrado) |
-| `PATCH /api/admin/entregas/retirada` | só dono | Configuração da loja: `{ ativa, orientacao, whatsapp_loja }` (WhatsApp só dígitos, com DDI, 12–13 números) |
+| `GET /api/admin/entregas/config` | dono e funcionário | Configuração completa: retirada, WhatsApp e frete (`base_centavos`, `por_km_centavos`, `loja_latitude`, `loja_longitude`) |
+| `PATCH /api/admin/entregas/config` | só dono | Altera parcial: `{ ativa, orientacao, whatsapp_loja, frete_base_centavos, frete_por_km_centavos, loja_latitude, loja_longitude }` (centavos inteiros 0–100000; funcionário recebe `403`) |
+| `PATCH /api/admin/entregas/retirada` | só dono | Endereço antigo da configuração (`{ ativa, orientacao, whatsapp_loja }`); delega para o mesmo tratador de `/config` |
+| `GET /api/admin/entregas/areas` | dono e funcionário | Áreas de entrega legadas (não entram mais na cotação) |
+| `POST /api/admin/entregas/areas` | só dono | Cadastra área legada (`nome`, `prefixo_cep` de 1 a 8 dígitos, `frete_centavos`, `prazo_min`, `ativo`) |
+| `PATCH /api/admin/entregas/areas/:id` | só dono | Edita área legada (funcionário recebe `403`) |
+| `DELETE /api/admin/entregas/areas/:id` | só dono | Apaga a área legada (pedidos antigos guardam o frete cobrado) |
 | `GET /api/admin/resumo` | só dono | Números do negócio (formato abaixo) |
 
 **Papéis e permissões.** O login é único e o front redireciona pelo
@@ -308,14 +359,15 @@ fica para uma fase futura.
 `atendimento`), `preco_pequeno_centavos`, `preco_medio_centavos` e
 `preco_grande_centavos` (preço por porte em centavos; `null` = porte
 não atendido), `preco_fixo_centavos` (preço fixo, com `a_partir_de`
-`true` quando é "a partir de", como a vacinação), `duracao_min`
+`true` quando é "a partir de", como a consulta e a vacinação),
+`duracao_min`
 (minutos, pode ser `null`, como na creche), `ativo` (inativo some da
 vitrine pública) e `ordem` (posição na vitrine). O seed da migração
 004 traz os 9 serviços com a tabela aprovada: banho, tosa, banho e
 tosa, tosa higiênica e hidratação para cães, com preço por porte;
-consulta e vacinação para cães e gatos, com preço fixo (vacinação "a
-partir de"); creche por diária, com preço por porte; e adestramento
-por sessão, com preço fixo. Serviço é preço: só o dono cria e edita, o
+consulta (a partir de R$ 100) e vacinação (a partir de R$ 80) para
+cães e gatos; creche por diária, com preço por porte; e adestramento
+por sessão, R$ 100 para todos os portes. Serviço é preço: só o dono cria e edita, o
 funcionário só vê a lista da equipe.
 
 **Formato do resumo** (`GET /api/admin/resumo`):
@@ -386,7 +438,9 @@ npm test
 
 Os testes usam o test runner do próprio Node (`node:test`), sobem a API
 numa porta temporária com um banco falso e não precisam de PostgreSQL nem
-de variáveis de ambiente.
+de variáveis de ambiente. As APIs externas do frete (BrasilAPI/OSRM) são
+mockadas via `buscarJson` injetado em `criarApp({ pool, buscarJson })` —
+nenhum teste chama rede de verdade.
 
 ## Estrutura
 
@@ -407,7 +461,8 @@ backend/
 ├── utils/cpf-protegido.js # HMAC do CPF e forma mascarada (LGPD)
 ├── utils/email.js     # envio pelo Resend (recuperação de senha)
 ├── utils/agendamento.js  # serviços, horários e fuso de Salvador
-├── utils/entrega.js   # CEP, áreas de entrega, retirada e WhatsApp
+├── utils/entrega.js   # CEP, configuração da loja (retirada/WhatsApp/frete)
+├── utils/frete-km.js  # frete por km: BrasilAPI + OSRM, cache e conta
 ├── routes/auth.js
 ├── routes/newsletter.js
 ├── routes/pets.js
@@ -415,9 +470,9 @@ backend/
 ├── routes/produtos.js
 ├── routes/servicos.js # serviços com preços por porte (vitrine e dono)
 ├── routes/pedidos.js  # pedidos do cliente e da equipe, com estoque
-├── routes/entregas.js # cotação, áreas, retirada e WhatsApp da loja
+├── routes/entregas.js # cotação por km, config da loja e áreas legadas
 ├── routes/admin.js    # agenda da equipe, funcionários e resumo
-└── test/              # app/fase2/fase3/fase4/seguranca.test.js e o banco falso
+└── test/              # app/fase2/fase3/fase4/seguranca/frete-km.test.js e o banco falso
 ```
 
 ## Próximos passos (fases seguintes)

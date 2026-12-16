@@ -2,11 +2,16 @@
 // fases anteriores.
 //
 // Regras centrais exercitadas aqui:
-// - preço e frete vêm do banco, nunca do navegador;
+// - preço vem do banco e o frete é cotado pelo servidor por
+//   quilômetro (base + valor por km), nunca pelo navegador;
 // - confirmar baixa o estoque uma única vez, sem baixa parcial;
 // - recusar não mexe no estoque e cancelar depois da confirmação
 //   devolve;
-// - frete/áreas/retirada/WhatsApp da loja só o dono altera.
+// - frete/retirada/WhatsApp da loja só o dono altera (áreas de CEP
+//   são legado e não entram mais na cotação).
+//
+// As APIs externas do frete (BrasilAPI/OSRM) são mockadas com
+// distância determinística: nenhum teste chama rede de verdade.
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -17,8 +22,45 @@ const { PoolFake } = require('./pool-fake');
 const ORIGEM = 'https://landing-pet-kappa.vercel.app';
 const SENHA = 'senha-segura';
 
+// Mock determinístico de BrasilAPI + OSRM: qualquer CEP de Salvador
+// fica a 7,2 km / 20 min da loja, exceto 40000-000, a 12 km / 30 min.
+// Com o padrão R$ 8,00 + R$ 1,50/km: 7,2 km -> R$ 18,80 e
+// 12 km -> R$ 26,00.
+function buscarJsonMock(chamadas = []) {
+    return async (url) => {
+        chamadas.push(url);
+
+        if (url.includes('brasilapi.com.br')) {
+            // O CEP 40000-000 ganha coordenadas próprias para o mock
+            // do OSRM reconhecer o destino na URL da rota.
+            return {
+                location: {
+                    coordinates: {
+                        latitude: url.endsWith('/40000000')
+                            ? '-12.9000'
+                            : '-12.9900',
+                        longitude: '-38.5000'
+                    }
+                }
+            };
+        }
+
+        const cep40000 = url.includes('-38.5,-12.9?');
+        return {
+            code: 'Ok',
+            routes: [{
+                distance: cep40000 ? 12000 : 7200,
+                duration: cep40000 ? 1800 : 1200
+            }]
+        };
+    };
+}
+
 async function iniciarApi(t, pool = new PoolFake()) {
-    const servidor = criarApp({ pool }).listen(0);
+    const servidor = criarApp({
+        pool,
+        buscarJson: buscarJsonMock()
+    }).listen(0);
     t.after(() => new Promise(resolve => servidor.close(resolve)));
 
     const { port } = servidor.address();
@@ -71,7 +113,8 @@ async function login(base, email) {
 }
 
 // Loja pronta para vender: dona, funcionária, cliente, um produto
-// publicado com estoque e áreas de entrega (genérica e específica).
+// publicado com estoque e áreas de entrega legadas cadastradas (para
+// provar que elas não afetam mais a cotação por quilômetro).
 async function montarLoja(t) {
     const pool = new PoolFake();
     semearConta(pool, { nome: 'Dona', email: 'dona@exemplo.com', role: 'dono' });
@@ -103,8 +146,9 @@ async function montarLoja(t) {
     assert.equal(produtoResposta.status, 201);
     const produto = (await produtoResposta.json()).produto;
 
-    // Área genérica de Salvador e uma específica, mais barata: para o
-    // CEP 40210-000 vale a de prefixo mais longo.
+    // Áreas legadas (genérica e específica). Antes, para o CEP
+    // 40210-000 valia a de prefixo mais longo (R$ 8,00); agora a
+    // cotação é por quilômetro e ignora as áreas.
     for (const area of [
         {
             nome: 'Salvador',
@@ -176,10 +220,13 @@ test('pedido calcula total pelo banco, ignorando preço do cliente', async (t) =
     assert.equal(resposta.status, 201);
     const { pedido } = await resposta.json();
     assert.equal(pedido.status, 'aguardando_confirmacao');
-    // 2 x R$ 89,90 = R$ 179,80; frete da área específica = R$ 8,00.
+    // 2 x R$ 89,90 = R$ 179,80; frete por km cotado pelo servidor:
+    // R$ 8,00 + 7,2 km x R$ 1,50 = R$ 18,80 (a área legada de
+    // R$ 8,00 e o frete_centavos: 0 do navegador são ignorados).
     assert.equal(pedido.subtotal_centavos, 17980);
-    assert.equal(pedido.frete_centavos, 800);
-    assert.equal(pedido.total_centavos, 18780);
+    assert.equal(pedido.frete_centavos, 1880);
+    assert.equal(pedido.distancia_entrega_km, 7.2);
+    assert.equal(pedido.total_centavos, 19860);
     assert.equal(pedido.endereco.cep, '40210000');
     assert.equal(pedido.itens.length, 1);
     assert.equal(pedido.itens[0].nome, 'Ração Premium');
@@ -189,25 +236,38 @@ test('pedido calcula total pelo banco, ignorando preço do cliente', async (t) =
     assert.equal(pool.produtos[0].estoque, 5);
 });
 
-test('cotação usa o prefixo mais longo e CEP sem área não atende', async (t) => {
+test('cotação é por quilômetro e CEP fora de Salvador não atende', async (t) => {
     const { base, produto, cookieAna } = await montarLoja(t);
 
-    const especifica = await post(base, '/api/entregas/cotar', {
+    // 7,2 km: R$ 8,00 + R$ 10,80 = R$ 18,80, sem campo area (as
+    // áreas legadas cadastradas não entram na conta). Prazo: 20 min
+    // de rota + 30 de preparo = 50, arredondado para 60.
+    const resposta = await post(base, '/api/entregas/cotar', {
         cep: '40210-000'
     });
-    assert.equal(especifica.status, 200);
-    const cotacao = await especifica.json();
+    assert.equal(resposta.status, 200);
+    const cotacao = await resposta.json();
     assert.equal(cotacao.atende, true);
-    assert.equal(cotacao.area.nome, 'Rio Vermelho e arredores');
-    assert.equal(cotacao.frete_centavos, 800);
-    assert.equal(cotacao.prazo_min, 90);
+    assert.equal(cotacao.area, undefined);
+    assert.equal(cotacao.frete_centavos, 1880);
+    assert.equal(cotacao.prazo_min, 60);
+    assert.equal(cotacao.distancia_km, 7.2);
+    assert.deepEqual(cotacao.frete, {
+        base_centavos: 800,
+        por_km_centavos: 150,
+        distancia_km: 7.2,
+        valor_distancia_centavos: 1080
+    });
+    assert.equal(cotacao.origem, 'Shopping Barra, Salvador');
 
-    const generica = await post(base, '/api/entregas/cotar', {
+    // 12 km: R$ 8,00 + R$ 18,00 = R$ 26,00.
+    const maisLonge = await post(base, '/api/entregas/cotar', {
         cep: '40000-000'
     });
-    const cotacaoGenerica = await generica.json();
-    assert.equal(cotacaoGenerica.atende, true);
-    assert.equal(cotacaoGenerica.frete_centavos, 1500);
+    const cotacaoLonge = await maisLonge.json();
+    assert.equal(cotacaoLonge.atende, true);
+    assert.equal(cotacaoLonge.frete_centavos, 2600);
+    assert.equal(cotacaoLonge.distancia_km, 12);
 
     const fora = await post(base, '/api/entregas/cotar', {
         cep: '01001-000'
@@ -220,7 +280,7 @@ test('cotação usa o prefixo mais longo e CEP sem área não atende', async (t)
     });
     assert.equal(cepInvalido.status, 400);
 
-    // Pedido para CEP sem área: 422 e nenhum pedido criado.
+    // Pedido para CEP fora de Salvador: 422 e nenhum pedido criado.
     const pedidoFora = await criarPedido(base, cookieAna, produto, {
         endereco: { ...ENDERECO, cep: '01001-000' }
     });
@@ -295,6 +355,7 @@ test('estoque insuficiente na confirmação: 409 sem baixa parcial', async (t) =
     assert.equal(criado.status, 201);
     const pedido = (await criado.json()).pedido;
     assert.equal(pedido.frete_centavos, 0);
+    assert.equal(pedido.distancia_entrega_km, null);
     assert.equal(pedido.endereco, null);
 
     // O estoque do petisco some antes da confirmação (venda no balcão).
@@ -422,7 +483,7 @@ test('cliente só vê e cancela o próprio pedido, e só antes de confirmar', as
     assert.equal(pedidoFunc.status, 403);
 });
 
-test('funcionário opera pedidos, mas não edita área, frete nem retirada', async (t) => {
+test('funcionário opera pedidos, mas não edita frete, área legada nem retirada', async (t) => {
     const { base, produto, cookieAna, cookieFunc, cookieDono } =
         await montarLoja(t);
 
@@ -442,10 +503,16 @@ test('funcionário opera pedidos, mas não edita área, frete nem retirada', asy
     );
     assert.deepEqual((await filtrada.json()).pedidos, []);
 
-    // Funcionário consulta as áreas...
+    // Funcionário consulta as áreas legadas e a configuração...
     const areas = await get(base, '/api/admin/entregas/areas', cookieFunc);
     assert.equal(areas.status, 200);
     const area = (await areas.json()).areas[0];
+
+    const configEquipe = await get(
+        base, '/api/admin/entregas/config', cookieFunc
+    );
+    assert.equal(configEquipe.status, 200);
+    assert.equal((await configEquipe.json()).frete.base_centavos, 800);
 
     // ...mas não cria, edita, apaga nem muda a retirada/WhatsApp.
     const criarArea = await post(base, '/api/admin/entregas/areas', {
@@ -474,6 +541,12 @@ test('funcionário opera pedidos, mas não edita área, frete nem retirada', asy
     );
     assert.equal(mudarRetirada.status, 403);
 
+    const mudarFrete = await patch(
+        base, '/api/admin/entregas/config',
+        { frete_base_centavos: 1 }, cookieFunc
+    );
+    assert.equal(mudarFrete.status, 403);
+
     // O dono edita normalmente, inclusive frete grátis.
     const editarDono = await patch(
         base, `/api/admin/entregas/areas/${area.id}`,
@@ -492,7 +565,7 @@ test('funcionário opera pedidos, mas não edita área, frete nem retirada', asy
     assert.equal(repetida.status, 409);
 });
 
-test('config pública traz retirada e WhatsApp; dono altera, com validação', async (t) => {
+test('config pública traz retirada, WhatsApp e regra do frete; dono altera', async (t) => {
     const { base, produto, cookieAna, cookieDono } = await montarLoja(t);
 
     // Sem configuração salva, vale o padrão informado pela dona.
@@ -501,6 +574,10 @@ test('config pública traz retirada e WhatsApp; dono altera, com validação', a
     const corpoConfig = await config.json();
     assert.equal(corpoConfig.retirada.ativa, true);
     assert.equal(corpoConfig.whatsapp_loja, '5574981119595');
+    assert.deepEqual(corpoConfig.frete, {
+        base_centavos: 800,
+        por_km_centavos: 150
+    });
 
     // WhatsApp inválido é rejeitado.
     const invalido = await patch(
