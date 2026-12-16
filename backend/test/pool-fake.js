@@ -1263,7 +1263,8 @@ class PoolFake {
                 a_partir_de: servico.a_partir_de === true,
                 duracao_min: servico.duracao_min ?? null,
                 ativo: servico.ativo !== false,
-                ordem: servico.ordem ?? 0
+                ordem: servico.ordem ?? 0,
+                imagem_url: servico.imagem_url ?? null
             });
             const ordenados = lista => [...lista]
                 .sort((a, b) =>
@@ -1275,7 +1276,8 @@ class PoolFake {
                 const [nome, descricao, especie, cobrado_por,
                     preco_pequeno_centavos, preco_medio_centavos,
                     preco_grande_centavos, preco_fixo_centavos,
-                    a_partir_de, duracao_min, ativo, ordem] = params;
+                    a_partir_de, duracao_min, ativo, ordem,
+                    imagem_url] = params;
 
                 if (this.servicos.some(item => item.nome === nome)) {
                     throw this.erroDuplicado('services_nome_unique');
@@ -1297,6 +1299,7 @@ class PoolFake {
                     ordem: ordem ?? (this.servicos.reduce(
                         (maior, item) => Math.max(maior, item.ordem ?? 0),
                         0) + 1),
+                    imagem_url: imagem_url ?? null,
                     created_at: new Date(),
                     updated_at: new Date()
                 };

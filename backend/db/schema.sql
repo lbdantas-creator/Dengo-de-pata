@@ -549,6 +549,11 @@ CREATE TABLE IF NOT EXISTS services (
     ativo                   BOOLEAN NOT NULL DEFAULT TRUE,
     -- Posição na vitrine (menor aparece primeiro).
     ordem                   INTEGER NOT NULL DEFAULT 0,
+    -- Foto do serviço (lateral do cartão na página principal), como
+    -- a imagem_url do produto: URL https:// ou data URL de imagem
+    -- (JPEG/PNG/WebP em base64), validada na API. NULL = sem foto;
+    -- o seed abaixo não traz foto fictícia.
+    imagem_url              TEXT,
     created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 

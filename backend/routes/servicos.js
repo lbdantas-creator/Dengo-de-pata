@@ -16,6 +16,15 @@
 // cobrado_por diz a que o preço se refere ('atendimento', 'diaria' ou
 // 'sessao') e especie, para quem o serviço é ('caes', 'gatos' ou
 // 'caes_e_gatos').
+//
+// Foto do serviço (imagem_url, mesmo nome da foto do produto): o dono
+// coloca ao criar/editar na Central e ela aparece na lateral do cartão
+// na página principal. Aceita URL https:// válida ou data URL de
+// imagem (JPEG/PNG/WebP em base64, como a foto do pet, com o mesmo
+// teto de tamanho). Semântica do PATCH, igual à foto do pet: campo
+// ausente mantém a foto atual; null (ou texto vazio) explícito remove
+// a foto. Serviço sem foto devolve imagem_url null — o seed dos 9
+// serviços não ganha foto fictícia.
 
 const express = require('express');
 const { rateLimit } = require('express-rate-limit');
@@ -34,11 +43,56 @@ const COLUNAS_SERVICO = `
     id, nome, descricao, especie, cobrado_por,
     preco_pequeno_centavos, preco_medio_centavos,
     preco_grande_centavos, preco_fixo_centavos, a_partir_de,
-    duracao_min, ativo, ordem
+    duracao_min, ativo, ordem, imagem_url
 `;
 
 const ESPECIES_SERVICO = ['caes', 'gatos', 'caes_e_gatos'];
 const COBRADO_POR_SERVICO = ['atendimento', 'diaria', 'sessao'];
+
+// Teto do texto da foto: o mesmo da foto do pet (routes/pets.js).
+// Em base64, 400 mil caracteres são cerca de 300 KB de imagem.
+const IMAGEM_SERVICO_MAX_CARACTERES = 400 * 1024;
+const IMAGEM_SERVICO_DATA_URL =
+    /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+
+// Valida a foto do serviço. null/texto vazio remove a foto (valor
+// null). Fora isso, só URL https:// válida (sem credenciais embutidas
+// nem espaços) ou data URL de imagem dentro do teto. http://,
+// javascript:, data:text e afins são recusados: a foto vai para a
+// página principal, então nada de esquema arbitrário no cartão.
+function validarImagemServico(valor) {
+    if (valor === null || valor === '') return { valor: null };
+
+    const invalida = {
+        erro: 'A foto do serviço deve ser uma URL https:// válida ' +
+            'ou uma imagem JPEG, PNG ou WebP de até cerca de ' +
+            '300 KB. Tente outra foto.'
+    };
+
+    if (typeof valor !== 'string' ||
+        valor.length > IMAGEM_SERVICO_MAX_CARACTERES ||
+        /\s/.test(valor)) {
+        return invalida;
+    }
+
+    if (IMAGEM_SERVICO_DATA_URL.test(valor)) {
+        return { valor };
+    }
+
+    let url;
+    try {
+        url = new URL(valor);
+    } catch {
+        return invalida;
+    }
+
+    if (url.protocol !== 'https:' || !url.hostname ||
+        url.username || url.password) {
+        return invalida;
+    }
+
+    return { valor };
+}
 
 const CAMPOS_PRECO = [
     'preco_pequeno_centavos',
@@ -145,6 +199,16 @@ function validarServico(corpo, { criacao = false } = {}) {
         }
 
         dados.ativo = corpo.ativo;
+    }
+
+    if (corpo.imagem_url !== undefined) {
+        const imagem = validarImagemServico(corpo.imagem_url);
+
+        if (imagem.erro) {
+            return { erro: imagem.erro };
+        }
+
+        dados.imagem_url = imagem.valor;
     }
 
     if (corpo.ordem !== undefined) {
@@ -284,12 +348,14 @@ function criarRotasAdminServicos({ pool, exigirAutenticacao }) {
                         (nome, descricao, especie, cobrado_por,
                          preco_pequeno_centavos, preco_medio_centavos,
                          preco_grande_centavos, preco_fixo_centavos,
-                         a_partir_de, duracao_min, ativo, ordem)
+                         a_partir_de, duracao_min, ativo, ordem,
+                         imagem_url)
                      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
                              $11,
                              COALESCE($12,
                                  (SELECT COALESCE(MAX(ordem), 0) + 1
-                                  FROM services)))
+                                  FROM services)),
+                             $13)
                      RETURNING ${COLUNAS_SERVICO}`,
                     [
                         dados.nome,
@@ -303,7 +369,8 @@ function criarRotasAdminServicos({ pool, exigirAutenticacao }) {
                         dados.a_partir_de ?? false,
                         dados.duracao_min ?? null,
                         dados.ativo ?? true,
-                        dados.ordem ?? null
+                        dados.ordem ?? null,
+                        dados.imagem_url ?? null
                     ]
                 );
 
@@ -318,7 +385,8 @@ function criarRotasAdminServicos({ pool, exigirAutenticacao }) {
     );
 
     // EDITAR SERVIÇO (só o dono: nome, espécie, cobrança, preços,
-    // descrição, duração, ordem e se está ativo).
+    // descrição, duração, ordem, se está ativo e a foto — imagem_url
+    // ausente mantém a foto, null explícito remove).
     router.patch(
         '/:id',
         verificarOrigem,
