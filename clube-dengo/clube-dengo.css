@@ -3121,3 +3121,15 @@ input[type="checkbox"] {
 .points-plus{color:var(--sage)}
 .points-minus{color:var(--danger)}
 @media (max-width:560px){.schedule-service-form{padding:16px}.schedule-actions .primary-button,.schedule-actions button{width:100%}}
+
+/* Pontos pendentes por origem e pontos no agendamento */
+.pending-points-detail{margin-top:14px;display:grid;gap:16px;min-width:0}
+.pending-points-note{margin:0;font-size:14px;color:var(--brown-light)}
+.pending-points-group{min-width:0}
+.pending-points-group h3{margin:0 0 6px;font-family:'Barlow Condensed','DM Sans',sans-serif;font-size:18px;font-weight:600;color:var(--brown)}
+.pending-points-list{list-style:none;margin:0;padding:0}
+.pending-points-list li{display:flex;flex-wrap:wrap;gap:6px 12px;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border);font-size:14px;color:var(--brown);overflow-wrap:anywhere}
+.pending-points-list li:last-child{border-bottom:0}
+.pending-points-list strong{color:var(--sage);white-space:nowrap}
+.appointment-card .appointment-points{margin-top:8px;font-weight:700;color:var(--sage)}
+@media (max-width:560px){.pending-points-list li{flex-direction:column;gap:2px}.pending-points-list strong{white-space:normal}}

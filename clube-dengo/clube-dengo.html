@@ -981,7 +981,8 @@
                     <p>
                         Equivalentes a
                         <strong id="pointsDiscountValue">—</strong>
-                        em descontos.
+                        em descontos. Pontos pendentes não estão
+                        incluídos neste saldo.
                     </p>
 
                 </article>
@@ -994,7 +995,7 @@
 
                     <div class="rule-item">
                         <span>1</span>
-                        <p>Você ganha 1 ponto a cada R$ 1 do total da compra, arredondando para baixo (R$ 377,44 = 377 pontos). Os pontos só somam depois que a loja confirma a compra; compra pendente ainda não soma. A consulta veterinária finalizada também soma 1 ponto por R$ 1 do valor da consulta.</p>
+                        <p>Compra, consulta veterinária e demais serviços geram 1 ponto a cada R$ 1, arredondando para baixo (R$ 377,44 = 377 pontos). Enquanto a compra, a consulta ou o serviço estiver confirmado ou em andamento, os pontos ficam pendentes, visíveis aqui, sem somar no saldo disponível. Eles só somam no saldo quando a compra, a consulta ou o serviço for concluído. Compra, consulta ou serviço cancelado ou recusado não gera pontos.</p>
                     </div>
 
                     <div class="rule-item">
@@ -1016,12 +1017,22 @@
                     <h2>Pontos pendentes</h2>
 
                     <p>
-                        Pontos das compras aguardando a confirmação
-                        da loja. Eles entram no saldo quando a compra
-                        é aprovada.
+                        Pontos de compras, consultas e serviços
+                        confirmados ou em andamento. Eles ficam
+                        pendentes, sem somar no saldo disponível, e
+                        só entram no saldo quando cada compra,
+                        consulta ou serviço for concluído.
                     </p>
 
-                    <strong id="pendingPoints">— pontos</strong>
+                    <p>
+                        Total pendente:
+                        <strong id="pendingPoints">— pontos</strong>
+                    </p>
+
+                    <div
+                        id="pendingPointsDetail"
+                        class="pending-points-detail"
+                    ></div>
 
                 </section>
 
@@ -1030,6 +1041,12 @@
                 <section class="home-block">
 
                     <h2>Histórico de pontos</h2>
+
+                    <p>
+                        Aqui aparecem só os pontos já creditados no
+                        saldo e os estornos. Pontos pendentes ficam
+                        na seção acima, sem somar no saldo.
+                    </p>
 
                     <div id="pointsHistory">
 

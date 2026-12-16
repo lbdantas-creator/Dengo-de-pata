@@ -265,8 +265,11 @@ function updateMembershipDisplay() {
    - A cada 100 pontos acumulados, pode utilizar R$ 10
      de desconto na finalização de uma compra.
 
-   Os pontos somente serão creditados após a confirmação
-   do pagamento ou da conclusão do serviço.
+   Enquanto a compra, a consulta ou o serviço estiver
+   confirmado ou em andamento, os pontos ficam pendentes,
+   visíveis sem somar no saldo disponível; só são
+   creditados quando concluído. Cancelado ou recusado não
+   gera pontos.
 
 ========================================================= */
 
@@ -3226,7 +3229,9 @@ let estadoAgendaClube = "carregando";
 const ROTULOS_STATUS_AGENDA = {
     aguardando_confirmacao: "Aguardando confirmação",
     confirmado: "Confirmado",
+    em_andamento: "Em andamento",
     concluido: "Concluído",
+    recusado: "Recusado",
     cancelado: "Cancelado"
 };
 
@@ -3307,6 +3312,28 @@ function criarCartaoAgendamentoClube(agendamento) {
     selo.textContent = ROTULOS_STATUS_AGENDA[agendamento.status] ||
         agendamento.status || "";
     cartao.appendChild(selo);
+
+    // Pontos do atendimento só quando a API trouxer o valor
+    // (pontos_previstos/pontos_pendentes); sem valor, não
+    // inventa — a lista de pendentes em Pontos cobre. Fica
+    // pendente enquanto confirmado/em andamento e só soma
+    // no saldo quando concluído; cancelado/recusado não gera.
+    const pontosPrevistos = Number(
+        agendamento.pontos_previstos ??
+        agendamento.pontos_pendentes);
+    if (Number.isFinite(pontosPrevistos) &&
+        agendamento.status !== "cancelado" &&
+        agendamento.status !== "recusado") {
+        const linhaPontos = document.createElement("p");
+        linhaPontos.className = "appointment-points";
+        linhaPontos.textContent =
+            agendamento.status === "concluido"
+                ? pontosPrevistos +
+                    " pontos creditados no seu saldo do Clube."
+                : pontosPrevistos + " pontos pendentes — somam " +
+                    "quando o atendimento for concluído.";
+        cartao.appendChild(linhaPontos);
+    }
     return cartao;
 }
 
@@ -3509,14 +3536,27 @@ document.addEventListener("DOMContentLoaded", () => {
    MINHAS COMPRAS E PONTOS REAIS DO CLUBE
 
    As compras vêm de GET /api/pedidos (pedidos reais do
-   cliente logado) e os pontos de GET /api/pontos. Compra
-   aguardando confirmação aparece como Pendente e mostra os
-   pontos a ganhar, sem somar no saldo; a partir da
-   confirmação da loja ela aparece como Aprovada (e depois
-   preparando, pronto para retirada, saiu para entrega e
-   concluído) com os pontos creditados. Estado vazio só sem
-   pedido nenhum; erro mostra tentar de novo e deslogado
-   pede login — nunca finge lista vazia.
+   cliente logado, com pontos_previstos por pedido) e os
+   pontos de GET /api/pontos. Regra da Ellen: enquanto a
+   compra, a consulta ou o serviço estiver confirmado ou em
+   andamento, a pontuação fica pendente visível, sem somar
+   no saldo; só quando concluída soma no saldo. Vale para
+   compra, consulta veterinária e demais serviços;
+   cancelado/recusado não gera pontos. A situação da compra
+   continua Pendente/Aprovada/Concluído; o que muda é o
+   texto dos pontos (pendentes até concluir, creditados só
+   no concluído). Estado vazio só sem pedido nenhum; erro
+   mostra tentar de novo e deslogado pede login — nunca
+   finge lista vazia.
+
+   Contrato assumido de GET /api/pontos:
+   { pontos: { saldo, pendentes,
+       historico: [movimentos creditados/estornos],
+       pendentes_detalhe: [{ origem: "compra" | "consulta" |
+           "servico", descricao, pontos }],
+       regra } }
+   Se pendentes_detalhe não vier, a tela degrada com
+   elegância mostrando só o total pendente.
 ========================================================= */
 
 const ROTULOS_STATUS_COMPRA = {
@@ -3530,14 +3570,19 @@ const ROTULOS_STATUS_COMPRA = {
     cancelado: "Cancelado"
 };
 
-const STATUS_COMPRA_APROVADA_CLUBE = [
-    "confirmado", "preparando", "pronto_retirada",
-    "saiu_entrega", "concluido"
+// Situações em que os pontos da compra ficam pendentes:
+// visíveis, sem somar no saldo, até a compra ser concluída.
+const STATUS_COMPRA_PONTOS_PENDENTES_CLUBE = [
+    "aguardando_confirmacao", "confirmado", "preparando",
+    "pronto_retirada", "saiu_entrega"
 ];
 
 let comprasClube = [];
 let estadoComprasClube = "carregando";
 let historicoPontosClube = [];
+// null = detalhe não veio da API (mostra só o total);
+// lista = pendentes por origem (compra/consulta/serviço).
+let pendentesDetalhePontosClube = null;
 
 function formatarReaisClube(centavos) {
     const valor = Number(centavos);
@@ -3548,7 +3593,9 @@ function formatarReaisClube(centavos) {
 }
 
 function pontosDaCompraClube(pedido) {
-    if (Number.isFinite(Number(pedido.pontos_previstos))) {
+    if (pedido.pontos_previstos !== null &&
+        pedido.pontos_previstos !== undefined &&
+        Number.isFinite(Number(pedido.pontos_previstos))) {
         return Number(pedido.pontos_previstos);
     }
     return Math.floor((Number(pedido.total_centavos) || 0) / 100);
@@ -3640,15 +3687,19 @@ function criarCartaoCompraClube(pedido) {
     const pontos = pontosDaCompraClube(pedido);
     const linhaPontos = document.createElement("p");
     linhaPontos.className = "purchase-points";
-    if (pedido.status === "aguardando_confirmacao") {
-        linhaPontos.textContent = "Você vai ganhar " + pontos +
-            " pontos quando a loja confirmar esta compra.";
-    } else if (STATUS_COMPRA_APROVADA_CLUBE.includes(pedido.status)) {
+    if (STATUS_COMPRA_PONTOS_PENDENTES_CLUBE
+        .includes(pedido.status)) {
+        linhaPontos.textContent = pontos +
+            " pontos pendentes — somam quando a compra " +
+            "for concluída.";
+    } else if (pedido.status === "concluido") {
         linhaPontos.textContent = pontos +
             " pontos creditados no seu saldo do Clube.";
     } else {
+        // Recusada/cancelada (ou situação desconhecida): sem
+        // prometer ponto nenhum.
         linhaPontos.textContent =
-            "Esta compra não vale pontos no Clube.";
+            "Esta compra não gera pontos no Clube.";
     }
     cartao.appendChild(linhaPontos);
 
@@ -3743,8 +3794,10 @@ function renderizarHistoricoPontosClube() {
 
     if (!historicoPontosClube.length) {
         caixa.replaceChildren(mensagemComprasClube(
-            "Você ainda não tem pontos. Compre na loja e, quando " +
-            "a compra for aprovada, os pontos aparecem aqui."));
+            "Você ainda não tem pontos creditados. Quando uma " +
+            "compra, consulta ou serviço for concluído, os " +
+            "pontos creditados aparecem aqui; enquanto isso, " +
+            "eles ficam em Pontos pendentes, sem somar no saldo."));
         return;
     }
 
@@ -3764,9 +3817,89 @@ function renderizarHistoricoPontosClube() {
     }));
 }
 
+const ROTULOS_ORIGEM_PENDENTE_CLUBE = {
+    compra: "Compras",
+    consulta: "Consultas veterinárias",
+    servico: "Serviços"
+};
+
+function renderizarPendentesPontosClube() {
+    const caixa = document.getElementById("pendingPointsDetail");
+    if (!caixa) return;
+
+    // Sem leitura confirmada, o total já mostra "—" e o
+    // detalhe fica vazio — nunca lista velha ou inventada.
+    if (estadoPontosClube !== "ok") {
+        caixa.replaceChildren();
+        return;
+    }
+
+    const detalhe = Array.isArray(pendentesDetalhePontosClube)
+        ? pendentesDetalhePontosClube.filter(item =>
+            item && Number.isFinite(Number(item.pontos)))
+        : null;
+    const total = Number(clubeConfig.pendingPoints) || 0;
+
+    if (!detalhe || !detalhe.length) {
+        const nota = document.createElement("p");
+        nota.className = "pending-points-note";
+        nota.textContent = total > 0
+            ? "O detalhe dos pontos pendentes não está " +
+                "disponível agora. O total acima já está " +
+                "reservado e soma no saldo quando cada compra, " +
+                "consulta ou serviço for concluído."
+            : "Você não tem pontos pendentes no momento.";
+        caixa.replaceChildren(nota);
+        return;
+    }
+
+    // Agrupa por origem, na ordem compra, consulta, serviço
+    // (origens desconhecidas vão para o fim, sem sumir).
+    const origens = ["compra", "consulta", "servico"];
+    detalhe.forEach(item => {
+        if (!origens.includes(item.origem)) {
+            origens.push(item.origem);
+        }
+    });
+
+    caixa.replaceChildren(...origens
+        .map(origem => detalhe.filter(
+            item => item.origem === origem))
+        .filter(itens => itens.length)
+        .map(itens => {
+            const grupo = document.createElement("div");
+            grupo.className = "pending-points-group";
+            const subtotal = itens.reduce(
+                (soma, item) => soma + Number(item.pontos), 0);
+            const titulo = document.createElement("h3");
+            titulo.textContent =
+                (ROTULOS_ORIGEM_PENDENTE_CLUBE[itens[0].origem] ||
+                    "Outros") + " — " + subtotal +
+                " pontos pendentes";
+            grupo.appendChild(titulo);
+            const lista = document.createElement("ul");
+            lista.className = "pending-points-list";
+            itens.forEach(item => {
+                const linha = document.createElement("li");
+                const descricao = document.createElement("span");
+                descricao.textContent = item.descricao ||
+                    ROTULOS_ORIGEM_PENDENTE_CLUBE[item.origem] ||
+                    "Pendente";
+                const valor = document.createElement("strong");
+                valor.textContent = Number(item.pontos) +
+                    " pontos pendentes";
+                linha.append(descricao, valor);
+                lista.appendChild(linha);
+            });
+            grupo.appendChild(lista);
+            return grupo;
+        }));
+}
+
 async function carregarPontosClube() {
     estadoPontosClube = "carregando";
     updatePointsDisplay();
+    renderizarPendentesPontosClube();
     renderizarHistoricoPontosClube();
     try {
         const resposta = await fetch(
@@ -3775,13 +3908,24 @@ async function carregarPontosClube() {
         if (resposta.status === 401) {
             estadoPontosClube = "deslogado";
             historicoPontosClube = [];
+            pendentesDetalhePontosClube = null;
             updatePointsDisplay();
         } else {
             if (!resposta.ok) throw new Error("pontos");
             const dados = await resposta.json();
             const pontos = dados.pontos || {};
+            // Saldo disponível é só o creditado; pendentes
+            // nunca somam aqui.
             clubeConfig.points = Number(pontos.saldo) || 0;
-            clubeConfig.pendingPoints = Number(pontos.pendentes) || 0;
+            pendentesDetalhePontosClube =
+                Array.isArray(pontos.pendentes_detalhe)
+                    ? pontos.pendentes_detalhe : null;
+            clubeConfig.pendingPoints =
+                Number.isFinite(Number(pontos.pendentes))
+                    ? Number(pontos.pendentes)
+                    : (pendentesDetalhePontosClube || []).reduce(
+                        (soma, item) =>
+                            soma + (Number(item.pontos) || 0), 0);
             historicoPontosClube = Array.isArray(pontos.historico)
                 ? pontos.historico : [];
             estadoPontosClube = "ok";
@@ -3790,8 +3934,10 @@ async function carregarPontosClube() {
     } catch (erro) {
         console.error("Erro ao carregar pontos do clube:", erro);
         estadoPontosClube = "erro";
+        pendentesDetalhePontosClube = null;
         updatePointsDisplay();
     }
+    renderizarPendentesPontosClube();
     renderizarHistoricoPontosClube();
 }
 
