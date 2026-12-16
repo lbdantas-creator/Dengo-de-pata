@@ -58,9 +58,13 @@
 //   PATCH  /api/admin/veterinarios/:id (só dono; funcionário 403)
 //   DELETE /api/admin/veterinarios/:id (só dono; desativa)
 //   Veterinário: { id, nome, especialidade,
-//     valor_consulta_centavos, ativo, ordem }
-//   Agendamento pode trazer veterinario_id, veterinario_nome
-//   e valor_consulta_centavos (consulta com veterinário).
+//     valor_consulta_centavos, ativo, ordem,
+//     modalidade ('presencial'|'teleconsulta'|'ambos'),
+//     horarios ({ '1': [8, 9], ... } 1=segunda..6=sábado,
+//     inícios 8–17; {} = padrão seg–sáb 08h–17h) }
+//   Agendamento pode trazer veterinario_id, veterinario_nome,
+//   valor_consulta_centavos e modalidade_consulta
+//   ('presencial'|'teleconsulta').
 // ==========================================================
 
 (function () {
@@ -556,6 +560,11 @@
             if (agendamento.veterinario_nome) {
                 partesVeterinario.push('Veterinário: ' +
                     nomeExibicao(agendamento.veterinario_nome));
+            }
+            if (agendamento.modalidade_consulta) {
+                partesVeterinario.push('Modalidade: ' +
+                    (agendamento.modalidade_consulta === 'teleconsulta'
+                        ? 'Teleconsulta' : 'Presencial'));
             }
             if (valorConsulta > 0) {
                 partesVeterinario.push('Valor da consulta: ' +
@@ -1732,6 +1741,79 @@
     // funcionário (403).
     let veterinariosCache = [];
 
+    const DIAS_VETERINARIO_EQUIPE = {
+        1: 'Segunda', 2: 'Terça', 3: 'Quarta',
+        4: 'Quinta', 5: 'Sexta', 6: 'Sábado'
+    };
+    const DIAS_VETERINARIO_CURTO_EQUIPE = {
+        1: 'Seg', 2: 'Ter', 3: 'Qua', 4: 'Qui', 5: 'Sex', 6: 'Sáb'
+    };
+    const HORAS_VETERINARIO_EQUIPE =
+        [8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
+
+    function modalidadeVeterinarioEquipe(veterinario) {
+        const modalidade = veterinario && veterinario.modalidade;
+        return ['presencial', 'teleconsulta', 'ambos']
+            .includes(modalidade) ? modalidade : 'presencial';
+    }
+
+    function rotuloModalidadeEquipe(veterinario) {
+        const modalidade = modalidadeVeterinarioEquipe(veterinario);
+        if (modalidade === 'teleconsulta') return 'Teleconsulta';
+        if (modalidade === 'ambos') {
+            return 'Presencial ou teleconsulta';
+        }
+        return 'Presencial';
+    }
+
+    function gradeHorariosEquipe(veterinario) {
+        const horarios = (veterinario && veterinario.horarios) || {};
+        const grade = {};
+        Object.keys(DIAS_VETERINARIO_EQUIPE).forEach(dia => {
+            const horas = Array.isArray(horarios[dia])
+                ? [...new Set(horarios[dia].map(Number))]
+                    .filter(hora => HORAS_VETERINARIO_EQUIPE
+                        .includes(hora))
+                    .sort((a, b) => a - b)
+                : [];
+            if (horas.length) grade[dia] = horas;
+        });
+        return grade;
+    }
+
+    /* Resumo da grade: {} vira o padrão seg–sáb 08h–17h. */
+    function resumoHorariosEquipe(veterinario) {
+        const grade = gradeHorariosEquipe(veterinario);
+        const dias = Object.keys(grade);
+        if (!dias.length) {
+            return 'Segunda a sábado, inícios das 08h às 17h ' +
+                '(horário padrão)';
+        }
+        const porHorario = new Map();
+        dias.forEach(dia => {
+            const chave = grade[dia].join(',');
+            if (!porHorario.has(chave)) porHorario.set(chave, []);
+            porHorario.get(chave).push(dia);
+        });
+        return [...porHorario.entries()]
+            .map(([chave, diasDoGrupo]) => {
+                const horas = chave.split(',').map(Number);
+                const rotuloDias = diasDoGrupo.length === 6
+                    ? 'Segunda a sábado'
+                    : diasDoGrupo.map(dia =>
+                        DIAS_VETERINARIO_CURTO_EQUIPE[dia]).join(', ');
+                const seguidas = horas.every((hora, indice) =>
+                    indice === 0 || hora === horas[indice - 1] + 1);
+                const fmt = hora =>
+                    String(hora).padStart(2, '0') + 'h';
+                const rotuloHoras = seguidas && horas.length > 2
+                    ? 'inícios das ' + fmt(horas[0]) + ' às ' +
+                      fmt(horas[horas.length - 1])
+                    : horas.map(fmt).join(', ');
+                return rotuloDias + ': ' + rotuloHoras;
+            }).join(' · ');
+    }
+
     function montarCartaoVeterinario(veterinario) {
         const cartao = criarElemento('article', 'item veterinario-item');
         const cabecalho = criarElemento('div', 'titulo-linha');
@@ -1753,6 +1835,14 @@
             valor > 0
                 ? 'Valor da consulta: ' + formatarCentavosEquipe(valor)
                 : 'Valor da consulta a confirmar pela loja'));
+        cartao.appendChild(criarElemento('p', null,
+            'Modalidade: ' + rotuloModalidadeEquipe(veterinario)));
+        cartao.appendChild(criarElemento('p', null,
+            'Horários: ' + resumoHorariosEquipe(veterinario)));
+        if (areaEsperada !== 'dono') {
+            cartao.appendChild(criarElemento('p', 'ajuda',
+                'Somente o proprietário pode alterar'));
+        }
 
         if (areaEsperada === 'dono') {
             const acoes = criarElemento('div', 'acoes');
@@ -1849,6 +1939,9 @@
                         especialidade: veterinario.especialidade || '',
                         valor_consulta_centavos:
                             veterinario.valor_consulta_centavos,
+                        modalidade:
+                            modalidadeVeterinarioEquipe(veterinario),
+                        horarios: gradeHorariosEquipe(veterinario),
                         ativo: true,
                         ordem: veterinario.ordem
                     })
@@ -1859,6 +1952,102 @@
         } catch (erro) {
             mostrarMensagem(erro.message, 'erro');
         }
+    }
+
+    // ----- Grade de horários do formulário (só existe no dono) -----
+
+    /* Monta seg–sáb com atalhos manhã/tarde/todos e caixas de
+       hora 08h–17h. Tudo desmarcado = horário padrão. */
+    function montarGradeHorariosVeterinario() {
+        const caixa = document.getElementById('veterinario-horarios');
+        if (!caixa || caixa.children.length) return;
+        Object.keys(DIAS_VETERINARIO_EQUIPE).forEach(dia => {
+            const linha = criarElemento('div', 'dia-horarios-veterinario');
+            linha.appendChild(criarElemento('strong', null,
+                DIAS_VETERINARIO_EQUIPE[dia]));
+            const atalhos = criarElemento('span', 'atalhos-horarios');
+            [['Manhã', [8, 9, 10, 11]],
+             ['Tarde', [12, 13, 14, 15, 16, 17]],
+             ['Todos', HORAS_VETERINARIO_EQUIPE],
+             ['Limpar', []]].forEach(([rotulo, horas]) => {
+                const botao = criarElemento(
+                    'button', 'botao secundario atalho-horario', rotulo);
+                botao.type = 'button';
+                botao.addEventListener('click', () => {
+                    linha.querySelectorAll('input[type="checkbox"]')
+                        .forEach(caixaHora => {
+                            caixaHora.checked =
+                                horas.includes(Number(caixaHora.value));
+                        });
+                    atualizarResumoGradeVeterinario();
+                });
+                atalhos.appendChild(botao);
+            });
+            linha.appendChild(atalhos);
+            const horasCaixa = criarElemento('span', 'horas-veterinario');
+            HORAS_VETERINARIO_EQUIPE.forEach(hora => {
+                const rotulo = criarElemento('label', 'hora-veterinario');
+                const caixaHora = document.createElement('input');
+                caixaHora.type = 'checkbox';
+                caixaHora.value = String(hora);
+                caixaHora.dataset.dia = dia;
+                caixaHora.addEventListener('change',
+                    atualizarResumoGradeVeterinario);
+                rotulo.append(caixaHora, document.createTextNode(
+                    String(hora).padStart(2, '0') + 'h'));
+                horasCaixa.appendChild(rotulo);
+            });
+            linha.appendChild(horasCaixa);
+            caixa.appendChild(linha);
+        });
+        const padrao = document.getElementById(
+            'botao-horarios-padrao-veterinario');
+        if (padrao) {
+            padrao.addEventListener('click', () => {
+                preencherGradeHorariosVeterinario({});
+            });
+        }
+        atualizarResumoGradeVeterinario();
+    }
+
+    function preencherGradeHorariosVeterinario(horarios) {
+        montarGradeHorariosVeterinario();
+        const grade = gradeHorariosEquipe({ horarios });
+        document.querySelectorAll(
+            '#veterinario-horarios input[type="checkbox"]')
+            .forEach(caixaHora => {
+                caixaHora.checked = (grade[caixaHora.dataset.dia] || [])
+                    .includes(Number(caixaHora.value));
+            });
+        atualizarResumoGradeVeterinario();
+    }
+
+    /* {} quando nada está marcado: o padrão seg–sáb 08h–17h. */
+    function coletarGradeHorariosVeterinario() {
+        const grade = {};
+        document.querySelectorAll(
+            '#veterinario-horarios input[type="checkbox"]:checked')
+            .forEach(caixaHora => {
+                const dia = caixaHora.dataset.dia;
+                if (!grade[dia]) grade[dia] = [];
+                grade[dia].push(Number(caixaHora.value));
+            });
+        Object.values(grade).forEach(horas =>
+            horas.sort((a, b) => a - b));
+        return grade;
+    }
+
+    function atualizarResumoGradeVeterinario() {
+        const resumo = document.getElementById(
+            'veterinario-horarios-resumo');
+        if (!resumo) return;
+        const grade = coletarGradeHorariosVeterinario();
+        resumo.textContent = Object.keys(grade).length
+            ? 'Horários escolhidos: ' +
+              resumoHorariosEquipe({ horarios: grade }) +
+              '. Dia sem horário marcado fica sem atendimento.'
+            : 'Nenhum horário marcado: vale o padrão, segunda a ' +
+              'sábado, inícios das 08h às 17h.';
     }
 
     // ----- Formulário Novo/Editar veterinário (só existe no dono) -----
@@ -1874,6 +2063,10 @@
         document.getElementById('botao-salvar-veterinario')
             .textContent = 'Salvar veterinário';
         document.getElementById('veterinario-ativo').checked = true;
+        const modalidade = document.getElementById(
+            'veterinario-modalidade');
+        if (modalidade) modalidade.value = 'presencial';
+        preencherGradeHorariosVeterinario({});
         document.getElementById('veterinario-retorno').textContent = '';
     }
 
@@ -1892,6 +2085,13 @@
             centavosParaInput(veterinario.valor_consulta_centavos);
         document.getElementById('veterinario-ativo').checked =
             veterinario.ativo !== false;
+        const modalidade = document.getElementById(
+            'veterinario-modalidade');
+        if (modalidade) {
+            modalidade.value =
+                modalidadeVeterinarioEquipe(veterinario);
+        }
+        preencherGradeHorariosVeterinario(veterinario.horarios || {});
         document.getElementById('veterinario-retorno').textContent = '';
         document.getElementById('botao-salvar-veterinario')
             .textContent = 'Salvar veterinário';
@@ -1902,6 +2102,7 @@
     const formularioVeterinario =
         document.getElementById('formulario-veterinario');
     if (formularioVeterinario && areaEsperada === 'dono') {
+        montarGradeHorariosVeterinario();
         document.getElementById('botao-novo-veterinario')
             .addEventListener('click', () => {
                 limparFormularioVeterinario();
@@ -1947,6 +2148,9 @@
                     .getElementById('veterinario-especialidade')
                     .value.trim(),
                 valor_consulta_centavos: valorCentavos,
+                modalidade: document
+                    .getElementById('veterinario-modalidade').value,
+                horarios: coletarGradeHorariosVeterinario(),
                 ativo: document.getElementById('veterinario-ativo').checked
             };
             if (existente && existente.ordem !== null &&

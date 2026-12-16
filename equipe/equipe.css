@@ -621,6 +621,85 @@ legend { padding: 0 5px; font-weight: 700; font-size: .9rem; }
     font-weight: 700;
 }
 
+.grade-horarios-veterinario {
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    padding: 12px;
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+}
+
+.grade-horarios-veterinario legend {
+    font-size: .88rem;
+    font-weight: 700;
+    color: var(--color-dark-green);
+    padding: 0 4px;
+}
+
+.dia-horarios-veterinario {
+    display: grid;
+    grid-template-columns: 84px auto 1fr;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 8px 0;
+    border-top: 1px solid var(--color-border);
+}
+
+.dia-horarios-veterinario strong {
+    color: var(--color-dark-green);
+    font-size: .92rem;
+}
+
+.atalhos-horarios {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.atalho-horario {
+    min-height: 36px;
+    padding: 5px 10px;
+    font-size: .82rem;
+}
+
+.horas-veterinario {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.hora-veterinario {
+    display: inline-flex !important;
+    align-items: center;
+    gap: 5px;
+    min-height: 38px;
+    padding: 6px 9px;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: var(--color-white);
+    cursor: pointer;
+    font-size: .85rem;
+}
+
+.hora-veterinario input {
+    width: auto;
+    min-height: auto;
+    accent-color: var(--color-dark-green);
+}
+
+.hora-veterinario:has(input:checked) {
+    border-color: var(--color-dark-green);
+    background: var(--color-beige);
+    font-weight: 700;
+}
+
+@media (max-width: 720px) {
+    .dia-horarios-veterinario {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
 /* ---------- Selo de perfil: Proprietário x Funcionário ---------- */
 .selo-perfil {
     display: inline-block;

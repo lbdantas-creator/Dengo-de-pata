@@ -150,7 +150,7 @@
                         </button>
                     </div>
 
-                    <div class="teleconsulta-profissionais">
+                    <div class="teleconsulta-profissionais" id="teleconsultaProfissionais">
                         <article>
                             <div class="teleconsulta-avatar">MA</div>
                             <strong>Dra. Marina Alves</strong>
@@ -174,7 +174,7 @@
                         <p>Selecione um veterinário para conhecer seu perfil.</p>
                     </div>
 
-                    <small>Profissionais fictícios para demonstração da plataforma.</small>
+                    <small id="teleconsultaNota">Profissionais fictícios para demonstração da plataforma.</small>
 
                 </section>
 
@@ -763,6 +763,31 @@
 
                     <form id="consultationForm">
 
+                        <label for="consultationVeterinarian">
+                            Veterinário da consulta
+                        </label>
+
+                        <select
+                            id="consultationVeterinarian"
+                            name="consultationVeterinarian"
+                        >
+                            <option value="">Carregando veterinários…</option>
+                        </select>
+
+                        <div id="consultationModality" hidden>
+                            <p>Como você quer ser atendido?</p>
+                            <div class="consultation-modality-options" role="radiogroup" aria-label="Modalidade da consulta">
+                                <label class="consultation-modality-option">
+                                    <input type="radio" name="consultationModalityChoice" value="presencial">
+                                    <span>Presencial</span>
+                                </label>
+                                <label class="consultation-modality-option">
+                                    <input type="radio" name="consultationModalityChoice" value="teleconsulta">
+                                    <span>Teleconsulta</span>
+                                </label>
+                            </div>
+                        </div>
+
                         <label for="consultationPet">
                             Qual pet será atendido?
                         </label>
@@ -803,14 +828,16 @@
                             <p>Valor da consulta</p>
 
                             <strong id="consultationPrice">
-                                R$ 0,00
+                                A confirmar
                             </strong>
 
                             <p id="consultationDiscount"></p>
 
+                            <p id="consultationSummary"></p>
+
                             <p>
-                                O pagamento será realizado antes da
-                                confirmação do agendamento.
+                                A loja confirma o agendamento depois
+                                do envio da solicitação.
                             </p>
 
                         </div>
@@ -847,11 +874,14 @@
                             e cancelamento.
                         </label>
 
+                        <p id="consultationResult" aria-live="polite"></p>
+
                         <button
                             type="submit"
                             class="primary-button"
+                            id="consultationSubmit"
                         >
-                            Continuar para pagamento
+                            Solicitar agendamento
                         </button>
 
                     </form>
