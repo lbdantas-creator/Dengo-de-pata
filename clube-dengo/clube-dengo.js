@@ -583,8 +583,178 @@ const appointmentPetFilter = document.getElementById(
 const consultationPet = document.getElementById("consultationPet");
 
 
-// Lista temporária que guarda os pets cadastrados durante os testes.
 const registeredPets = [];
+
+/* Modelos ilustrados por raça (mesmos da página principal). */
+const MODELOS_PET = [
+    // Cachorros: [id, raça, fundo, pelo, orelha]
+    ['cao-srd', 'SRD (viralata)', '#e8dcc3', '#b77d5b', 'caida'],
+    ['cao-poodle', 'Poodle', '#e3e8dd', '#f2ede2', 'longa'],
+    ['cao-shih-tzu', 'Shih Tzu', '#efe3d3', '#d9b98c', 'longa'],
+    ['cao-lhasa-apso', 'Lhasa Apso', '#e8dcc3', '#c8a165', 'longa'],
+    ['cao-yorkshire', 'Yorkshire', '#dfe6ea', '#8a6a4a', 'pontuda'],
+    ['cao-maltes', 'Maltês', '#eef0e6', '#faf7ef', 'longa'],
+    ['cao-spitz-alemao', 'Spitz Alemão', '#f3e2c7', '#e0a458', 'pontuda'],
+    ['cao-pinscher', 'Pinscher', '#e3d5c8', '#6b4a35', 'pontuda'],
+    ['cao-dachshund', 'Dachshund', '#e8dcc3', '#9a5b33', 'longa'],
+    ['cao-pug', 'Pug', '#efe6d8', '#d8bd93', 'curta'],
+    ['cao-bulldog-frances', 'Bulldog Francês', '#dfe6ea', '#a89a8c', 'pontuda'],
+    ['cao-golden-retriever', 'Golden Retriever', '#f3e2c7', '#dca95c', 'caida'],
+    ['cao-labrador', 'Labrador', '#e3e8dd', '#5d4a36', 'caida'],
+    ['cao-border-collie', 'Border Collie', '#dfe6ea', '#3c3a38', 'pontuda'],
+    ['cao-husky', 'Husky', '#dde7ee', '#7d8b96', 'pontuda'],
+    ['cao-pastor-alemao', 'Pastor Alemão', '#e8dcc3', '#8a5f38', 'pontuda'],
+    // Gatos
+    ['gato-srd', 'SRD', '#e8dcc3', '#c98d54', 'pontuda'],
+    ['gato-siames', 'Siamês', '#efe6d8', '#e6d7bd', 'pontuda'],
+    ['gato-persa', 'Persa', '#eef0e6', '#e8e2d4', 'curta'],
+    ['gato-maine-coon', 'Maine Coon', '#e3d5c8', '#8a6a4a', 'pontuda'],
+    ['gato-angora', 'Angorá', '#eef0e6', '#faf7ef', 'pontuda'],
+    ['gato-british-shorthair', 'British Shorthair', '#dde7ee', '#8d99a6', 'curta'],
+    ['gato-ragdoll', 'Ragdoll', '#efe3d3', '#d9c6a8', 'curta'],
+    ['gato-bengal', 'Bengal', '#f3e2c7', '#c98d54', 'pontuda']
+].map(([id, raca, fundo, pelo, orelha]) => ({
+    id,
+    raca,
+    especie: id.startsWith('gato-') ? 'Gato' : 'Cachorro',
+    fundo,
+    pelo,
+    orelha
+}));
+
+function modeloPetPorId(id) {
+    return MODELOS_PET.find(modelo => modelo.id === id) || null;
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function elementoSvg(tag, atributos) {
+    const elemento = document.createElementNS(SVG_NS, tag);
+    Object.entries(atributos || {}).forEach(([nome, valor]) => {
+        elemento.setAttribute(nome, valor);
+    });
+    return elemento;
+}
+
+/* Rostinho ilustrado do modelo: orelhas conforme a raça,
+   focinho, olhos e nariz. Gato ganha bigodes. */
+function svgModeloPet(modelo) {
+    const svg = elementoSvg('svg', {
+        viewBox: '0 0 100 100', role: 'img',
+        'aria-label': 'Modelo ' + modelo.raca
+    });
+    svg.appendChild(elementoSvg('rect', {
+        width: 100, height: 100, fill: modelo.fundo
+    }));
+    const pelo = modelo.pelo;
+    const escuro = '#493e35';
+
+    if (modelo.orelha === 'pontuda') {
+        svg.append(
+            elementoSvg('path', {
+                d: 'M28 38 L22 12 L46 26 Z', fill: pelo
+            }),
+            elementoSvg('path', {
+                d: 'M72 38 L78 12 L54 26 Z', fill: pelo
+            })
+        );
+    } else if (modelo.orelha === 'longa' || modelo.orelha === 'caida') {
+        const altura = modelo.orelha === 'longa' ? 52 : 40;
+        svg.append(
+            elementoSvg('ellipse', {
+                cx: 24, cy: 30 + altura / 2, rx: 11, ry: altura / 2,
+                fill: pelo
+            }),
+            elementoSvg('ellipse', {
+                cx: 76, cy: 30 + altura / 2, rx: 11, ry: altura / 2,
+                fill: pelo
+            })
+        );
+    } else {
+        svg.append(
+            elementoSvg('circle', { cx: 28, cy: 28, r: 10, fill: pelo }),
+            elementoSvg('circle', { cx: 72, cy: 28, r: 10, fill: pelo })
+        );
+    }
+
+    svg.appendChild(elementoSvg('circle', {
+        cx: 50, cy: 54, r: 30, fill: pelo
+    }));
+    // Focinho mais claro
+    svg.appendChild(elementoSvg('ellipse', {
+        cx: 50, cy: 68, rx: 15, ry: 11, fill: '#ffffff', opacity: 0.55
+    }));
+    // Olhos
+    svg.append(
+        elementoSvg('circle', { cx: 39, cy: 50, r: 3.4, fill: escuro }),
+        elementoSvg('circle', { cx: 61, cy: 50, r: 3.4, fill: escuro })
+    );
+    // Nariz e boca
+    svg.appendChild(elementoSvg('ellipse', {
+        cx: 50, cy: 64, rx: 5, ry: 3.6,
+        fill: modelo.especie === 'Gato' ? '#c47f7f' : escuro
+    }));
+    svg.appendChild(elementoSvg('path', {
+        d: 'M50 68 Q50 74 43 74 M50 68 Q50 74 57 74',
+        fill: 'none', stroke: escuro, 'stroke-width': 2,
+        'stroke-linecap': 'round'
+    }));
+
+    if (modelo.especie === 'Gato') {
+        // Bigodes
+        [[18, 62, 34, 66], [18, 72, 34, 70],
+         [82, 62, 66, 66], [82, 72, 66, 70]].forEach(
+            ([x1, y1, x2, y2]) => {
+                svg.appendChild(elementoSvg('line', {
+                    x1, y1, x2, y2, stroke: escuro,
+                    'stroke-width': 1.4, opacity: 0.55,
+                    'stroke-linecap': 'round'
+                }));
+            });
+    } else {
+        // Linguinha de cachorro feliz
+        svg.appendChild(elementoSvg('path', {
+            d: 'M45 76 Q50 88 55 76 Z', fill: '#d98c8c'
+        }));
+    }
+    return svg;
+}
+
+
+function nomeExibicaoClube(nome) {
+    return String(nome || '').trim().toLocaleLowerCase('pt-BR')
+        .split(/\s+/).filter(Boolean).map((parte, i) =>
+            i > 0 && ['de','da','do','das','dos','e'].includes(parte)
+                ? parte
+                : parte.charAt(0).toLocaleUpperCase('pt-BR') + parte.slice(1)
+        ).join(' ');
+}
+let estadoPetsClube = 'carregando';
+async function loadPetsClube() {
+    estadoPetsClube = 'carregando'; renderPets();
+    try {
+        const r = await fetch(`${API_BASE_URL_CLUBE}/api/pets`, {credentials:'include'});
+        if (r.status === 401) { estadoPetsClube='deslogado'; registeredPets.length=0; renderPets(); return; }
+        if (!r.ok) throw new Error('pets');
+        const dados = await r.json();
+        const lista = dados.pets || dados || [];
+        registeredPets.length = 0;
+        lista.forEach(pet => registeredPets.push({
+            id: pet.id, name: pet.nome, species: pet.especie, breed: pet.raca,
+            sex: pet.sexo, weight: pet.peso_kg, health: pet.informacoes_saude,
+            foto_url: pet.foto_url, avatar_modelo: pet.avatar_modelo
+        }));
+        estadoPetsClube = 'ok';
+    } catch(e) { console.error('Erro ao carregar pets do clube:', e); estadoPetsClube='erro'; }
+    renderPets();
+}
+function mensagemEstadoPets(texto, rotuloBotao, acao) {
+    const box=document.createElement('div'); box.className='empty-state';
+    const msg=document.createElement('p'); msg.textContent=texto; box.appendChild(msg);
+    if (rotuloBotao) { const b=document.createElement('button'); b.type='button'; b.textContent=rotuloBotao;
+        b.addEventListener('click', acao); box.appendChild(b); }
+    return box;
+}
+
 
 
 /* Abre o formulário de cadastro de um novo pet. */
@@ -685,7 +855,12 @@ function createPetCard(pet) {
     // Cria o título com o nome do pet.
     const name = document.createElement("h3");
 
-    name.textContent = pet.name;
+    name.textContent = nomeExibicaoClube(pet.name);
+    const foto = document.createElement('div');
+    foto.className = 'pet-card-foto';
+    if (pet.foto_url) { const img=document.createElement('img'); img.src=pet.foto_url; img.alt='Foto de '+name.textContent; foto.appendChild(img); }
+    else if (modeloPetPorId(pet.avatar_modelo)) foto.appendChild(svgModeloPet(modeloPetPorId(pet.avatar_modelo)));
+    card.appendChild(foto);
 
 
     // Reúne espécie, raça e sexo em uma única linha.
@@ -741,14 +916,19 @@ function renderPets() {
         petsList.replaceChildren();
 
 
-        // Exibe uma mensagem quando ainda não existem pets.
-        if (registeredPets.length === 0) {
+        if (estadoPetsClube === 'carregando') {
+            petsList.appendChild(mensagemEstadoPets('Carregando seus pets…'));
+        } else if (estadoPetsClube === 'deslogado') {
+            petsList.appendChild(mensagemEstadoPets('Entre na sua conta para ver seus pets.', 'Entrar', () => { window.location.href='../index.html'; }));
+        } else if (estadoPetsClube === 'erro') {
+            petsList.appendChild(mensagemEstadoPets('Não foi possível carregar seus pets agora. Isso não quer dizer que você não tenha pet cadastrado.', 'Tentar de novo', loadPetsClube));
+        } else if (registeredPets.length === 0) {
 
             const emptyMessage = document.createElement("div");
 
             emptyMessage.className = "empty-state";
 
-            emptyMessage.textContent = "Nenhum pet cadastrado ainda.";
+            emptyMessage.textContent = "Nenhum pet cadastrado ainda. Cadastre em Meus Pets na página principal.";
 
             petsList.appendChild(emptyMessage);
 
@@ -771,7 +951,13 @@ function renderPets() {
 
         // Orienta o cliente a cadastrar seu primeiro pet.
         // Exibe o convite para cadastrar o primeiro pet.
-        if (registeredPets.length === 0) {
+        if (estadoPetsClube !== 'ok') {
+            homePets.appendChild(mensagemEstadoPets(
+                estadoPetsClube==='carregando' ? 'Carregando seus pets…' :
+                estadoPetsClube==='deslogado' ? 'Entre na sua conta para ver seus pets.' :
+                'Não foi possível carregar seus pets agora.',
+                estadoPetsClube==='erro' ? 'Tentar de novo' : null, loadPetsClube));
+        } else if (registeredPets.length === 0) {
 
             const emptyMessage = document.createElement("div");
 
@@ -914,59 +1100,30 @@ function updatePetSelects() {
 ========================================================= */
 
 if (petForm) {
-
-    petForm.addEventListener("submit", event => {
-
-        // Impede que o navegador recarregue a página ao enviar.
+    petForm.addEventListener("submit", async event => {
         event.preventDefault();
-
-
-        // Coleta os valores preenchidos pelo tutor.
         const formData = new FormData(petForm);
-
-
-        // Constrói o objeto com os dados do pet.
-        // String(...).trim() evita erros quando algum campo
-        // opcional não retorna um valor de texto.
-        const pet = {
-            id: crypto.randomUUID(),
-            name: String(formData.get("petName") || "").trim(),
-            species: String(formData.get("petSpecies") || ""),
-            breed: String(formData.get("petBreed") || "").trim(),
-            sex: String(formData.get("petSex") || ""),
-            birth: String(formData.get("petBirth") || ""),
-            weight: String(formData.get("petWeight") || ""),
-            health: String(formData.get("petHealth") || "").trim()
+        const corpo = {
+            nome: String(formData.get("petName") || "").trim(),
+            especie: String(formData.get("petSpecies") || ""),
+            raca: String(formData.get("petBreed") || "").trim() || null,
+            sexo: String(formData.get("petSex") || "") || null,
+            data_nascimento: String(formData.get("petBirth") || "") || null,
+            peso_kg: formData.get("petWeight") ? Number(formData.get("petWeight")) : null,
+            informacoes_saude: String(formData.get("petHealth") || "").trim() || null
         };
-
-
-        // Nome e espécie são informações obrigatórias
-        // para concluir este cadastro de demonstração.
-        if (!pet.name || !pet.species) {
-
-            alert("Preencha o nome e a espécie do pet.");
-
-            return;
-        }
-
-
-        // Guarda o pet somente na lista temporária.
-        registeredPets.push(pet);
-
-
-        // Atualiza todos os locais que exibem os pets.
-        renderPets();
-
-
-        // Fecha e limpa o formulário.
-        closePetForm();
-
-
-        // Informa que o pet foi incluído apenas na visualização
-        // de teste, sem afirmar que foi salvo no banco de dados.
-        alert(
-            "Pet adicionado à visualização de teste! Os dados ainda não foram salvos permanentemente."
-        );
+        if (!corpo.nome || !corpo.especie) { alert("Preencha o nome e a espécie do pet."); return; }
+        try {
+            const r = await fetch(`${API_BASE_URL_CLUBE}/api/pets`, {
+                method:'POST', credentials:'include',
+                headers:{'Content-Type':'application/json'}, body: JSON.stringify(corpo)
+            });
+            if (r.status === 401) { alert('Entre na sua conta para cadastrar o pet.'); window.location.href='../index.html'; return; }
+            const dados = await r.json().catch(() => ({}));
+            if (!r.ok) { alert(dados.mensagem || 'Não foi possível cadastrar o pet.'); return; }
+            closePetForm();
+            await loadPetsClube();
+        } catch(e) { console.error('Erro ao cadastrar pet:', e); alert('Não foi possível cadastrar o pet agora. Tente de novo.'); }
     });
 }
 
@@ -1281,7 +1438,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
 
     // Exibe a lista de pets ou a mensagem de lista vazia.
-    renderPets();
+    loadPetsClube();
 
 
     // Define a página inicial como a primeira seção exibida.
