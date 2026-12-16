@@ -24,6 +24,10 @@ const {
     criarRotasEntregas,
     criarRotasAdminEntregas
 } = require('./routes/entregas');
+const {
+    criarRotasServicos,
+    criarRotasAdminServicos
+} = require('./routes/servicos');
 
 function criarApp({ pool }) {
     // Cria a aplicação
@@ -44,8 +48,18 @@ function criarApp({ pool }) {
         credentials: true
     }));
 
-    // Limita o tamanho dos dados JSON recebidos pelo servidor
-    app.use(express.json({ limit: '10kb' }));
+    // Limita o tamanho dos dados JSON recebidos pelo servidor.
+    // Exceção: cadastro/edição de pet aceita a foto do pet como
+    // data URL (validada e limitada na rota), então só /api/pets
+    // tem teto maior; o resto continua em 10kb.
+    const jsonPadrao = express.json({ limit: '10kb' });
+    const jsonComFotoPet = express.json({ limit: '600kb' });
+    app.use((req, res, next) => {
+        const parser = req.path.startsWith('/api/pets')
+            ? jsonComFotoPet
+            : jsonPadrao;
+        return parser(req, res, next);
+    });
 
     // Endereço inicial da API, usado para verificar se o servidor está funcionando
     app.get('/', (req, res) => {
@@ -103,8 +117,11 @@ function criarApp({ pool }) {
     app.use('/api/pedidos', criarRotasPedidos({ pool, exigirAutenticacao }));
     app.use('/api/entregas', criarRotasEntregas({ pool }));
 
+    // Serviços com preços por porte (vitrine pública)
+    app.use('/api/servicos', criarRotasServicos({ pool }));
+
     // Áreas do dono e do funcionário (agenda, equipe e resumo), mais os
-    // pedidos e as entregas da Central do lojista
+    // pedidos, as entregas e os serviços da Central do lojista
     app.use(
         '/api/admin/pedidos',
         criarRotasAdminPedidos({ pool, exigirAutenticacao })
@@ -112,6 +129,10 @@ function criarApp({ pool }) {
     app.use(
         '/api/admin/entregas',
         criarRotasAdminEntregas({ pool, exigirAutenticacao })
+    );
+    app.use(
+        '/api/admin/servicos',
+        criarRotasAdminServicos({ pool, exigirAutenticacao })
     );
     app.use('/api/admin', criarRotasAdmin({ pool, exigirAutenticacao }));
 

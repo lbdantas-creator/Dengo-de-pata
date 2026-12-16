@@ -87,6 +87,8 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                     pets.nome AS pet_nome,
                     pets.especie AS pet_especie,
                     pets.raca AS pet_raca,
+                    pets.foto_url AS pet_foto_url,
+                    pets.avatar_modelo AS pet_avatar_modelo,
                     customers.id AS cliente_id,
                     customers.full_name AS cliente_nome,
                     customers.whatsapp AS cliente_whatsapp,
@@ -117,7 +119,9 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                     id: linha.pet_id,
                     nome: linha.pet_nome,
                     especie: linha.pet_especie,
-                    raca: linha.pet_raca
+                    raca: linha.pet_raca,
+                    foto_url: linha.pet_foto_url,
+                    avatar_modelo: linha.pet_avatar_modelo
                 },
                 cliente: {
                     id: linha.cliente_id,
@@ -491,6 +495,8 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                         AS data_nascimento,
                     pets.peso_kg,
                     pets.informacoes_saude,
+                    pets.foto_url,
+                    pets.avatar_modelo,
                     pets.ativo,
                     customers.id AS cliente_id,
                     customers.full_name AS cliente_nome,
@@ -511,6 +517,8 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                     ? null
                     : Number(linha.peso_kg),
                 informacoes_saude: linha.informacoes_saude,
+                foto_url: linha.foto_url,
+                avatar_modelo: linha.avatar_modelo,
                 ativo: linha.ativo,
                 cliente: {
                     id: linha.cliente_id,

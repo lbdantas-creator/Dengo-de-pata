@@ -17,6 +17,8 @@ const FUSO_HORARIO = 'America/Bahia';
 // Serviços que podem ser agendados nesta entrega. A lista é fechada: o
 // banco também a reforça com um CHECK, e qualquer outro valor é rejeitado.
 const SERVICOS_AGENDAMENTO = [
+    'Banho',
+    'Tosa',
     'Banho e tosa',
     'Tosa higiênica',
     'Hidratação e estética',
@@ -279,6 +281,36 @@ function limitesDoDia(dataTexto) {
     };
 }
 
+// Horários de início de um dia ("2026-12-21") em Salvador, para a
+// consulta pública de disponibilidade. Devolve null se a data for
+// inválida e lista vazia no domingo (loja fechada). Cada item traz o
+// rótulo "HH:00" e o instante correspondente.
+function horariosDoDia(dataTexto) {
+    const limites = limitesDoDia(dataTexto);
+
+    if (!limites) {
+        return null;
+    }
+
+    const [ano, mes, dia] = dataTexto.trim().split('-').map(Number);
+    const meioDia = instanteEmSalvador(ano, mes, dia, 12, 0);
+
+    if (partesEmSalvador(meioDia).diaSemana === 0) {
+        return [];
+    }
+
+    const horarios = [];
+
+    for (let hora = HORA_INICIO; hora <= HORA_ULTIMO_INICIO; hora++) {
+        horarios.push({
+            horario: `${String(hora).padStart(2, '0')}:00`,
+            instante: instanteEmSalvador(ano, mes, dia, hora, 0)
+        });
+    }
+
+    return horarios;
+}
+
 // Data de hoje em Salvador, no formato AAAA-MM-DD (para o resumo do dono
 // e para não aceitar pet nascido "amanhã" por diferença de fuso).
 function hojeEmSalvador(agora = new Date()) {
@@ -297,5 +329,6 @@ module.exports = {
     normalizarServico,
     validarHorarioAgendamento,
     limitesDoDia,
+    horariosDoDia,
     hojeEmSalvador
 };

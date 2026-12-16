@@ -2,8 +2,9 @@
 
 API em Node.js + Express + PostgreSQL que atende o site da Dengo de Pata:
 cadastro e login (cliente, funcionário e dono), pets e agendamentos do
-Clube Dengo, produtos, pedidos e entregas da loja, áreas do
-dono/funcionário ("Central do lojista") e cadastro na newsletter.
+Clube Dengo, produtos, pedidos e entregas da loja, serviços com preços
+por porte, áreas do dono/funcionário ("Central do lojista") e cadastro
+na newsletter.
 
 ## Como rodar localmente
 
@@ -41,13 +42,16 @@ O script é idempotente (pode rodar mais de uma vez), mas atenção:
 banco que já está no ar, aplique as migrações da fase em
 [`db/migrations/`](db/migrations/), na ordem e sem apagar dados: a
 `002-papeis-pets-agendamentos-produtos.sql` adiciona papéis, pets,
-agendamentos e produtos, e a `003-pedidos-entregas.sql` adiciona
+agendamentos e produtos, a `003-pedidos-entregas.sql` adiciona
 pedidos, itens, áreas de entrega e as configurações da loja (retirada
-e WhatsApp):
+e WhatsApp) e a `004-servicos-precos-porte.sql` adiciona os serviços
+com preços por porte (com o seed da tabela aprovada) e libera "Banho"
+e "Tosa" no agendamento:
 
 ```bash
 psql "$DATABASE_URL" -f db/migrations/002-papeis-pets-agendamentos-produtos.sql
 psql "$DATABASE_URL" -f db/migrations/003-pedidos-entregas.sql
+psql "$DATABASE_URL" -f db/migrations/004-servicos-precos-porte.sql
 ```
 
 ### Colocando a fase 2 em produção (passo a passo)
@@ -85,6 +89,19 @@ Nada disto é automático; faça nesta ordem, revisando cada passo:
    frete e prazo). Sem nenhuma área, pedido de entrega responde que o
    CEP ainda não é atendido; a retirada já funciona.
 
+### Colocando os serviços com preços por porte em produção (fase 4)
+
+1. **Aplique a migração 004 no Neon, depois da 003** (comandos acima).
+   Ela cria a tabela de serviços, semeia os 9 serviços com a tabela de
+   preços aprovada (sem sobrescrever preços já editados, se rodar de
+   novo) e amplia o `CHECK` de serviços agendáveis com "Banho" e
+   "Tosa".
+2. **Suba o backend novo no Render** e confira `GET /health` e
+   `GET /api/servicos`.
+3. **Ajuste os serviços na área do dono**, se precisar: só ele cria e
+   edita serviço (preços, espécie, cobrança, duração, ordem e se está
+   ativo); o funcionário só vê a lista da equipe.
+
 ## Variáveis de ambiente
 
 Veja [`.env.example`](.env.example). Resumo:
@@ -118,6 +135,7 @@ erro lista apenas os nomes das variáveis faltantes.
 | `GET /api/auth/me` | Conta logada: `{ cliente: { id, full_name, email, whatsapp, role } }` |
 | `POST /api/auth/logout` | Encerra a sessão |
 | `GET /api/produtos` | Vitrine: só produtos publicados com preço (inclui indisponível, para mostrar esgotado). Equipe logada vê todos |
+| `GET /api/servicos` | Vitrine de serviços: `{ servicos: [...] }` só com os ativos, ordenados por `ordem` e `id` |
 | `GET /api/entregas/config` | Configuração da loja: `{ retirada: { ativa, orientacao }, whatsapp_loja }` |
 | `POST /api/entregas/cotar` | Simula o frete por CEP (`{ cep }`): `{ atende, area, frete_centavos, prazo_min }` ou `{ atende: false, mensagem }` |
 
@@ -125,11 +143,12 @@ erro lista apenas os nomes das variáveis faltantes.
 
 | Método e rota | Descrição |
 | --- | --- |
-| `POST /api/pets` | Cadastra pet (`nome`, `especie` Cachorro/Gato/Outro, `raca`, `sexo`, `data_nascimento`, `peso_kg`, `informacoes_saude`) |
+| `POST /api/pets` | Cadastra pet (`nome`, `especie` Cachorro/Gato/Outro, `raca`, `sexo`, `data_nascimento`, `peso_kg`, `informacoes_saude`, `foto_url`, `avatar_modelo`) |
 | `GET /api/pets` | Meus pets ativos (`?incluir_arquivados=true` inclui arquivados) |
 | `GET /api/pets/:id` | Um pet meu (de outra pessoa responde `404`) |
-| `PATCH /api/pets/:id` | Edita um pet meu |
+| `PATCH /api/pets/:id` | Edita um pet meu, incluindo trocar/remover a foto (`foto_url`: data URL JPEG/PNG/WebP de até ~400 KB de texto, ou `null`) e o modelo de avatar por raça (`avatar_modelo` da lista conhecida, ou `null`); foto real tem prioridade na exibição |
 | `DELETE /api/pets/:id` | Arquiva o pet (não apaga o histórico) |
+| `GET /api/agendamentos/disponibilidade?servico=&data=AAAA-MM-DD` | Público: inícios 08:00–17:00 (seg–sáb, America/Bahia) com `ocupado` por serviço; domingo devolve lista vazia com aviso; sem dados de clientes/pets |
 | `POST /api/agendamentos` | Agenda (`pet_id`, `servico`, `data_hora` ISO, `observacoes`); nasce `aguardando_confirmacao` |
 | `GET /api/agendamentos` | Meus agendamentos (filtro opcional `?status=`) |
 | `PATCH /api/agendamentos/:id/cancelar` | Cancela até 2 horas antes |
@@ -142,10 +161,10 @@ Regras de agendamento: segunda a sábado, inícios de hora em hora das
 08:00 às 17:00 no fuso **America/Bahia** (horário sem fuso é lido como
 horário de Salvador), um agendamento ativo por serviço/horário
 (conflito responde `409`, garantido também por índice único parcial no
-banco). Serviços: Banho e tosa, Tosa higiênica, Hidratação e estética,
-Consulta veterinária (aceita o nome antigo "Atendimento veterinário"),
-Vacinação, Creche/Day Care e Adestramento. Táxi Pet e Hospedagem ficam
-para depois.
+banco). Serviços: Banho, Tosa, Banho e tosa, Tosa higiênica,
+Hidratação e estética, Consulta veterinária (aceita o nome antigo
+"Atendimento veterinário"), Vacinação, Creche/Day Care e
+Adestramento. Táxi Pet e Hospedagem ficam para depois.
 
 **Fluxo do pedido.** O cliente envia
 `{ itens: [{ produto_id, quantidade }], recebimento, endereco, pagamento, observacoes }`,
@@ -199,6 +218,9 @@ automático pelo servidor.
 | `GET /api/admin/pets` | só dono | Pets com o tutor de cada um |
 | `GET /api/admin/pedidos?status=` | dono e funcionário | Pedidos da loja, com cliente, itens, endereço e totais |
 | `PATCH /api/admin/pedidos/:id/status` | dono e funcionário | Muda o status pelas transições válidas, com baixa/devolução de estoque (ver fluxo acima) |
+| `GET /api/admin/servicos` | dono e funcionário | Todos os serviços (inclusive inativos), na ordem da vitrine |
+| `POST /api/admin/servicos` | só dono | Cadastra serviço (`nome` obrigatório e único — repetido responde `409`); ver modelo abaixo |
+| `PATCH /api/admin/servicos/:id` | só dono | Edita serviço (nome, espécie, cobrança, preços, duração, ordem, ativo); funcionário recebe `403` |
 | `GET /api/admin/entregas/areas` | dono e funcionário | Áreas de entrega cadastradas |
 | `POST /api/admin/entregas/areas` | só dono | Cadastra área (`nome`, `prefixo_cep` de 1 a 8 dígitos, `frete_centavos`, `prazo_min`, `ativo`) |
 | `PATCH /api/admin/entregas/areas/:id` | só dono | Edita área (frete é preço: funcionário recebe `403`) |
@@ -224,6 +246,22 @@ arquivo fica para depois), `disponivel` (tem/não tem), `estoque`
 representar uma variação — a mesma ração em 1kg e em 3kg são duas
 linhas, cada uma com seu estoque; agrupar variações sob um produto pai
 fica para uma fase futura.
+
+**Modelo de serviço.** Campos: `nome` (único), `descricao`, `especie`
+(`caes`, `gatos` ou `caes_e_gatos`; padrão `caes_e_gatos`),
+`cobrado_por` (`atendimento`, `diaria` ou `sessao`; padrão
+`atendimento`), `preco_pequeno_centavos`, `preco_medio_centavos` e
+`preco_grande_centavos` (preço por porte em centavos; `null` = porte
+não atendido), `preco_fixo_centavos` (preço fixo, com `a_partir_de`
+`true` quando é "a partir de", como a vacinação), `duracao_min`
+(minutos, pode ser `null`, como na creche), `ativo` (inativo some da
+vitrine pública) e `ordem` (posição na vitrine). O seed da migração
+004 traz os 9 serviços com a tabela aprovada: banho, tosa, banho e
+tosa, tosa higiênica e hidratação para cães, com preço por porte;
+consulta e vacinação para cães e gatos, com preço fixo (vacinação "a
+partir de"); creche por diária, com preço por porte; e adestramento
+por sessão, com preço fixo. Serviço é preço: só o dono cria e edita, o
+funcionário só vê a lista da equipe.
 
 **Formato do resumo** (`GET /api/admin/resumo`):
 
@@ -309,10 +347,11 @@ backend/
 ├── routes/pets.js
 ├── routes/agendamentos.js
 ├── routes/produtos.js
+├── routes/servicos.js # serviços com preços por porte (vitrine e dono)
 ├── routes/pedidos.js  # pedidos do cliente e da equipe, com estoque
 ├── routes/entregas.js # cotação, áreas, retirada e WhatsApp da loja
 ├── routes/admin.js    # agenda da equipe, funcionários e resumo
-└── test/              # app/fase2/fase3.test.js e o banco falso
+└── test/              # app/fase2/fase3/fase4.test.js e o banco falso
 ```
 
 ## Próximos passos (fases seguintes)
@@ -323,8 +362,6 @@ fase e ficam para as próximas, nesta ordem sugerida:
 - **Pagamento online**: Pix automático/cobrança no checkout (hoje é
   Pix após a confirmação ou pagar na retirada) e **WhatsApp
   automático** pela API oficial (hoje o cliente abre o link `wa.me`).
-- **Serviços** editáveis pelo dono, com preço por espécie/porte (hoje a
-  lista de serviços agendáveis é fixa no código e no banco).
 - **Clientes e Clube/planos**: pontos, plano Premium e benefícios.
 - **Configurações da loja**: horários e demais dados da loja (retirada
   e WhatsApp já entraram com os pedidos).
