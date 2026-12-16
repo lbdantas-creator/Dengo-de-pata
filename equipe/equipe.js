@@ -517,7 +517,7 @@
             });
             mostrarMensagem('Agendamento atualizado para "' + rotulo + '".', 'sucesso');
             await carregarAgenda();
-            if (areaEsperada === 'dono') carregarClientesDosAgendamentos();
+            if (areaEsperada === 'dono') carregarClientes();
         } catch (erro) {
             mostrarMensagem(erro.message, 'erro');
         }
@@ -2030,12 +2030,12 @@
         const busca = (document.getElementById('busca-cliente').value || '')
             .trim().toLowerCase();
         const filtrados = clientesCache.filter(cliente =>
-            [cliente.full_name, cliente.email, cliente.whatsapp]
+            [cliente.full_name, cliente.email, cliente.whatsapp, cliente.cpf_mascarado]
                 .filter(Boolean).join(' ').toLowerCase().includes(busca));
         if (!filtrados.length) {
             estadoVazio(lista, clientesCache.length
                 ? 'Nenhum cliente encontrado para esta busca.'
-                : 'Nenhum cliente com agendamento ainda.');
+                : 'Nenhum cliente cadastrado ainda.');
             return;
         }
         lista.replaceChildren(...filtrados.map(cliente => {
@@ -2043,24 +2043,34 @@
             cartao.appendChild(criarElemento('h4', null, nomeExibicao(cliente.full_name) || 'Cliente'));
             const contato = [cliente.whatsapp, cliente.email].filter(Boolean).join(' · ');
             if (contato) cartao.appendChild(criarElemento('p', null, contato));
-            const selo = criarElemento('span', 'chip', 'Plano: em breve');
-            cartao.appendChild(selo);
+            const detalhes = [];
+            if (cliente.cpf_mascarado) detalhes.push('CPF ' + cliente.cpf_mascarado);
+            const totalPets = Number(cliente.total_pets) || 0;
+            detalhes.push(totalPets === 1 ? '1 pet' : totalPets + ' pets');
+            if (cliente.created_at) {
+                const cadastro = new Date(cliente.created_at);
+                if (!Number.isNaN(cadastro.getTime())) {
+                    detalhes.push('Cliente desde ' + cadastro.toLocaleDateString('pt-BR'));
+                }
+            }
+            cartao.appendChild(criarElemento('p', null, detalhes.join(' · ')));
+            cartao.appendChild(criarElemento('span', 'chip',
+                cliente.ativo === false ? 'Conta inativa' : 'Plano: em breve'));
             return cartao;
         }));
     }
 
-    async function carregarClientesDosAgendamentos() {
+    // Todos os clientes cadastrados vêm da rota do proprietário
+    // (/api/admin/clientes), não dos agendamentos: quem acabou de se
+    // cadastrar e ainda não agendou também precisa aparecer aqui.
+    // Ordenação: cadastros mais recentes primeiro.
+    async function carregarClientes() {
         const lista = document.getElementById('lista-clientes');
         if (!lista) return;
         try {
-            const resultado = await chamarApi('/api/admin/agendamentos', { method: 'GET' });
-            const porCliente = new Map();
-            (resultado.agendamentos || []).forEach(agendamento => {
-                const cliente = agendamento.cliente || {};
-                const chave = cliente.email || cliente.whatsapp || cliente.full_name;
-                if (chave && !porCliente.has(chave)) porCliente.set(chave, cliente);
-            });
-            clientesCache = [...porCliente.values()];
+            const resultado = await chamarApi('/api/admin/clientes', { method: 'GET' });
+            clientesCache = (resultado.clientes || []).slice().sort((a, b) =>
+                String(b.created_at || '').localeCompare(String(a.created_at || '')));
             renderizarClientes();
         } catch (erro) {
             estadoVazio(lista, 'Não foi possível carregar os clientes: ' + erro.message);
@@ -2177,7 +2187,7 @@
         carregarAgendamentosHoje();
         if (areaEsperada === 'dono') {
             carregarResumo();
-            carregarClientesDosAgendamentos();
+            carregarClientes();
             carregarFuncionarios();
         }
     })();
