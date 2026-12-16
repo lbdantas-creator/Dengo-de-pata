@@ -1,7 +1,10 @@
 // Rotas administrativas das áreas do dono e do funcionário.
 //
 // - Agenda (dono e funcionário): listar agendamentos com pet e contato do
-//   tutor, e mudar o status seguindo as transições válidas.
+//   tutor, e mudar o status seguindo as transições válidas. Concluir
+//   qualquer serviço (consulta ou outro) credita os pontos do Clube
+//   na mesma transação (utils/pontos.js, migração 014); antes de
+//   concluir, os pontos ficam só pendentes.
 // - Funcionários (só dono): listar, criar e ativar/desativar. Desativar
 //   apaga as sessões da pessoa e impede novo login enquanto inativa.
 // - Clientes e pets (só dono): visão geral da base.
@@ -35,6 +38,7 @@ const {
     limitesDoDia,
     hojeEmSalvador
 } = require('../utils/agendamento');
+const { creditarPontosAgendamento } = require('../utils/pontos');
 
 function criarRotasAdmin({ pool, exigirAutenticacao }) {
     const router = express.Router();
@@ -182,13 +186,36 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                 });
             }
 
+            // Status e pontos do serviço mudam na mesma
+            // transação: concluir o agendamento credita os
+            // pontos do Clube (migração 014) junto da mudança
+            // de status, ou nada muda. A trava na linha
+            // (FOR UPDATE) serializa duas pessoas da equipe
+            // concluindo ao mesmo tempo.
+            let client;
+            let transacaoIniciada = false;
+
+            const desfazer = async () => {
+                if (client && transacaoIniciada) {
+                    transacaoIniciada = false;
+                    await client.query('ROLLBACK');
+                }
+            };
+
             try {
-                const atual = await pool.query(
-                    `SELECT id, status FROM appointments WHERE id = $1`,
+                client = await pool.connect();
+                await client.query('BEGIN');
+                transacaoIniciada = true;
+
+                const atual = await client.query(
+                    `SELECT id, status FROM appointments
+                     WHERE id = $1
+                     FOR UPDATE`,
                     [id]
                 );
 
                 if (atual.rows.length === 0) {
+                    await desfazer();
                     return res.status(404).json({
                         mensagem: 'Agendamento não encontrado.'
                     });
@@ -197,19 +224,21 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                 const statusAtual = atual.rows[0].status;
 
                 if (statusAtual === novoStatus) {
+                    await desfazer();
                     return res.status(409).json({
                         mensagem: 'O agendamento já está neste status.'
                     });
                 }
 
                 if (!TRANSICOES_STATUS[statusAtual].includes(novoStatus)) {
+                    await desfazer();
                     return res.status(409).json({
                         mensagem: 'Não é possível mudar um agendamento ' +
                             `"${statusAtual}" para "${novoStatus}".`
                     });
                 }
 
-                const resultado = await pool.query(
+                const resultado = await client.query(
                     `UPDATE appointments
                      SET status = $2, updated_at = NOW()
                      WHERE id = $1 AND status = $3
@@ -222,17 +251,47 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                 );
 
                 if (resultado.rows.length === 0) {
+                    await desfazer();
                     return res.status(409).json({
                         mensagem: 'O status mudou agora há pouco. ' +
                             'Atualize a agenda e tente de novo.'
                     });
                 }
 
-                // Notificação do coração do cliente (confirmado,
-                // cancelado ou concluído pela loja). Só chega aqui
-                // quem mudou o status de verdade: repetir a mesma
-                // transição responde 409 acima, sem duplicar.
                 const agendamento = resultado.rows[0];
+                // Nome pelo pool (fora da transação): se a busca
+                // falhar, nomeDoVeterinario devolve null e a
+                // descrição/notificação saem sem o nome, sem
+                // envenenar a transação do status/pontos.
+                const veterinarioNome = await nomeDoVeterinario(
+                    pool, agendamento.veterinario_id
+                );
+
+                // Pontos do Clube: só o agendamento CONCLUÍDO
+                // soma no saldo (1 ponto por R$ 1: consulta pelo
+                // valor guardado, demais serviços pelo preço da
+                // tabela/porte — utils/pontos.js), uma única vez
+                // por agendamento (índice único parcial da
+                // migração 014). Aguardando/confirmado fica
+                // pendente visível, sem somar; cancelar antes de
+                // concluir não gera movimento. Não há estorno:
+                // concluído é status final, não dá para cancelar
+                // depois.
+                if (novoStatus === 'concluido') {
+                    await creditarPontosAgendamento(
+                        client, agendamento, veterinarioNome
+                    );
+                }
+
+                await client.query('COMMIT');
+                transacaoIniciada = false;
+
+                // Notificação do coração do cliente (confirmado,
+                // cancelado ou concluído pela loja), depois do
+                // COMMIT: falha dela nunca desfaz status/pontos.
+                // Só chega aqui quem mudou o status de verdade:
+                // repetir a mesma transição responde 409 acima,
+                // sem duplicar notificação nem pontos.
                 await notificarCliente(
                     pool,
                     agendamento.customer_id,
@@ -240,9 +299,7 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                         status: novoStatus,
                         servico: agendamento.servico,
                         dataHora: agendamento.data_hora,
-                        veterinarioNome: await nomeDoVeterinario(
-                            pool, agendamento.veterinario_id
-                        ),
+                        veterinarioNome,
                         modalidadeConsulta:
                             agendamento.modalidade_consulta,
                         pelaLoja: true
@@ -255,11 +312,25 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                 });
 
             } catch (erro) {
+                try {
+                    await desfazer();
+                } catch (erroRollback) {
+                    console.error(
+                        'Erro ao desfazer mudança de agendamento:',
+                        erroRollback.message
+                    );
+                }
+
                 console.error('Erro ao mudar status:', erro.message);
 
                 return res.status(500).json({
                     mensagem: 'Não foi possível atualizar o agendamento.'
                 });
+
+            } finally {
+                if (client) {
+                    client.release();
+                }
             }
         }
     );

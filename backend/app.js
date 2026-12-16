@@ -128,7 +128,8 @@ function criarApp({ pool, enviarEmail, buscarJson }) {
         criarRotasPreferenciasComunicacao({ pool, exigirAutenticacao })
     );
     // Pontos do Clube Dengo (saldo, pendentes e histórico;
-    // migração 013 — crédito só na compra aprovada pela loja)
+    // migrações 013/014 — ponto só soma ao concluir, antes fica
+    // pendente visível)
     app.use('/api/pontos', criarRotasPontos({
         pool, exigirAutenticacao
     }));

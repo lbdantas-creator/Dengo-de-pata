@@ -448,25 +448,43 @@ CREATE INDEX IF NOT EXISTS order_items_product_id_idx
     ON order_items (product_id);
 
 -- ==========================================================
--- Pontos do Clube Dengo (migração 013)
+-- Pontos do Clube Dengo (migrações 013 e 014)
 -- ==========================================================
--- Regra anunciada no Clube: 1 ponto a cada R$ 1 elegível gasto
--- (total do pedido, arredondando para baixo) e 100 pontos
--- equivalem a R$ 10 de desconto. O crédito só nasce quando a
--- loja confirma a compra; compra pendente não soma no saldo.
--- Cancelar compra aprovada estorna o mesmo valor creditado.
--- O saldo do cliente é a soma dos movimentos dele.
+-- Regra da dona: 1 ponto a cada R$ 1 elegível gasto
+-- (arredondando para baixo) e 100 pontos equivalem a R$ 10 de
+-- desconto — mas o ponto só soma no saldo quando está
+-- CONCLUÍDO. Compra concluída credita sobre o total do
+-- pedido; consulta concluída, sobre o valor guardado no
+-- agendamento (valor_consulta_centavos); qualquer outro
+-- serviço concluído, sobre o preço da tabela services (fixo/
+-- "a partir de" pelo tabelado, por porte pelo peso do pet).
+-- Antes de concluir, os pontos ficam pendentes visíveis em
+-- GET /api/pontos, sem somar. Como concluído é status final
+-- de pedido e de agendamento, não há estorno no fluxo atual
+-- (os tipos de estorno existem para uma transição futura e
+-- para o histórico da regra antiga). O saldo do cliente é a
+-- soma dos movimentos dele.
 CREATE TABLE IF NOT EXISTS pontos_movimentos (
     id          BIGSERIAL PRIMARY KEY,
     customer_id BIGINT NOT NULL
         REFERENCES customers (id) ON DELETE CASCADE,
-    -- Pedido que gerou o movimento; NULL fica reservado para
-    -- ajustes futuros sem pedido. Se o pedido for apagado, o
-    -- movimento continua no histórico.
+    -- Pedido que gerou o movimento; NULL nos movimentos de
+    -- consulta e em ajustes futuros sem pedido. Se o pedido for
+    -- apagado, o movimento continua no histórico.
     order_id    BIGINT
         REFERENCES orders (id) ON DELETE SET NULL,
+    -- Agendamento que gerou o movimento (serviço concluído);
+    -- NULL nos movimentos de compra. Se o agendamento for
+    -- apagado, o movimento continua no histórico.
+    appointment_id BIGINT
+        CONSTRAINT pontos_movimentos_appointment_id_fkey
+        REFERENCES appointments (id) ON DELETE SET NULL,
     tipo        VARCHAR(30) NOT NULL
-        CHECK (tipo IN ('credito_compra', 'estorno_cancelamento')),
+        CONSTRAINT pontos_movimentos_tipo_check
+        CHECK (tipo IN (
+            'credito_compra', 'estorno_cancelamento',
+            'credito_servico', 'estorno_servico'
+        )),
     -- Crédito positivo, estorno negativo; zero não é movimento.
     pontos      INTEGER NOT NULL CHECK (pontos <> 0),
     descricao   VARCHAR(160) NOT NULL,
@@ -478,6 +496,12 @@ CREATE TABLE IF NOT EXISTS pontos_movimentos (
 CREATE UNIQUE INDEX IF NOT EXISTS pontos_movimentos_pedido_tipo_idx
     ON pontos_movimentos (order_id, tipo)
     WHERE order_id IS NOT NULL;
+
+-- Um crédito (e um eventual estorno) por agendamento, no
+-- máximo (idempotência da conclusão do serviço).
+CREATE UNIQUE INDEX IF NOT EXISTS pontos_movimentos_agendamento_tipo_idx
+    ON pontos_movimentos (appointment_id, tipo)
+    WHERE appointment_id IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS pontos_movimentos_cliente_idx
     ON pontos_movimentos (customer_id, created_at DESC, id DESC);

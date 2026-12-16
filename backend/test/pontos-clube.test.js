@@ -1,13 +1,14 @@
 // Testes dos pontos do Clube Dengo e de Minhas compras
-// (migração 013):
-// - compra pendente (aguardando_confirmacao) aparece em
-//   GET /api/pedidos e NÃO soma pontos (só pontos pendentes);
-// - confirmação pela equipe credita 1 ponto por R$ 1 do total
+// (migrações 013/014):
+// - compra não concluída (aguardando, confirmada, preparando,
+//   pronta) aparece em GET /api/pedidos e NÃO soma no saldo:
+//   os pontos ficam pendentes visíveis (pendentes e
+//   pendentes_detalhe), com pontos_estado "pendente";
+// - só a conclusão credita 1 ponto por R$ 1 do total
 //   (R$ 377,44 = 377 pontos), uma única vez: repetir a
-//   confirmação responde 409 e avançar o status não duplica;
-// - cancelar compra aprovada estorna os pontos creditados;
-// - recusar ou cancelar compra ainda pendente não gera
-//   movimento nenhum;
+//   conclusão responde 409 e não duplica;
+// - cancelar/recusar antes de concluir não gera movimento
+//   nenhum e o pendente some;
 // - isolamento: cliente não vê pontos/pedidos de outro,
 //   deslogado 401, equipe 403 em GET /api/pontos;
 // - migração 013 e schema.sql trazem a tabela, o índice único
@@ -150,6 +151,7 @@ test('compra pendente aparece em Minhas compras e não soma pontos',
         assert.equal(pedido.status, 'aguardando_confirmacao');
         assert.equal(pedido.total_centavos, 37744);
         assert.equal(pedido.pontos_previstos, 377);
+        assert.equal(pedido.pontos_estado, 'pendente');
 
         const pedidosResposta = await get(base, '/api/pedidos', cookieAna);
         assert.equal(pedidosResposta.status, 200);
@@ -164,43 +166,75 @@ test('compra pendente aparece em Minhas compras e não soma pontos',
         const pontos = await meusPontos(base, cookieAna);
         assert.equal(pontos.saldo, 0);
         assert.equal(pontos.pendentes, 377);
+        assert.equal(pontos.pendentes_detalhe.length, 1);
+        assert.equal(pontos.pendentes_detalhe[0].origem, 'compra');
+        assert.equal(pontos.pendentes_detalhe[0].pontos, 377);
+        assert.equal(
+            pontos.pendentes_detalhe[0].status,
+            'aguardando_confirmacao');
+        assert.equal(
+            String(pontos.pendentes_detalhe[0].pedido_id),
+            String(pedido.id));
         assert.deepEqual(pontos.historico, []);
         assert.equal(pontos.regra.pontos_por_real, 1);
         assert.equal(pontos.regra.pontos_para_desconto, 100);
         assert.equal(pontos.regra.desconto_centavos, 1000);
     });
 
-test('confirmação soma uma vez; repetir ou avançar não duplica',
+test('confirmada fica pendente; concluída soma uma vez só',
     async (t) => {
         const { base, pool, produto, cookieDono, cookieAna } =
             await montarLoja(t);
         const pedido = await comprar(base, cookieAna, produto);
 
-        const confirmacao = await mudarStatus(
-            base, cookieDono, pedido.id, 'confirmado');
-        assert.equal(confirmacao.status, 200);
+        // Confirmar e avançar NÃO somam no saldo: os 377 pontos
+        // ficam pendentes visíveis o caminho todo.
+        for (const status of ['confirmado', 'preparando',
+            'pronto_retirada']) {
+            const resposta = await mudarStatus(
+                base, cookieDono, pedido.id, status);
+            assert.equal(resposta.status, 200, status);
+            assert.equal(
+                (await resposta.json()).pedido.pontos_estado,
+                'pendente');
+
+            const pontos = await meusPontos(base, cookieAna);
+            assert.equal(pontos.saldo, 0, status);
+            assert.equal(pontos.pendentes, 377, status);
+            assert.deepEqual(pontos.historico, []);
+        }
+        assert.equal(pool.pontosMovimentos.length, 0);
+
+        // Concluir credita os 377 pontos, uma única vez.
+        const conclusao = await mudarStatus(
+            base, cookieDono, pedido.id, 'concluido');
+        assert.equal(conclusao.status, 200);
+        assert.equal(
+            (await conclusao.json()).pedido.pontos_estado,
+            'creditado');
 
         let pontos = await meusPontos(base, cookieAna);
         assert.equal(pontos.saldo, 377);
         assert.equal(pontos.pendentes, 0);
+        assert.deepEqual(pontos.pendentes_detalhe, []);
         assert.equal(pontos.historico.length, 1);
         assert.equal(pontos.historico[0].tipo, 'credito_compra');
         assert.equal(pontos.historico[0].pontos, 377);
         assert.equal(
+            pontos.historico[0].descricao,
+            `Compra concluída — pedido nº ${pedido.id}`);
+        assert.equal(
             String(pontos.historico[0].pedido_id), String(pedido.id));
 
-        // Repetir a mesma transição: 409 e nenhum crédito novo.
+        // Repetir a conclusão: 409 e nenhum crédito novo.
+        // Cancelar depois de concluído também é 409 (concluído
+        // é final), sem estorno.
         const repeticao = await mudarStatus(
-            base, cookieDono, pedido.id, 'confirmado');
+            base, cookieDono, pedido.id, 'concluido');
         assert.equal(repeticao.status, 409);
-
-        // Avançar o fluxo da compra aprovada também não credita.
-        for (const status of ['preparando', 'pronto_retirada',
-            'concluido']) {
-            const resposta = await mudarStatus(
-                base, cookieDono, pedido.id, status);
-            assert.equal(resposta.status, 200, status);
-        }
+        const cancelamento = await mudarStatus(
+            base, cookieDono, pedido.id, 'cancelado');
+        assert.equal(cancelamento.status, 409);
 
         pontos = await meusPontos(base, cookieAna);
         assert.equal(pontos.saldo, 377);
@@ -208,7 +242,7 @@ test('confirmação soma uma vez; repetir ou avançar não duplica',
         assert.equal(pool.pontosMovimentos.length, 1);
     });
 
-test('cancelar compra aprovada estorna os pontos uma única vez',
+test('cancelar antes de concluir não gera movimento nem saldo',
     async (t) => {
         const { base, pool, produto, cookieDono, cookieAna } =
             await montarLoja(t);
@@ -216,28 +250,23 @@ test('cancelar compra aprovada estorna os pontos uma única vez',
 
         await mudarStatus(base, cookieDono, pedido.id, 'confirmado');
         await mudarStatus(base, cookieDono, pedido.id, 'preparando');
-        assert.equal((await meusPontos(base, cookieAna)).saldo, 377);
+        let pontos = await meusPontos(base, cookieAna);
+        assert.equal(pontos.saldo, 0);
+        assert.equal(pontos.pendentes, 377);
 
         const cancelamento = await mudarStatus(
             base, cookieDono, pedido.id, 'cancelado');
         assert.equal(cancelamento.status, 200);
+        assert.equal(
+            (await cancelamento.json()).pedido.pontos_estado,
+            'sem_pontos');
 
-        const pontos = await meusPontos(base, cookieAna);
+        pontos = await meusPontos(base, cookieAna);
         assert.equal(pontos.saldo, 0);
         assert.equal(pontos.pendentes, 0);
-        assert.equal(pontos.historico.length, 2);
-        const estorno = pontos.historico.find(
-            movimento => movimento.tipo === 'estorno_cancelamento');
-        assert.ok(estorno);
-        assert.equal(estorno.pontos, -377);
-
-        // Cancelar de novo é transição inválida e não estorna
-        // outra vez.
-        const repeticao = await mudarStatus(
-            base, cookieDono, pedido.id, 'cancelado');
-        assert.equal(repeticao.status, 409);
-        assert.equal(pool.pontosMovimentos.length, 2);
-        assert.equal((await meusPontos(base, cookieAna)).saldo, 0);
+        assert.deepEqual(pontos.pendentes_detalhe, []);
+        assert.deepEqual(pontos.historico, []);
+        assert.equal(pool.pontosMovimentos.length, 0);
     });
 
 test('recusar ou cancelar compra pendente não gera movimento',
@@ -268,7 +297,11 @@ test('isolamento entre clientes, deslogado 401 e equipe 403',
         const { base, produto, cookieDono, cookieAna, cookieBia } =
             await montarLoja(t);
         const pedido = await comprar(base, cookieAna, produto);
-        await mudarStatus(base, cookieDono, pedido.id, 'confirmado');
+        for (const status of ['confirmado', 'preparando',
+            'pronto_retirada', 'concluido']) {
+            await mudarStatus(base, cookieDono, pedido.id, status);
+        }
+        assert.equal((await meusPontos(base, cookieAna)).saldo, 377);
 
         // Bia não vê os pontos nem os pedidos da Ana.
         const pontosBia = await meusPontos(base, cookieBia);
