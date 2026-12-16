@@ -1,0 +1,36 @@
+name: Segredos (gitleaks)
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Varredura semanal do histórico, mesmo sem PR novo.
+    - cron: "17 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitleaks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gitleaks:
+    name: Procurar segredos vazados
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Baixar o código com histórico
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Sem segredo novo: usa só o token automático do
+      # GitHub Actions. Se apontar um segredo real, troque a
+      # credencial na origem antes de qualquer outra coisa.
+      - name: Rodar gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml

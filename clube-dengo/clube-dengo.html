@@ -76,6 +76,27 @@
         <!-- Conteúdo principal -->
         <main class="clube-main">
 
+            <!-- Aviso de e-mail não verificado: não trava o Clube -->
+            <div
+                class="aviso-verificar-email-clube"
+                id="avisoEmailNaoVerificado"
+                role="status"
+                hidden
+            >
+                <p id="textoAvisoEmailNaoVerificado">
+                    Seu e-mail ainda não foi verificado. Confirme
+                    pelo link que enviamos para proteger sua conta —
+                    você pode continuar usando o Clube normalmente.
+                </p>
+                <button
+                    type="button"
+                    class="primary-button"
+                    id="reenviarVerificacaoButton"
+                >
+                    Reenviar link de verificação
+                </button>
+            </div>
+
             <!-- Seção inicial -->
             <section
                 class="content-section active"
@@ -1270,18 +1291,69 @@
                     <h2>Excluir minha conta</h2>
 
                     <p>
-                        Você poderá solicitar a exclusão da sua conta,
-                        observadas as obrigações legais de conservação
-                        de determinados registros.
+                        Ao excluir, sua conta é encerrada e seus
+                        dados pessoais são removidos ou anonimizados.
+                        Registros que a lei obriga a loja a conservar
+                        (como pedidos e notas) são mantidos pelo
+                        prazo legal, sem identificar você além do
+                        necessário. Pontos e benefícios do Clube são
+                        perdidos e essa ação não pode ser desfeita.
                     </p>
 
                     <button
                         type="button"
                         class="danger-button"
                         id="deleteAccountButton"
+                        aria-expanded="false"
+                        aria-controls="deleteAccountForm"
                     >
-                        Solicitar exclusão da conta
+                        Excluir minha conta
                     </button>
+
+                    <form id="deleteAccountForm" hidden novalidate>
+                        <label for="deleteAccountPassword">
+                            Confirme sua senha para continuar
+                        </label>
+                        <input
+                            type="password"
+                            id="deleteAccountPassword"
+                            autocomplete="current-password"
+                            required
+                        >
+
+                        <label class="delete-account-confirm">
+                            <input
+                                type="checkbox"
+                                id="deleteAccountUnderstanding"
+                            >
+                            Entendo que a exclusão é definitiva e
+                            que alguns registros serão conservados
+                            pelo prazo legal.
+                        </label>
+
+                        <p
+                            class="delete-account-status"
+                            id="deleteAccountStatus"
+                            role="status"
+                            aria-live="polite"
+                        ></p>
+
+                        <div class="delete-account-actions">
+                            <button
+                                type="submit"
+                                class="danger-button"
+                                id="confirmDeleteAccountButton"
+                            >
+                                Confirmar exclusão definitiva
+                            </button>
+                            <button
+                                type="button"
+                                id="cancelDeleteAccountButton"
+                            >
+                                Cancelar
+                            </button>
+                        </div>
+                    </form>
 
                 </div>
 
@@ -1823,7 +1895,7 @@
                         type="button"
                         id="logoutAllButton"
                     >
-                        Sair da conta <svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12h15"/><path d="M13 6l6 6-6 6"/></svg>
+                        Encerrar sessões em outros aparelhos <svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12h15"/><path d="M13 6l6 6-6 6"/></svg>
                     </button>
 
                 </div>

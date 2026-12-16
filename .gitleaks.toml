@@ -1,0 +1,14 @@
+# Configuração do gitleaks: regras padrão + exceções
+# estreitas e justificadas. Não adicione allowlist ampla:
+# segredo real se resolve trocando a credencial, não
+# escondendo o alerta.
+title = "Dengo de Pata"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Exemplos de configuração sem valores reais"
+paths = [
+  '''backend/\.env\.example$''',
+]

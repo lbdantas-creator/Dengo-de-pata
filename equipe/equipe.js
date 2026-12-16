@@ -64,6 +64,21 @@
 //     modalidade ('presencial'|'teleconsulta'|'ambos'),
 //     horarios ({ '1': [8, 9], ... } 1=segunda..6=sábado,
 //     inícios 8–17; {} = padrão seg–sáb 08h–17h) }
+//   Listas paginadas (pacote de segurança), contrato exato:
+//   GET /api/admin/clientes|pedidos|agendamentos|pets|
+//       funcionarios|auditoria
+//       ?pagina=&por_pagina=&de=&ate= (+ filtros antigos
+//       e busca em pedidos/clientes; na agenda, data OU
+//       de/ate). Datas AAAA-MM-DD inclusivas em
+//       America/Bahia, período de no máximo 366 dias.
+//       -> { <chave antiga da lista>: [...],
+//            paginacao: { pagina, por_pagina, total,
+//            total_paginas } }
+//   Sem "paginacao" na resposta (API antiga), o período e a
+//   paginação são aplicados no navegador como fallback.
+//   Auditoria é só do dono e a lista vem em registros[]:
+//   { ator_nome, ator_papel, acao, entidade, entidade_id,
+//     detalhes, created_at }.
 //   Agendamento pode trazer veterinario_id, veterinario_nome,
 //   valor_consulta_centavos e modalidade_consulta
 //   ('presencial'|'teleconsulta').
@@ -88,6 +103,8 @@
     let usuario = null;
     let produtosCache = [];
     let clientesCache = [];
+    let clientesPaginadosServidor = false;
+    let totalClientesServidor = null;
     let produtosCarregados = false;
 
     const elementoMensagem = document.getElementById('mensagem');
@@ -153,6 +170,167 @@
 
     function estadoVazio(container, texto) {
         container.replaceChildren(criarElemento('p', 'estado', texto));
+    }
+
+    /* ---------- Paginação e período (pacote de segurança) ----------
+       Contrato exato: as listas aceitam
+       ?pagina=1&por_pagina=20&de=AAAA-MM-DD&ate=AAAA-MM-DD
+       (datas inclusivas em America/Bahia, no máximo 366
+       dias; na agenda, data OU de/ate) e devolvem a chave
+       antiga da lista mais
+       paginacao { pagina, por_pagina, total, total_paginas }.
+       Fallback compatível: se a API antiga devolver a lista
+       inteira sem "paginacao", filtramos o período e
+       paginamos aqui no navegador, sem inventar totais do
+       servidor. Ver docs/seguranca-frontend-ci.md. */
+    const POR_PAGINA_CENTRAL = 20;
+    const paginacaoCentral = {
+        agendamentos: { pagina: 1, total: null, totalPaginas: null },
+        pedidos: { pagina: 1, total: null, totalPaginas: null },
+        clientes: { pagina: 1, total: null, totalPaginas: null },
+        auditoria: { pagina: 1, total: null, totalPaginas: null }
+    };
+
+    function periodoDosCampos(idInicio, idFim) {
+        const inicio = document.getElementById(idInicio);
+        const fim = document.getElementById(idFim);
+        return {
+            inicio: inicio && inicio.value ? inicio.value : '',
+            fim: fim && fim.value ? fim.value : ''
+        };
+    }
+
+    function periodoValido(periodo) {
+        if (!periodo.inicio || !periodo.fim) return true;
+        if (periodo.inicio > periodo.fim) return false;
+        // Contrato: período de no máximo 366 dias.
+        const dias = (Date.parse(periodo.fim + 'T00:00:00Z') -
+            Date.parse(periodo.inicio + 'T00:00:00Z')) / 86400000;
+        return dias <= 366;
+    }
+
+    const MENSAGEM_PERIODO_INVALIDO =
+        'Período inválido: confira as datas (a inicial não ' +
+        'pode ser depois da final e o período é de no ' +
+        'máximo 366 dias).';
+
+    function parametrosPaginados(chave, periodo) {
+        const parametros = new URLSearchParams();
+        parametros.set('pagina', String(paginacaoCentral[chave].pagina));
+        parametros.set('por_pagina', String(POR_PAGINA_CENTRAL));
+        if (periodo.inicio) parametros.set('de', periodo.inicio);
+        if (periodo.fim) parametros.set('ate', periodo.fim);
+        return parametros;
+    }
+
+    // Data (AAAA-MM-DD local) de um registro, para o filtro
+    // de período do fallback sem paginação no servidor.
+    function dataDoRegistro(valor) {
+        if (!valor) return '';
+        const texto = String(valor);
+        if (/^\d{4}-\d{2}-\d{2}/.test(texto) &&
+            !texto.includes('T')) {
+            return texto.slice(0, 10);
+        }
+        const data = new Date(valor);
+        if (Number.isNaN(data.getTime())) return texto.slice(0, 10);
+        return data.getFullYear() + '-' +
+            String(data.getMonth() + 1).padStart(2, '0') + '-' +
+            String(data.getDate()).padStart(2, '0');
+    }
+
+    function dentroDoPeriodo(valor, periodo) {
+        if (!periodo.inicio && !periodo.fim) return true;
+        const dia = dataDoRegistro(valor);
+        if (!dia) return false;
+        if (periodo.inicio && dia < periodo.inicio) return false;
+        if (periodo.fim && dia > periodo.fim) return false;
+        return true;
+    }
+
+    /* Normaliza a resposta de uma lista paginada ou antiga.
+       Devolve { itensDaPagina, total, totalPaginas } e já
+       atualiza o estado; no fallback, "todos" é a lista
+       completa já filtrada pelo período no navegador. */
+    function normalizarListaPaginada(chave, resultado, nomeLista, todos) {
+        const estado = paginacaoCentral[chave];
+        const paginacao = resultado && resultado.paginacao;
+        if (paginacao && typeof paginacao === 'object') {
+            const total = Number(paginacao.total);
+            const totalPaginas = Number(paginacao.total_paginas);
+            estado.total = Number.isFinite(total) ? total : null;
+            estado.totalPaginas = Number.isFinite(totalPaginas) &&
+                totalPaginas > 0
+                ? totalPaginas
+                : (estado.total !== null
+                    ? Math.max(1, Math.ceil(
+                        estado.total / POR_PAGINA_CENTRAL))
+                    : null);
+            if (Number(paginacao.pagina) > 0) {
+                estado.pagina = Number(paginacao.pagina);
+            }
+            return {
+                itens: (resultado && resultado[nomeLista]) || [],
+                servidor: true
+            };
+        }
+        const lista = todos || (resultado && resultado[nomeLista]) || [];
+        estado.total = lista.length;
+        estado.totalPaginas = Math.max(
+            1, Math.ceil(lista.length / POR_PAGINA_CENTRAL));
+        if (estado.pagina > estado.totalPaginas) {
+            estado.pagina = estado.totalPaginas;
+        }
+        const comeco = (estado.pagina - 1) * POR_PAGINA_CENTRAL;
+        return {
+            itens: lista.slice(comeco, comeco + POR_PAGINA_CENTRAL),
+            servidor: false
+        };
+    }
+
+    function renderizarPaginacao(idContainer, chave, aoMudarPagina) {
+        const container = document.getElementById(idContainer);
+        if (!container) return;
+        const estado = paginacaoCentral[chave];
+        container.replaceChildren();
+        if (!estado.totalPaginas || estado.totalPaginas <= 1) {
+            if (estado.total !== null && estado.total > 0) {
+                container.appendChild(criarElemento(
+                    'span', 'pagina-info',
+                    estado.total === 1
+                        ? '1 registro'
+                        : estado.total + ' registros'));
+            }
+            return;
+        }
+        const anterior = criarElemento(
+            'button', 'botao secundario', 'Anterior');
+        anterior.type = 'button';
+        anterior.disabled = estado.pagina <= 1;
+        anterior.addEventListener('click', () => {
+            if (estado.pagina > 1) {
+                estado.pagina -= 1;
+                aoMudarPagina();
+            }
+        });
+        const proxima = criarElemento(
+            'button', 'botao secundario', 'Próxima');
+        proxima.type = 'button';
+        proxima.disabled = estado.pagina >= estado.totalPaginas;
+        proxima.addEventListener('click', () => {
+            if (estado.pagina < estado.totalPaginas) {
+                estado.pagina += 1;
+                aoMudarPagina();
+            }
+        });
+        container.append(
+            anterior,
+            criarElemento('span', 'pagina-info',
+                'Página ' + estado.pagina + ' de ' +
+                estado.totalPaginas +
+                (estado.total !== null
+                    ? ' · ' + estado.total + ' registros' : '')),
+            proxima);
     }
 
     const ROTULOS_STATUS = {
@@ -576,6 +754,17 @@
                 partesVeterinario.join(' · ')));
         }
 
+        /* valor_servico_centavos pode vir null: aí o valor
+           do serviço ainda será confirmado pela loja. */
+        if (agendamento.valor_servico_centavos !== undefined &&
+            !(valorConsulta > 0)) {
+            cartao.appendChild(criarElemento('p', null,
+                agendamento.valor_servico_centavos === null
+                    ? 'Valor do serviço: a confirmar pela loja'
+                    : 'Valor do serviço: ' + formatarCentavosEquipe(
+                        agendamento.valor_servico_centavos)));
+        }
+
         if (agendamento.observacoes) {
             cartao.appendChild(criarElemento('p', null,
                 'Observações: ' + agendamento.observacoes));
@@ -609,33 +798,50 @@
     async function carregarAgenda() {
         const lista = document.getElementById('lista-agendamentos');
         if (!lista) return;
+        const periodo = periodoDosCampos(
+            'filtro-agenda-inicio', 'filtro-agenda-fim');
+        if (!periodoValido(periodo)) {
+            estadoVazio(lista, MENSAGEM_PERIODO_INVALIDO);
+            return;
+        }
         estadoVazio(lista, 'Carregando agendamentos…');
 
-        const parametros = new URLSearchParams();
         const data = document.getElementById('filtro-data').value;
         const status = document.getElementById('filtro-status').value;
+        /* Contrato da agenda: data OU de/ate, nunca os dois.
+           Com uma data escolhida, o período não vai. */
+        const parametros = parametrosPaginados(
+            'agendamentos', data ? {} : periodo);
         if (data) parametros.set('data', data);
         if (status) parametros.set('status', status);
 
         try {
             const resultado = await chamarApi(
-                '/api/admin/agendamentos' +
-                (parametros.toString() ? '?' + parametros.toString() : ''),
+                '/api/admin/agendamentos?' + parametros.toString(),
                 { method: 'GET' }
             );
-            const agendamentos = resultado.agendamentos || [];
-            if (!agendamentos.length) {
+            const todos = (resultado.agendamentos || []).filter(
+                agendamento => resultado.paginacao ||
+                    dentroDoPeriodo(agendamento.data_hora, periodo));
+            const { itens } = normalizarListaPaginada(
+                'agendamentos', resultado, 'agendamentos', todos);
+            if (!itens.length) {
                 estadoVazio(lista, 'Nenhum agendamento encontrado para este filtro.');
-                return;
+            } else {
+                lista.replaceChildren(...itens.map(montarCartaoAgendamento));
             }
-            lista.replaceChildren(...agendamentos.map(montarCartaoAgendamento));
+            renderizarPaginacao(
+                'paginacao-agendamentos', 'agendamentos', carregarAgenda);
         } catch (erro) {
             estadoVazio(lista, 'Não foi possível carregar a agenda: ' + erro.message);
         }
     }
 
     const botaoFiltrar = document.getElementById('botao-filtrar-agenda');
-    if (botaoFiltrar) botaoFiltrar.addEventListener('click', carregarAgenda);
+    if (botaoFiltrar) botaoFiltrar.addEventListener('click', () => {
+        paginacaoCentral.agendamentos.pagina = 1;
+        carregarAgenda();
+    });
 
     // Visão geral do funcionário é operacional: agenda do dia,
     // sem resumo do negócio (esse é só do proprietário).
@@ -647,10 +853,14 @@
             String(hoje.getDate()).padStart(2, '0');
         try {
             const resultado = await chamarApi(
-                '/api/admin/agendamentos?data=' + encodeURIComponent(dataLocal),
+                '/api/admin/agendamentos?data=' +
+                encodeURIComponent(dataLocal) + '&pagina=1&por_pagina=1',
                 { method: 'GET' });
-            definirIndicador('indicador-agendamentos-hoje',
-                (resultado.agendamentos || []).length);
+            const totalHoje = resultado.paginacao &&
+                Number.isFinite(Number(resultado.paginacao.total))
+                ? Number(resultado.paginacao.total)
+                : (resultado.agendamentos || []).length;
+            definirIndicador('indicador-agendamentos-hoje', totalHoje);
         } catch (erro) {
             definirIndicador('indicador-agendamentos-hoje', null);
         }
@@ -1016,6 +1226,7 @@
     // ---------- Pedidos da lojinha ----------
 
     let pedidosCache = [];
+    let pedidosPaginadosServidor = false;
 
     const ROTULOS_STATUS_PEDIDO = {
         aguardando_confirmacao: 'Aguardando confirmação',
@@ -1185,32 +1396,73 @@
         if (!lista) return;
         const busca = (document.getElementById('busca-pedido').value || '')
             .trim().toLowerCase();
-        const filtrados = pedidosCache.filter(pedido => {
-            if (!busca) return true;
-            const cliente = pedido.cliente || {};
-            return [String(pedido.id), cliente.full_name, cliente.nome,
-                cliente.email, cliente.whatsapp]
-                .filter(Boolean).join(' ').toLowerCase().includes(busca);
-        });
-        if (!filtrados.length) {
-            estadoVazio(lista, pedidosCache.length
+        /* Com paginação no servidor, a busca já foi aplicada
+           lá (parâmetro busca) e pedidosCache é só a página;
+           sem ela, filtramos e paginamos a lista inteira aqui. */
+        const filtrados = pedidosPaginadosServidor
+            ? pedidosCache
+            : pedidosCache.filter(pedido => {
+                if (!busca) return true;
+                const cliente = pedido.cliente || {};
+                return [String(pedido.id), cliente.full_name, cliente.nome,
+                    cliente.email, cliente.whatsapp]
+                    .filter(Boolean).join(' ').toLowerCase().includes(busca);
+            });
+        let itens = filtrados;
+        if (!pedidosPaginadosServidor) {
+            const estado = paginacaoCentral.pedidos;
+            estado.total = filtrados.length;
+            estado.totalPaginas = Math.max(1,
+                Math.ceil(filtrados.length / POR_PAGINA_CENTRAL));
+            if (estado.pagina > estado.totalPaginas) {
+                estado.pagina = estado.totalPaginas;
+            }
+            const comeco = (estado.pagina - 1) * POR_PAGINA_CENTRAL;
+            itens = filtrados.slice(comeco, comeco + POR_PAGINA_CENTRAL);
+        }
+        if (!itens.length) {
+            estadoVazio(lista, pedidosCache.length || busca
                 ? 'Nenhum pedido encontrado para esta busca.'
                 : 'Nenhum pedido neste filtro ainda.');
-            return;
+        } else {
+            lista.replaceChildren(...itens.map(montarCartaoPedido));
         }
-        lista.replaceChildren(...filtrados.map(montarCartaoPedido));
+        renderizarPaginacao('paginacao-pedidos', 'pedidos', () => {
+            if (pedidosPaginadosServidor) carregarPedidosAdmin();
+            else renderizarPedidosAdmin();
+        });
     }
 
     async function carregarPedidosAdmin() {
         const lista = document.getElementById('lista-pedidos-admin');
         if (!lista) return;
+        const periodo = periodoDosCampos(
+            'filtro-pedido-inicio', 'filtro-pedido-fim');
+        if (!periodoValido(periodo)) {
+            estadoVazio(lista, MENSAGEM_PERIODO_INVALIDO);
+            return;
+        }
         estadoVazio(lista, 'Carregando pedidos…');
         const status = document.getElementById('filtro-status-pedido').value;
+        const busca = (document.getElementById('busca-pedido').value || '')
+            .trim();
+        const parametros = parametrosPaginados('pedidos', periodo);
+        if (status) parametros.set('status', status);
+        if (busca) parametros.set('busca', busca);
         try {
             const resultado = await chamarApi(
-                '/api/admin/pedidos' + (status ? '?status=' + encodeURIComponent(status) : ''),
+                '/api/admin/pedidos?' + parametros.toString(),
                 { method: 'GET' });
-            pedidosCache = resultado.pedidos || [];
+            pedidosPaginadosServidor = Boolean(resultado.paginacao);
+            if (pedidosPaginadosServidor) {
+                const { itens } = normalizarListaPaginada(
+                    'pedidos', resultado, 'pedidos');
+                pedidosCache = itens;
+            } else {
+                pedidosCache = (resultado.pedidos || []).filter(pedido =>
+                    dentroDoPeriodo(
+                        pedido.created_at || pedido.criado_em, periodo));
+            }
             renderizarPedidosAdmin();
         } catch (erro) {
             estadoVazio(lista, 'Não foi possível carregar os pedidos: ' + erro.message);
@@ -1222,9 +1474,14 @@
         const caixa = document.getElementById('pedidos-aguardando');
         try {
             const resultado = await chamarApi(
-                '/api/admin/pedidos?status=aguardando_confirmacao', { method: 'GET' });
+                '/api/admin/pedidos?status=aguardando_confirmacao' +
+                '&pagina=1&por_pagina=5', { method: 'GET' });
             const pedidos = resultado.pedidos || [];
-            definirIndicador('indicador-pedidos', pedidos.length);
+            definirIndicador('indicador-pedidos',
+                resultado.paginacao &&
+                    Number.isFinite(Number(resultado.paginacao.total))
+                    ? Number(resultado.paginacao.total)
+                    : pedidos.length);
             if (!caixa) return;
             if (!pedidos.length) {
                 estadoVazio(caixa, 'Nenhum pedido aguardando a loja.');
@@ -1251,11 +1508,27 @@
     }
 
     const buscaPedido = document.getElementById('busca-pedido');
-    if (buscaPedido) buscaPedido.addEventListener('input', renderizarPedidosAdmin);
+    let temporizadorBuscaPedido = null;
+    if (buscaPedido) buscaPedido.addEventListener('input', () => {
+        paginacaoCentral.pedidos.pagina = 1;
+        if (!pedidosPaginadosServidor) {
+            renderizarPedidosAdmin();
+            return;
+        }
+        window.clearTimeout(temporizadorBuscaPedido);
+        temporizadorBuscaPedido = window.setTimeout(
+            carregarPedidosAdmin, 350);
+    });
     const filtroStatusPedido = document.getElementById('filtro-status-pedido');
-    if (filtroStatusPedido) filtroStatusPedido.addEventListener('change', carregarPedidosAdmin);
+    if (filtroStatusPedido) filtroStatusPedido.addEventListener('change', () => {
+        paginacaoCentral.pedidos.pagina = 1;
+        carregarPedidosAdmin();
+    });
     const botaoFiltrarPedidos = document.getElementById('botao-filtrar-pedidos');
-    if (botaoFiltrarPedidos) botaoFiltrarPedidos.addEventListener('click', carregarPedidosAdmin);
+    if (botaoFiltrarPedidos) botaoFiltrarPedidos.addEventListener('click', () => {
+        paginacaoCentral.pedidos.pagina = 1;
+        carregarPedidosAdmin();
+    });
 
     // ---------- Entregas: retirada, frete por km e simulação ----------
 
@@ -2413,13 +2686,30 @@
                 (filtroSituacao.value === 'ativo') === (cliente.ativo !== false);
             return combinaBusca && combinaPlano && combinaSituacao;
         });
-        if (!filtrados.length) {
+        let itensClientes = filtrados;
+        if (!clientesPaginadosServidor) {
+            const estado = paginacaoCentral.clientes;
+            estado.total = filtrados.length;
+            estado.totalPaginas = Math.max(1,
+                Math.ceil(filtrados.length / POR_PAGINA_CENTRAL));
+            if (estado.pagina > estado.totalPaginas) {
+                estado.pagina = estado.totalPaginas;
+            }
+            const comeco = (estado.pagina - 1) * POR_PAGINA_CENTRAL;
+            itensClientes = filtrados.slice(
+                comeco, comeco + POR_PAGINA_CENTRAL);
+        }
+        if (!itensClientes.length) {
             estadoVazio(lista, clientesCache.length
                 ? 'Nenhum cliente encontrado para esta busca.'
                 : 'Nenhum cliente cadastrado ainda.');
+            renderizarPaginacao('paginacao-clientes', 'clientes', () => {
+                if (clientesPaginadosServidor) carregarClientes();
+                else renderizarClientes();
+            });
             return;
         }
-        lista.replaceChildren(...filtrados.map(cliente => {
+        lista.replaceChildren(...itensClientes.map(cliente => {
             const cartao = criarElemento('article', 'item');
             cartao.appendChild(criarElemento('h4', null, nomeExibicao(cliente.full_name) || 'Cliente'));
             const contato = [cliente.whatsapp, cliente.email].filter(Boolean).join(' · ');
@@ -2441,8 +2731,16 @@
             if (cliente.ativo === false) {
                 cartao.appendChild(criarElemento('span', 'chip', 'Conta inativa'));
             }
+            if (cliente.email_verificado === false) {
+                cartao.appendChild(criarElemento(
+                    'span', 'chip', 'E-mail não verificado'));
+            }
             return cartao;
         }));
+        renderizarPaginacao('paginacao-clientes', 'clientes', () => {
+            if (clientesPaginadosServidor) carregarClientes();
+            else renderizarClientes();
+        });
     }
 
     // Todos os clientes cadastrados vêm da rota do proprietário
@@ -2454,7 +2752,14 @@
     // gratuito (hoje, todos os ativos); Premium = nenhum, até as
     // assinaturas existirem.
     function atualizarIndicadoresClientes() {
-        const ativos = clientesCache.filter(cliente => cliente.ativo !== false).length;
+        /* Com paginação no servidor, a página atual não é a
+           base inteira: o indicador usa o total devolvido
+           pela API na consulta sem período/busca. */
+        const ativos = clientesPaginadosServidor &&
+            totalClientesServidor !== null
+            ? totalClientesServidor
+            : clientesCache.filter(
+                cliente => cliente.ativo !== false).length;
         definirIndicador('indicador-clientes', ativos);
         definirIndicador('indicador-clube-gratis', ativos);
         definirIndicador('indicador-premium', 0);
@@ -2463,10 +2768,37 @@
     async function carregarClientes() {
         const lista = document.getElementById('lista-clientes');
         if (!lista) return;
+        const periodo = periodoDosCampos(
+            'filtro-cliente-inicio', 'filtro-cliente-fim');
+        if (!periodoValido(periodo)) {
+            estadoVazio(lista, MENSAGEM_PERIODO_INVALIDO);
+            return;
+        }
+        const busca = (document.getElementById('busca-cliente').value || '')
+            .trim();
+        const parametros = parametrosPaginados('clientes', periodo);
+        if (busca) parametros.set('busca', busca);
         try {
-            const resultado = await chamarApi('/api/admin/clientes', { method: 'GET' });
-            clientesCache = (resultado.clientes || []).slice().sort((a, b) =>
-                String(b.created_at || '').localeCompare(String(a.created_at || '')));
+            const resultado = await chamarApi(
+                '/api/admin/clientes?' + parametros.toString(),
+                { method: 'GET' });
+            clientesPaginadosServidor = Boolean(resultado.paginacao);
+            if (clientesPaginadosServidor) {
+                const { itens } = normalizarListaPaginada(
+                    'clientes', resultado, 'clientes');
+                clientesCache = itens;
+                if (!periodo.inicio && !periodo.fim && !busca) {
+                    totalClientesServidor =
+                        paginacaoCentral.clientes.total;
+                }
+            } else {
+                clientesCache = (resultado.clientes || [])
+                    .filter(cliente => dentroDoPeriodo(
+                        cliente.created_at || cliente.criado_em, periodo))
+                    .slice().sort((a, b) =>
+                        String(b.created_at || '')
+                            .localeCompare(String(a.created_at || '')));
+            }
             atualizarIndicadoresClientes();
             renderizarClientes();
         } catch (erro) {
@@ -2475,18 +2807,131 @@
     }
 
     const buscaCliente = document.getElementById('busca-cliente');
-    if (buscaCliente) buscaCliente.addEventListener('input', renderizarClientes);
+    let temporizadorBuscaCliente = null;
+    if (buscaCliente) buscaCliente.addEventListener('input', () => {
+        paginacaoCentral.clientes.pagina = 1;
+        if (!clientesPaginadosServidor) {
+            renderizarClientes();
+            return;
+        }
+        window.clearTimeout(temporizadorBuscaCliente);
+        temporizadorBuscaCliente = window.setTimeout(
+            carregarClientes, 350);
+    });
     ['filtro-plano-cliente', 'filtro-situacao-cliente'].forEach(id => {
         const filtro = document.getElementById(id);
-        if (filtro) filtro.addEventListener('change', renderizarClientes);
+        if (filtro) filtro.addEventListener('change', () => {
+            paginacaoCentral.clientes.pagina = 1;
+            renderizarClientes();
+        });
     });
+    const botaoFiltrarClientes =
+        document.getElementById('botao-filtrar-clientes');
+    if (botaoFiltrarClientes) {
+        botaoFiltrarClientes.addEventListener('click', () => {
+            paginacaoCentral.clientes.pagina = 1;
+            carregarClientes();
+        });
+    }
+
+    /* ---------- Auditoria (só proprietário) ----------
+       GET /api/admin/auditoria?pagina=&por_pagina=&de=&ate=
+       -> { registros: [{ ator_nome, ator_papel, acao,
+       entidade, entidade_id, detalhes, created_at }],
+       paginacao: {...} }
+       Sem a rota (404/403), a área avisa e não inventa
+       registros. Funcionário não tem esta seção no HTML. */
+    function montarRegistroAuditoria(registro) {
+        const cartao = criarElemento('article', 'item registro-auditoria');
+        cartao.appendChild(criarElemento('h4', null,
+            String(registro.acao || 'Ação registrada')
+                .replace(/_/g, ' ')));
+        const ator = nomeExibicao(registro.ator_nome || '');
+        const papelAtor = registro.ator_papel === 'dono'
+            ? 'proprietário'
+            : registro.ator_papel === 'funcionario'
+                ? 'funcionário' : registro.ator_papel;
+        const alvo = [registro.entidade, registro.entidade_id]
+            .filter(valor => valor !== undefined && valor !== null &&
+                valor !== '')
+            .join(' #');
+        const linhas = [
+            registro.created_at
+                ? formatarDataHora(registro.created_at) : '',
+            ator ? 'Por: ' + ator +
+                (papelAtor ? ' (' + papelAtor + ')' : '') : '',
+            alvo ? 'Alvo: ' + alvo : ''
+        ].filter(Boolean);
+        if (linhas.length) {
+            cartao.appendChild(criarElemento('p', null, linhas.join(' · ')));
+        }
+        if (registro.detalhes) {
+            cartao.appendChild(criarElemento('p', null,
+                typeof registro.detalhes === 'string'
+                    ? registro.detalhes
+                    : JSON.stringify(registro.detalhes)));
+        }
+        return cartao;
+    }
+
+    async function carregarAuditoria() {
+        const lista = document.getElementById('lista-auditoria');
+        if (!lista || areaEsperada !== 'dono') return;
+        const periodo = periodoDosCampos(
+            'filtro-auditoria-inicio', 'filtro-auditoria-fim');
+        if (!periodoValido(periodo)) {
+            estadoVazio(lista, MENSAGEM_PERIODO_INVALIDO);
+            return;
+        }
+        estadoVazio(lista, 'Carregando auditoria…');
+        const parametros = parametrosPaginados('auditoria', periodo);
+        try {
+            const resultado = await chamarApi(
+                '/api/admin/auditoria?' + parametros.toString(),
+                { method: 'GET' });
+            const todos = (resultado.registros || []).filter(registro =>
+                resultado.paginacao || dentroDoPeriodo(
+                    registro.created_at, periodo));
+            const { itens } = normalizarListaPaginada(
+                'auditoria', resultado, 'registros', todos);
+            if (!itens.length) {
+                estadoVazio(lista,
+                    'Nenhum registro de auditoria neste período.');
+            } else {
+                lista.replaceChildren(
+                    ...itens.map(montarRegistroAuditoria));
+            }
+            renderizarPaginacao(
+                'paginacao-auditoria', 'auditoria', carregarAuditoria);
+        } catch (erro) {
+            estadoVazio(lista,
+                erro.status === 404 || erro.status === 403
+                    ? 'A trilha de auditoria ainda não está ' +
+                        'disponível nesta versão da API.'
+                    : 'Não foi possível carregar a auditoria: ' +
+                        erro.message);
+            const nav = document.getElementById('paginacao-auditoria');
+            if (nav) nav.replaceChildren();
+        }
+    }
+
+    const botaoFiltrarAuditoria =
+        document.getElementById('botao-filtrar-auditoria');
+    if (botaoFiltrarAuditoria) {
+        botaoFiltrarAuditoria.addEventListener('click', () => {
+            paginacaoCentral.auditoria.pagina = 1;
+            carregarAuditoria();
+        });
+    }
 
     async function carregarFuncionarios() {
         const lista = document.getElementById('lista-funcionarios');
         if (!lista) return;
         estadoVazio(lista, 'Carregando funcionários…');
         try {
-            const resultado = await chamarApi('/api/admin/funcionarios', { method: 'GET' });
+            const resultado = await chamarApi(
+                '/api/admin/funcionarios?pagina=1&por_pagina=100',
+                { method: 'GET' });
             const funcionarios = resultado.funcionarios || [];
             if (!funcionarios.length) {
                 estadoVazio(lista, 'Nenhum funcionário cadastrado ainda.');
@@ -2590,6 +3035,7 @@
             carregarResumo();
             carregarClientes();
             carregarFuncionarios();
+            carregarAuditoria();
         }
     })();
 })();

@@ -3317,3 +3317,102 @@ textarea[aria-invalid="true"] {
         max-width: 104px;
     }
 }
+
+/* Aviso de e-mail não verificado e exclusão de conta
+   (pacote de segurança). */
+.aviso-verificar-email-clube {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin: 16px 0 4px;
+    padding: 14px 16px;
+    background: var(--sage-light);
+    border: 1px solid var(--border);
+    border-left: 5px solid var(--sage);
+    border-radius: var(--radius);
+    color: var(--brown);
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+.aviso-verificar-email-clube p {
+    flex: 1;
+    min-width: 0;
+}
+
+.aviso-verificar-email-clube .primary-button {
+    flex-shrink: 0;
+    width: auto;
+}
+
+#deleteAccountForm {
+    display: grid;
+    gap: 12px;
+    margin-top: 16px;
+}
+
+#deleteAccountForm label {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--brown);
+}
+
+#deleteAccountForm input[type="password"] {
+    width: 100%;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--white);
+    color: var(--brown);
+    font: inherit;
+}
+
+.delete-account-confirm {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    font-weight: 400;
+    line-height: 1.5;
+}
+
+.delete-account-confirm input {
+    margin-top: 4px;
+    flex-shrink: 0;
+}
+
+.delete-account-status {
+    min-height: 1.2em;
+    color: var(--danger);
+}
+
+.delete-account-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.delete-account-actions button {
+    flex: 1 1 180px;
+}
+
+#cancelDeleteAccountButton {
+    padding: 12px 16px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--white);
+    color: var(--brown);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+@media (max-width: 640px) {
+    .aviso-verificar-email-clube {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .aviso-verificar-email-clube .primary-button {
+        width: 100%;
+    }
+}
