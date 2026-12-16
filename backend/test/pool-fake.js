@@ -21,6 +21,7 @@ class PoolFake {
         this.newsletter = [];
         this.clientes = [];
         this.sessoes = [];
+        this.tokensRedefinicao = [];
         this.pets = [];
         this.agendamentos = [];
         this.produtos = [];
@@ -112,13 +113,29 @@ class PoolFake {
 
         // ---------- contas (clientes, funcionários, dono) ----------
         if (consulta.startsWith('INSERT INTO customers')) {
-            const [full_name, cpf, email, password_hash, whatsapp] = params;
+            // Com a proteção de CPF ativa, a rota grava HMAC + últimos
+            // dígitos e cpf NULL; sem a chave, grava o CPF em texto
+            // (comportamento antigo). Os parâmetros mudam de posição.
+            const protegido = consulta.includes('cpf_hash');
+            const [full_name, cpfOuHash, ultimosOuEmail] = params;
+            const cpf = protegido ? null : cpfOuHash;
+            const cpf_hash = protegido ? cpfOuHash : null;
+            const cpf_ultimos_digitos = protegido ? ultimosOuEmail : null;
+            const email = protegido ? params[3] : params[2];
+            const password_hash = protegido ? params[4] : params[3];
+            const whatsapp = protegido ? params[5] : params[4];
             const role = consulta.includes("'funcionario'")
                 ? 'funcionario'
                 : 'cliente';
 
             if (cpf && this.clientes.some(cliente => cliente.cpf === cpf)) {
                 throw this.erroDuplicado('customers_cpf_unique');
+            }
+
+            if (cpf_hash && this.clientes.some(
+                cliente => cliente.cpf_hash === cpf_hash
+            )) {
+                throw this.erroDuplicado('customers_cpf_hash_unique');
             }
 
             if (this.clientes.some(cliente => cliente.email === email)) {
@@ -129,6 +146,8 @@ class PoolFake {
                 id: this.novoId('clientes'),
                 full_name,
                 cpf,
+                cpf_hash,
+                cpf_ultimos_digitos,
                 email,
                 password_hash,
                 whatsapp,
@@ -229,6 +248,74 @@ class PoolFake {
                     ativo: cliente.ativo !== false
                 }]
             };
+        }
+
+        // Esqueci minha senha: busca a conta pelo e-mail, sem a senha.
+        if (consulta.startsWith('SELECT id, email, ativo FROM customers')) {
+            const [email] = params;
+            const cliente = this.clientes.find(
+                item => item.email.toLowerCase() === email
+            );
+
+            if (!cliente) {
+                return { rows: [] };
+            }
+
+            return {
+                rows: [{
+                    id: cliente.id,
+                    email: cliente.email,
+                    ativo: cliente.ativo !== false
+                }]
+            };
+        }
+
+        // Invalida os links de redefinição pendentes da conta.
+        if (consulta.startsWith('UPDATE password_reset_tokens')) {
+            const [customer_id] = params;
+            for (const token of this.tokensRedefinicao) {
+                if (mesmoId(token.customer_id, customer_id) &&
+                    !token.used_at) {
+                    token.used_at = new Date();
+                }
+            }
+            return { rows: [] };
+        }
+
+        if (consulta.startsWith('INSERT INTO password_reset_tokens')) {
+            const [customer_id, token_hash, expires_at] = params;
+            this.tokensRedefinicao.push({
+                id: String(this.tokensRedefinicao.length + 1),
+                customer_id,
+                token_hash,
+                expires_at,
+                used_at: null,
+                created_at: new Date()
+            });
+            return { rows: [] };
+        }
+
+        // Redefinir senha: busca o token pelo hash (com FOR UPDATE).
+        if (consulta.includes('FROM password_reset_tokens') &&
+            consulta.includes('token_hash = $1')) {
+            const [token_hash] = params;
+            const token = this.tokensRedefinicao.find(
+                item => item.token_hash === token_hash
+            );
+            return { rows: token ? [{ ...token }] : [] };
+        }
+
+        // Redefinir senha: troca o hash da senha da conta.
+        if (consulta.startsWith('UPDATE customers') &&
+            consulta.includes('password_hash = $2')) {
+            const [id, password_hash] = params;
+            const cliente = this.clientes.find(
+                item => mesmoId(item.id, id)
+            );
+            if (cliente) {
+                cliente.password_hash = password_hash;
+            }
+            return { rows: cliente ? [{ id: cliente.id }] : [] };
         }
 
         // Login: busca a conta pelo e-mail, com o hash da senha.
@@ -1092,6 +1179,8 @@ class PoolFake {
                     full_name: cliente.full_name,
                     email: cliente.email,
                     whatsapp: cliente.whatsapp,
+                    cpf_ultimos_digitos:
+                        cliente.cpf_ultimos_digitos || null,
                     ativo: cliente.ativo !== false,
                     created_at: cliente.created_at || new Date(),
                     total_pets: this.pets.filter(pet =>

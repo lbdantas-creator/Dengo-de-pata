@@ -6,6 +6,29 @@
 const { criarApp } = require('./app');
 const { porta } = require('./config');
 const pool = require('./database');
+const { protecaoCpfAtiva } = require('./utils/cpf-protegido');
+const { configuracaoEmail } = require('./utils/email');
+
+// Avisos de configuração da segurança (só nomes de variáveis, nunca
+// valores). Nada disto derruba o servidor: sem CPF_HMAC_KEY o cadastro
+// segue guardando o CPF em texto, e sem as variáveis de e-mail a
+// recuperação de senha responde genérico sem enviar nada. Os avisos
+// existem para a falta não passar despercebida no log do Render.
+if (!protecaoCpfAtiva()) {
+    console.warn(
+        'Aviso: CPF_HMAC_KEY não configurada; cadastros novos ainda ' +
+        'guardam o CPF em texto. Configure a chave e rode ' +
+        'scripts/migrar-cpf.js (veja o README).'
+    );
+}
+
+const emailFaltantes = configuracaoEmail().faltantes;
+if (emailFaltantes.length > 0) {
+    console.warn(
+        'Aviso: recuperação de senha por e-mail desativada; faltam ' +
+        `as variáveis ${emailFaltantes.join(', ')} (veja o README).`
+    );
+}
 
 const app = criarApp({ pool });
 

@@ -1,4 +1,5 @@
-// Rotas de autenticação: cadastro, login, sessão e logout.
+// Rotas de autenticação: cadastro, login, sessão, logout e recuperação
+// de senha por e-mail.
 //
 // O login é único para os três papéis (cliente, funcionario e dono); quem
 // decide para qual área cada um vai é o front, a partir do campo "role"
@@ -13,6 +14,11 @@ const { rateLimit } = require('express-rate-limit');
 const { emProducao } = require('../config');
 const { verificarOrigem } = require('../middleware/origem');
 const { emailValido, cpfValido, whatsappValido } = require('../utils/validacao');
+const { protegerCpf } = require('../utils/cpf-protegido');
+const {
+    linkRedefinicaoSenha,
+    enviarEmailRecuperacaoSenha
+} = require('../utils/email');
 
 // Define a duração da sessão: 7 dias
 const DURACAO_SESSAO = 7 * 24 * 60 * 60 * 1000;
@@ -23,6 +29,15 @@ const NOME_COOKIE = 'dengo_session';
 // Número máximo de sessões ativas por conta. Ao passar do teto, as sessões
 // mais antigas são encerradas (por exemplo, aparelhos esquecidos logados).
 const MAX_SESSOES_POR_CONTA = 5;
+
+// Validade do link de redefinição de senha: 1 hora, uso único.
+const DURACAO_TOKEN_REDEFINICAO = 60 * 60 * 1000;
+
+// Resposta única do "esqueci minha senha", exista a conta ou não, para
+// a rota não revelar quais e-mails estão cadastrados.
+const MENSAGEM_ESQUECI_SENHA =
+    'Se este e-mail estiver cadastrado, você receberá um link para ' +
+    'redefinir a senha.';
 
 const configuracaoCookie = {
     httpOnly: true,
@@ -60,8 +75,10 @@ function gerarHashToken(token) {
 }
 
 // Cria as rotas de autenticação usando o conjunto de conexões informado.
-// Receber o pool por parâmetro permite testar as rotas com um banco falso.
-function criarRotasAuth({ pool }) {
+// Receber o pool por parâmetro permite testar as rotas com um banco falso;
+// o envio do e-mail de recuperação também pode ser injetado nos testes
+// (o padrão é o envio de verdade, pela API do Resend).
+function criarRotasAuth({ pool, enviarEmail = enviarEmailRecuperacaoSenha }) {
     const router = express.Router();
 
     // Limita tentativas de cadastro para evitar abusos
@@ -83,6 +100,31 @@ function criarRotasAuth({ pool }) {
         legacyHeaders: false,
         message: {
             mensagem: 'Muitas tentativas de login. Aguarde 15 minutos.'
+        }
+    });
+
+    // Limita pedidos de recuperação de senha (evita usar a rota para
+    // encher a caixa de entrada de alguém).
+    const limitarEsqueciSenha = rateLimit({
+        windowMs: 60 * 60 * 1000,
+        limit: 5,
+        standardHeaders: 'draft-8',
+        legacyHeaders: false,
+        message: {
+            mensagem: 'Muitos pedidos de recuperação de senha. ' +
+                'Aguarde uma hora.'
+        }
+    });
+
+    // Limita tentativas de usar um link de redefinição.
+    const limitarRedefinirSenha = rateLimit({
+        windowMs: 15 * 60 * 1000,
+        limit: 10,
+        standardHeaders: 'draft-8',
+        legacyHeaders: false,
+        message: {
+            mensagem: 'Muitas tentativas de redefinição de senha. ' +
+                'Aguarde 15 minutos.'
         }
     });
 
@@ -258,16 +300,41 @@ function criarRotasAuth({ pool }) {
             await client.query('BEGIN');
             transacaoIniciada = true;
 
-            // Cadastra o cliente, incluindo seu CPF. O papel é sempre
-            // "cliente": mesmo que o corpo da requisição traga um campo
-            // "role" ou "ativo", ele é ignorado de propósito.
-            const resultado = await client.query(
-                `INSERT INTO customers
-                    (full_name, cpf, email, password_hash, whatsapp, role, ativo)
-                VALUES ($1, $2, $3, $4, $5, 'cliente', TRUE)
-                RETURNING id, full_name, email, whatsapp, role`,
-                [nomeLimpo, cpfLimpo, emailLimpo, senhaHash, whatsappLimpo]
-            );
+            // Cadastra o cliente. O papel é sempre "cliente": mesmo que
+            // o corpo da requisição traga um campo "role" ou "ativo",
+            // ele é ignorado de propósito.
+            //
+            // Com CPF_HMAC_KEY configurada, o CPF não vai em texto para
+            // o banco: gravamos só o HMAC (que detecta duplicidade) e
+            // os 4 últimos dígitos. Sem a chave, mantém o comportamento
+            // antigo (CPF em texto) para o cadastro não quebrar antes
+            // de a chave ser configurada no Render.
+            const cpfProtegido = protegerCpf(cpfLimpo);
+
+            const resultado = cpfProtegido
+                ? await client.query(
+                    `INSERT INTO customers
+                        (full_name, cpf, cpf_hash, cpf_ultimos_digitos,
+                         email, password_hash, whatsapp, role, ativo)
+                    VALUES ($1, NULL, $2, $3, $4, $5, $6, 'cliente', TRUE)
+                    RETURNING id, full_name, email, whatsapp, role`,
+                    [
+                        nomeLimpo,
+                        cpfProtegido.cpfHash,
+                        cpfProtegido.cpfUltimosDigitos,
+                        emailLimpo,
+                        senhaHash,
+                        whatsappLimpo
+                    ]
+                )
+                : await client.query(
+                    `INSERT INTO customers
+                        (full_name, cpf, email, password_hash, whatsapp,
+                         role, ativo)
+                    VALUES ($1, $2, $3, $4, $5, 'cliente', TRUE)
+                    RETURNING id, full_name, email, whatsapp, role`,
+                    [nomeLimpo, cpfLimpo, emailLimpo, senhaHash, whatsappLimpo]
+                );
 
             const cliente = resultado.rows[0];
 
@@ -299,8 +366,10 @@ function criarRotasAuth({ pool }) {
             // Identifica se o cadastro foi impedido por um dado duplicado.
             if (erro.code === '23505') {
 
-                // Informa quando o CPF já pertence a outra conta.
-                if (erro.constraint === 'customers_cpf_unique') {
+                // Informa quando o CPF já pertence a outra conta. Com a
+                // proteção ativa, quem acusa é o índice único do HMAC.
+                if (erro.constraint === 'customers_cpf_unique' ||
+                    erro.constraint === 'customers_cpf_hash_unique') {
                     return res.status(409).json({
                         mensagem: 'Este CPF já possui uma conta.'
                     });
@@ -440,6 +509,220 @@ function criarRotasAuth({ pool }) {
             });
         }
     });
+
+    // ESQUECI MINHA SENHA: pede o link de redefinição por e-mail.
+    //
+    // A resposta é sempre a mesma mensagem genérica — e-mail válido ou
+    // não, conta existente ou não, envio configurado ou não — para a
+    // rota não revelar quais e-mails têm conta. O e-mail é disparado em
+    // segundo plano, depois da resposta, para o tempo de envio também
+    // não denunciar que a conta existe.
+    router.post(
+        '/esqueci-senha',
+        verificarOrigem,
+        limitarEsqueciSenha,
+        async (req, res) => {
+            try {
+                const email = req.body && typeof req.body.email === 'string'
+                    ? req.body.email.trim().toLowerCase()
+                    : '';
+
+                // O token nasce sempre (32 bytes aleatórios), mesmo sem
+                // conta, para o trabalho da rota ser parecido nos dois
+                // casos. No banco fica só o hash SHA-256 dele.
+                const token = crypto.randomBytes(32).toString('hex');
+                const tokenHash = gerarHashToken(token);
+
+                if (emailValido(email)) {
+                    const resultado = await pool.query(
+                        `SELECT id, email, ativo
+                         FROM customers
+                         WHERE LOWER(email) = $1`,
+                        [email]
+                    );
+
+                    const conta = resultado.rows[0];
+
+                    // Conta desativada não recupera senha por aqui.
+                    if (conta && conta.ativo !== false) {
+                        // Um pedido novo invalida os links anteriores
+                        // ainda não usados desta conta.
+                        await pool.query(
+                            `UPDATE password_reset_tokens
+                             SET used_at = NOW()
+                             WHERE customer_id = $1
+                               AND used_at IS NULL`,
+                            [conta.id]
+                        );
+
+                        await pool.query(
+                            `INSERT INTO password_reset_tokens
+                                (customer_id, token_hash, expires_at)
+                             VALUES ($1, $2, $3)`,
+                            [
+                                conta.id,
+                                tokenHash,
+                                new Date(
+                                    Date.now() + DURACAO_TOKEN_REDEFINICAO
+                                )
+                            ]
+                        );
+
+                        // O link leva o token puro; o frontend lê o
+                        // parâmetro "redefinir-senha" e pede a nova
+                        // senha. Sem APP_URL/RESEND_API_KEY/EMAIL_FROM,
+                        // o envio é pulado com aviso no log e a
+                        // resposta continua a mesma.
+                        const link = linkRedefinicaoSenha(token);
+                        Promise.resolve()
+                            .then(() => enviarEmail({
+                                para: conta.email,
+                                link
+                            }))
+                            .catch(erro => {
+                                console.warn(
+                                    'Recuperação de senha: falha ao ' +
+                                    'enviar o e-mail ' +
+                                    `(${erro.name || 'erro'}).`
+                                );
+                            });
+                    }
+                }
+            } catch (erro) {
+                // Nem erro de banco muda a resposta: genérica sempre.
+                console.error(
+                    'Erro ao pedir recuperação de senha:',
+                    erro.message
+                );
+            }
+
+            return res.status(200).json({
+                mensagem: MENSAGEM_ESQUECI_SENHA
+            });
+        }
+    );
+
+    // REDEFINIR SENHA com o token recebido por e-mail.
+    //
+    // O token é de uso único e vale por 1 hora. Ao trocar a senha,
+    // todas as sessões da conta são encerradas (quem estava logado com
+    // a senha antiga cai) e os outros links pendentes são invalidados.
+    router.post(
+        '/redefinir-senha',
+        verificarOrigem,
+        limitarRedefinirSenha,
+        async (req, res) => {
+            const { token, nova_senha: novaSenha } = req.body || {};
+
+            // Mesma validação de senha do cadastro: de 8 a 72 caracteres.
+            if (typeof novaSenha !== 'string' ||
+                novaSenha.length < 8 ||
+                novaSenha.length > 72) {
+                return res.status(400).json({
+                    mensagem: 'Confira a nova senha informada ' +
+                        '(mínimo de 8 caracteres).'
+                });
+            }
+
+            if (typeof token !== 'string' || !token ||
+                token.length > 256) {
+                return res.status(400).json({
+                    mensagem: 'Este link de redefinição é inválido ou ' +
+                        'expirou. Solicite um novo.'
+                });
+            }
+
+            let client;
+            let transacaoIniciada = false;
+
+            try {
+                // Mesmo custo de bcrypt do cadastro.
+                const senhaHash = await bcrypt.hash(novaSenha, 12);
+
+                client = await pool.connect();
+                await client.query('BEGIN');
+                transacaoIniciada = true;
+
+                // Trava a linha do token para dois usos simultâneos do
+                // mesmo link não passarem os dois.
+                const resultado = await client.query(
+                    `SELECT id, customer_id, expires_at, used_at
+                     FROM password_reset_tokens
+                     WHERE token_hash = $1
+                     FOR UPDATE`,
+                    [gerarHashToken(token)]
+                );
+
+                const registro = resultado.rows[0];
+
+                if (!registro || registro.used_at ||
+                    new Date(registro.expires_at) <= new Date()) {
+                    await client.query('ROLLBACK');
+                    transacaoIniciada = false;
+
+                    return res.status(400).json({
+                        mensagem: 'Este link de redefinição é inválido ' +
+                            'ou expirou. Solicite um novo.'
+                    });
+                }
+
+                await client.query(
+                    `UPDATE customers
+                     SET password_hash = $2
+                     WHERE id = $1`,
+                    [registro.customer_id, senhaHash]
+                );
+
+                // Encerra todas as sessões da conta.
+                await client.query(
+                    `DELETE FROM customer_sessions
+                     WHERE customer_id = $1`,
+                    [registro.customer_id]
+                );
+
+                // Marca este token como usado e invalida qualquer outro
+                // link pendente da conta.
+                await client.query(
+                    `UPDATE password_reset_tokens
+                     SET used_at = NOW()
+                     WHERE customer_id = $1
+                       AND used_at IS NULL`,
+                    [registro.customer_id]
+                );
+
+                await client.query('COMMIT');
+                transacaoIniciada = false;
+
+                return res.status(200).json({
+                    mensagem: 'Senha redefinida com sucesso! ' +
+                        'Entre com a nova senha.'
+                });
+
+            } catch (erro) {
+                if (client && transacaoIniciada) {
+                    try {
+                        await client.query('ROLLBACK');
+                    } catch (erroRollback) {
+                        console.error(
+                            'Erro ao desfazer redefinição de senha:',
+                            erroRollback.message
+                        );
+                    }
+                }
+
+                console.error('Erro ao redefinir senha:', erro.message);
+
+                return res.status(500).json({
+                    mensagem: 'Não foi possível redefinir a senha.'
+                });
+
+            } finally {
+                if (client) {
+                    client.release();
+                }
+            }
+        }
+    );
 
     return {
         router,

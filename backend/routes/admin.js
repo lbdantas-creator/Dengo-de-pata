@@ -23,6 +23,7 @@ const {
     idValido,
     corpoValido
 } = require('../utils/validacao');
+const { protegerCpf, cpfMascarado } = require('../utils/cpf-protegido');
 const {
     STATUS_AGENDAMENTO,
     TRANSICOES_STATUS,
@@ -302,15 +303,39 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
             try {
                 const senhaHash = await bcrypt.hash(senha, 12);
 
-                const resultado = await pool.query(
-                    `INSERT INTO customers
-                        (full_name, cpf, email, password_hash, whatsapp,
-                         role, ativo)
-                     VALUES ($1, $2, $3, $4, $5, 'funcionario', TRUE)
-                     RETURNING id, full_name, email, whatsapp, role, ativo,
-                               created_at`,
-                    [nome, cpf, email, senhaHash, whatsapp]
-                );
+                // Como no cadastro de cliente: com CPF_HMAC_KEY
+                // configurada, o CPF do funcionário também não fica em
+                // texto no banco (só HMAC + 4 últimos dígitos). Sem a
+                // chave, mantém o comportamento antigo.
+                const cpfProtegido = cpf ? protegerCpf(cpf) : null;
+
+                const resultado = cpfProtegido
+                    ? await pool.query(
+                        `INSERT INTO customers
+                            (full_name, cpf, cpf_hash, cpf_ultimos_digitos,
+                             email, password_hash, whatsapp, role, ativo)
+                         VALUES ($1, NULL, $2, $3, $4, $5, $6,
+                                 'funcionario', TRUE)
+                         RETURNING id, full_name, email, whatsapp, role,
+                                   ativo, created_at`,
+                        [
+                            nome,
+                            cpfProtegido.cpfHash,
+                            cpfProtegido.cpfUltimosDigitos,
+                            email,
+                            senhaHash,
+                            whatsapp
+                        ]
+                    )
+                    : await pool.query(
+                        `INSERT INTO customers
+                            (full_name, cpf, email, password_hash, whatsapp,
+                             role, ativo)
+                         VALUES ($1, $2, $3, $4, $5, 'funcionario', TRUE)
+                         RETURNING id, full_name, email, whatsapp, role,
+                                   ativo, created_at`,
+                        [nome, cpf, email, senhaHash, whatsapp]
+                    );
 
                 return res.status(201).json({
                     mensagem: 'Funcionário criado com sucesso!',
@@ -320,7 +345,8 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
             } catch (erro) {
                 if (erro.code === '23505') {
                     return res.status(409).json({
-                        mensagem: erro.constraint === 'customers_cpf_unique'
+                        mensagem: erro.constraint === 'customers_cpf_unique' ||
+                            erro.constraint === 'customers_cpf_hash_unique'
                             ? 'Este CPF já possui uma conta.'
                             : 'Este e-mail já possui uma conta.'
                     });
@@ -459,6 +485,7 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                     customers.full_name,
                     customers.email,
                     customers.whatsapp,
+                    customers.cpf_ultimos_digitos,
                     customers.ativo,
                     customers.created_at,
                     COUNT(pets.id) FILTER (WHERE pets.ativo = TRUE)::int
@@ -470,7 +497,17 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                  ORDER BY customers.full_name ASC`
             );
 
-            return res.status(200).json({ clientes: resultado.rows });
+            // O CPF completo nunca sai da API: o dono vê só a forma
+            // mascarada, montada dos 4 últimos dígitos guardados.
+            const clientes = resultado.rows.map(linha => {
+                const { cpf_ultimos_digitos, ...cliente } = linha;
+                return {
+                    ...cliente,
+                    cpf_mascarado: cpfMascarado(cpf_ultimos_digitos)
+                };
+            });
+
+            return res.status(200).json({ clientes });
 
         } catch (erro) {
             console.error('Erro ao listar clientes:', erro.message);

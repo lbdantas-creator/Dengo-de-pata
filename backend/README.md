@@ -1,7 +1,8 @@
 # Backend da Dengo de Pata 🐾
 
 API em Node.js + Express + PostgreSQL que atende o site da Dengo de Pata:
-cadastro e login (cliente, funcionário e dono), pets e agendamentos do
+cadastro e login (cliente, funcionário e dono), recuperação de senha
+por e-mail, pets e agendamentos do
 Clube Dengo, produtos, pedidos e entregas da loja, serviços com preços
 por porte, áreas do dono/funcionário ("Central do lojista") e cadastro
 na newsletter.
@@ -46,12 +47,15 @@ agendamentos e produtos, a `003-pedidos-entregas.sql` adiciona
 pedidos, itens, áreas de entrega e as configurações da loja (retirada
 e WhatsApp) e a `004-servicos-precos-porte.sql` adiciona os serviços
 com preços por porte (com o seed da tabela aprovada) e libera "Banho"
-e "Tosa" no agendamento:
+e "Tosa" no agendamento. A `005-seguranca.sql` cria a tabela de tokens
+de redefinição de senha e as colunas do CPF protegido
+(`cpf_hash`/`cpf_ultimos_digitos`, com índice único parcial no hash):
 
 ```bash
 psql "$DATABASE_URL" -f db/migrations/002-papeis-pets-agendamentos-produtos.sql
 psql "$DATABASE_URL" -f db/migrations/003-pedidos-entregas.sql
 psql "$DATABASE_URL" -f db/migrations/004-servicos-precos-porte.sql
+psql "$DATABASE_URL" -f db/migrations/005-seguranca.sql
 ```
 
 ### Colocando a fase 2 em produção (passo a passo)
@@ -102,6 +106,53 @@ Nada disto é automático; faça nesta ordem, revisando cada passo:
    edita serviço (preços, espécie, cobrança, duração, ordem e se está
    ativo); o funcionário só vê a lista da equipe.
 
+### Colocando a segurança em produção (recuperação de senha e CPF)
+
+Nesta ordem:
+
+1. **Aplique a migração 005 no Neon, depois da 004** (comando acima).
+   Ela é idempotente e não apaga dados: cria `password_reset_tokens` e
+   as colunas `cpf_hash`/`cpf_ultimos_digitos`. Os CPFs em texto que já
+   existem continuam lá até o passo 4.
+2. **Crie as variáveis novas no Render** (serviço do backend →
+   Environment), antes ou junto do deploy:
+   - `RESEND_API_KEY`: chave da API criada no painel do Resend.
+   - `EMAIL_FROM`: remetente verificado no Resend, por exemplo
+     `Dengo de Pata <contato@seudominio.com.br>` (o domínio precisa
+     estar verificado no Resend para o envio sair).
+   - `APP_URL`: endereço público do site, sem barra no fim, por
+     exemplo `https://landing-pet-kappa.vercel.app`. O link do e-mail
+     sai como `APP_URL + "/?redefinir-senha=<token>"`; o frontend lê o
+     parâmetro `redefinir-senha` e mostra o formulário de nova senha.
+   - `CPF_HMAC_KEY`: chave secreta longa e aleatória. Gere, por
+     exemplo, com `openssl rand -hex 32` (ou o gerador de senha do seu
+     gerenciador) e cole o resultado **só** no Render. **Nunca troque
+     essa chave depois de usada**: os hashes já gravados não bateriam
+     mais e a duplicidade de CPF deixaria de ser detectada.
+3. **Suba o backend novo no Render** e confira `GET /health` e o log de
+   subida: sem alguma variável, o servidor sobe mesmo assim e avisa no
+   log (só os nomes). Sem `CPF_HMAC_KEY`, cadastros novos ainda guardam
+   o CPF em texto; sem as variáveis de e-mail, o "esqueci minha senha"
+   responde a mensagem genérica sem enviar nada.
+4. **Proteja os CPFs já cadastrados, uma única vez**, com o `.env`
+   apontando para o banco de produção e a **mesma** `CPF_HMAC_KEY` do
+   Render:
+
+   ```bash
+   npm run migrar-cpf
+   # ou: node scripts/migrar-cpf.js
+   ```
+
+   O script preenche `cpf_hash`/`cpf_ultimos_digitos` de quem ainda
+   tem CPF em texto e anula o texto, tudo numa transação. É
+   idempotente (rodar de novo não muda nada) e não imprime nenhum CPF,
+   só a quantidade migrada. Sem `CPF_HMAC_KEY`, ele sai com erro claro
+   sem tocar no banco.
+5. **Teste o fluxo**: peça a recuperação em
+   `POST /api/auth/esqueci-senha`, abra o link do e-mail (vale por
+   1 hora, uso único) e confira que a senha nova entra e as sessões
+   antigas caíram.
+
 ## Variáveis de ambiente
 
 Veja [`.env.example`](.env.example). Resumo:
@@ -112,9 +163,17 @@ Veja [`.env.example`](.env.example). Resumo:
 | `PORT` | Porta do servidor (no Render, a plataforma define) |
 | `DATABASE_URL` | URL completa de conexão (Neon). Se definida, as `DB_*` são ignoradas |
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | PostgreSQL local, quando não há `DATABASE_URL` |
+| `RESEND_API_KEY` | Chave da API do Resend, para o e-mail de recuperação de senha |
+| `EMAIL_FROM` | Remetente verificado no Resend, ex.: `Dengo de Pata <contato@seudominio.com.br>` |
+| `APP_URL` | Endereço público do site, sem barra no fim; monta o link `APP_URL/?redefinir-senha=<token>` |
+| `CPF_HMAC_KEY` | Chave secreta do HMAC do CPF (longa e aleatória; nunca trocar depois de usada) |
 
-Se a configuração estiver incompleta, o servidor não sobe e a mensagem de
-erro lista apenas os nomes das variáveis faltantes.
+Se a configuração do banco estiver incompleta, o servidor não sobe e a
+mensagem de erro lista apenas os nomes das variáveis faltantes. Já as
+variáveis de segurança (`RESEND_API_KEY`, `EMAIL_FROM`, `APP_URL` e
+`CPF_HMAC_KEY`) são opcionais para subir: sem elas, o servidor avisa no
+log, o cadastro mantém o CPF em texto e a recuperação de senha responde
+a mensagem genérica sem enviar e-mail.
 
 > ⚠️ **No Render, defina `NODE_ENV=production`.** Sem isso, o cookie de
 > sessão sai sem a proteção `secure` e com `SameSite=Lax`, o que enfraquece
@@ -134,6 +193,8 @@ erro lista apenas os nomes das variáveis faltantes.
 | `POST /api/auth/login` | Login único de cliente, funcionário e dono, com `email` e `senha`; devolve `cliente` com o campo `role` |
 | `GET /api/auth/me` | Conta logada: `{ cliente: { id, full_name, email, whatsapp, role } }` |
 | `POST /api/auth/logout` | Encerra a sessão |
+| `POST /api/auth/esqueci-senha` | Pede o link de redefinição por e-mail (`email`); responde **sempre** a mesma mensagem genérica, exista a conta ou não. O link vale por 1 hora, é de uso único e um pedido novo invalida os anteriores |
+| `POST /api/auth/redefinir-senha` | Troca a senha com `{ token, nova_senha }` (mesma regra do cadastro); encerra todas as sessões da conta |
 | `GET /api/produtos` | Vitrine: só produtos publicados com preço (inclui indisponível, para mostrar esgotado). Equipe logada vê todos |
 | `GET /api/servicos` | Vitrine de serviços: `{ servicos: [...] }` só com os ativos, ordenados por `ordem` e `id` |
 | `GET /api/entregas/config` | Configuração da loja: `{ retirada: { ativa, orientacao }, whatsapp_loja }` |
@@ -313,7 +374,15 @@ responde `401`; papel insuficiente, `403`; recurso de outra pessoa,
 
 A sessão dura 7 dias, via cookie `httpOnly` chamado `dengo_session`; no
 banco fica guardado apenas o hash do token. Cada conta pode ter no máximo
-5 sessões ativas — ao passar disso, as mais antigas são encerradas.
+5 sessões ativas — ao passar disso, as mais antigas são encerradas. O
+token de redefinição de senha segue a mesma ideia: no banco fica só o
+hash SHA-256, com validade de 1 hora e uso único.
+
+Com `CPF_HMAC_KEY` configurada, o CPF não fica em texto no banco: o
+cadastro grava o HMAC-SHA256 dos dígitos (que detecta duplicidade, com
+a mesma resposta 409 de antes) e os 4 últimos dígitos. Nenhuma rota
+devolve o CPF completo; a lista de clientes do dono traz só
+`cpf_mascarado` (ex.: `***.***.472-5`).
 
 ## Testes
 
@@ -335,11 +404,14 @@ backend/
 ├── database.js        # conexão com o PostgreSQL (pool)
 ├── testar-conexao.js  # teste manual de conexão com o banco
 ├── scripts/promover-dono.js  # promove uma conta a dono (fora do site)
+├── scripts/migrar-cpf.js     # protege os CPFs em texto já cadastrados (uma vez)
 ├── db/schema.sql      # estrutura completa, para instalações novas
 ├── db/migrations/     # migrações para o banco que já está no ar
 ├── middleware/origem.js  # confere a origem das escritas
 ├── middleware/papel.js   # exige papel (cliente/funcionario/dono)
 ├── utils/validacao.js # e-mail, CPF, WhatsApp e campos de texto
+├── utils/cpf-protegido.js # HMAC do CPF e forma mascarada (LGPD)
+├── utils/email.js     # envio pelo Resend (recuperação de senha)
 ├── utils/agendamento.js  # serviços, horários e fuso de Salvador
 ├── utils/entrega.js   # CEP, áreas de entrega, retirada e WhatsApp
 ├── routes/auth.js
@@ -351,7 +423,7 @@ backend/
 ├── routes/pedidos.js  # pedidos do cliente e da equipe, com estoque
 ├── routes/entregas.js # cotação, áreas, retirada e WhatsApp da loja
 ├── routes/admin.js    # agenda da equipe, funcionários e resumo
-└── test/              # app/fase2/fase3/fase4.test.js e o banco falso
+└── test/              # app/fase2/fase3/fase4/seguranca.test.js e o banco falso
 ```
 
 ## Próximos passos (fases seguintes)
@@ -367,7 +439,8 @@ fase e ficam para as próximas, nesta ordem sugerida:
   e WhatsApp já entraram com os pedidos).
 - **Upload de imagens** de produtos (hoje a foto é `imagem_url`).
 - **Táxi Pet e Hospedagem** no agendamento (endereços e período).
-- **Recuperação de senha e verificação de e-mail**: precisam de um
-  provedor de envio de e-mail e de decisões sobre prazos dos links.
-- **Proteção do CPF guardado** (hash/criptografia): exige migração dos
-  dados já cadastrados e uma decisão de LGPD/chave de criptografia.
+- **Verificação de e-mail** no cadastro (a recuperação de senha por
+  e-mail, via Resend, já entrou; falta confirmar o e-mail ao cadastrar).
+- **Frontend da recuperação de senha**: ler o parâmetro
+  `?redefinir-senha=<token>` na página inicial e mostrar o formulário
+  de nova senha (o backend já aceita o token).

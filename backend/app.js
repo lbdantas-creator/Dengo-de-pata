@@ -29,7 +29,7 @@ const {
     criarRotasAdminServicos
 } = require('./routes/servicos');
 
-function criarApp({ pool }) {
+function criarApp({ pool, enviarEmail }) {
     // Cria a aplicação
     const app = express();
 
@@ -93,7 +93,7 @@ function criarApp({ pool }) {
         router: authRouter,
         exigirAutenticacao,
         autenticacaoOpcional
-    } = criarRotasAuth({ pool });
+    } = criarRotasAuth({ pool, enviarEmail });
     app.use('/api/auth', authRouter);
 
     // Conecta a rota de cadastro na newsletter
