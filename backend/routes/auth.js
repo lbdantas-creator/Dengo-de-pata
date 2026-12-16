@@ -1,4 +1,10 @@
-// Rotas de autenticação: cadastro, login, sessão e logout dos clientes.
+// Rotas de autenticação: cadastro, login, sessão e logout.
+//
+// O login é único para os três papéis (cliente, funcionario e dono); quem
+// decide para qual área cada um vai é o front, a partir do campo "role"
+// devolvido aqui. O cadastro público sempre cria um cliente: nenhum papel
+// pode ser escolhido pelo site. Funcionário é criado pelo dono e a conta
+// de dono é promovida uma única vez fora do site (scripts/promover-dono.js).
 
 const express = require('express');
 const bcrypt = require('bcryptjs');
@@ -122,42 +128,76 @@ function criarRotasAuth({ pool }) {
         return token;
     }
 
-    // Middleware que verifica se o cliente está autenticado
+    // Busca a conta dona da sessão informada no cookie. Devolve null
+    // quando não há cookie, a sessão expirou ou a conta foi desativada
+    // (funcionário desativado perde o acesso na hora, mesmo que algum
+    // cookie antigo ainda exista no navegador dele).
+    async function buscarContaDaSessao(req) {
+        const token = obterToken(req);
+
+        if (!token) {
+            return null;
+        }
+
+        const resultado = await pool.query(
+            `SELECT
+                customers.id,
+                customers.full_name,
+                customers.email,
+                customers.whatsapp,
+                customers.role,
+                customers.ativo
+             FROM customer_sessions
+             INNER JOIN customers
+                ON customers.id = customer_sessions.customer_id
+             WHERE customer_sessions.token_hash = $1
+               AND customer_sessions.expires_at > NOW()`,
+            [gerarHashToken(token)]
+        );
+
+        const conta = resultado.rows[0];
+
+        if (!conta || conta.ativo === false) {
+            return null;
+        }
+
+        delete conta.ativo;
+
+        return conta;
+    }
+
+    // Middleware que verifica se a pessoa está autenticada
     async function exigirAutenticacao(req, res, next) {
         try {
-            const token = obterToken(req);
+            const conta = await buscarContaDaSessao(req);
 
-            if (!token) {
+            if (!conta) {
                 return res.status(401).json({
                     mensagem: 'Faça login para continuar.'
                 });
             }
 
-            const tokenHash = gerarHashToken(token);
+            req.cliente = conta;
 
-            const resultado = await pool.query(
-                `SELECT
-                    customers.id,
-                    customers.full_name,
-                    customers.email,
-                    customers.whatsapp
-                 FROM customer_sessions
-                 INNER JOIN customers
-                    ON customers.id = customer_sessions.customer_id
-                 WHERE customer_sessions.token_hash = $1
-                   AND customer_sessions.expires_at > NOW()`,
-                [tokenHash]
-            );
+            return next();
 
-            if (resultado.rows.length === 0) {
-                return res.status(401).json({
-                    mensagem: 'Sua sessão expirou. Faça login novamente.'
-                });
-            }
+        } catch (erro) {
+            console.error('Erro ao verificar autenticação:', erro.message);
 
-            req.cliente = resultado.rows[0];
+            return res.status(500).json({
+                mensagem: 'Não foi possível verificar sua sessão.'
+            });
+        }
+    }
 
-            next();
+    // Autenticação opcional, para rotas públicas que mostram mais para a
+    // equipe logada (ex.: a lista de produtos). Sem sessão válida, a
+    // requisição segue como visitante, sem erro.
+    async function autenticacaoOpcional(req, res, next) {
+        try {
+            req.cliente = await buscarContaDaSessao(req);
+
+            return next();
 
         } catch (erro) {
             console.error('Erro ao verificar autenticação:', erro.message);
@@ -218,12 +258,14 @@ function criarRotasAuth({ pool }) {
             await client.query('BEGIN');
             transacaoIniciada = true;
 
-            // Cadastra o cliente, incluindo seu CPF.
+            // Cadastra o cliente, incluindo seu CPF. O papel é sempre
+            // "cliente": mesmo que o corpo da requisição traga um campo
+            // "role" ou "ativo", ele é ignorado de propósito.
             const resultado = await client.query(
                 `INSERT INTO customers
-                    (full_name, cpf, email, password_hash, whatsapp)
-                VALUES ($1, $2, $3, $4, $5)
-                RETURNING id, full_name, email, whatsapp`,
+                    (full_name, cpf, email, password_hash, whatsapp, role, ativo)
+                VALUES ($1, $2, $3, $4, $5, 'cliente', TRUE)
+                RETURNING id, full_name, email, whatsapp, role`,
                 [nomeLimpo, cpfLimpo, emailLimpo, senhaHash, whatsappLimpo]
             );
 
@@ -303,7 +345,8 @@ function criarRotasAuth({ pool }) {
             const emailLimpo = email.trim().toLowerCase();
 
             const resultado = await pool.query(
-                `SELECT id, full_name, email, whatsapp, password_hash
+                `SELECT id, full_name, email, whatsapp, role, ativo,
+                        password_hash
                  FROM customers
                  WHERE LOWER(email) = $1`,
                 [emailLimpo]
@@ -325,10 +368,20 @@ function criarRotasAuth({ pool }) {
                 });
             }
 
+            // Conta desativada (ex.: funcionário que saiu da equipe) não
+            // entra, mesmo com a senha certa.
+            if (cliente.ativo === false) {
+                return res.status(403).json({
+                    mensagem: 'Sua conta está desativada. ' +
+                        'Fale com a Dengo de Pata.'
+                });
+            }
+
             const token = await criarSessao(cliente.id);
             res.cookie(NOME_COOKIE, token, configuracaoCookie);
 
             delete cliente.password_hash;
+            delete cliente.ativo;
 
             return res.status(200).json({
                 mensagem: 'Login realizado com sucesso!',
@@ -390,7 +443,8 @@ function criarRotasAuth({ pool }) {
 
     return {
         router,
-        exigirAutenticacao
+        exigirAutenticacao,
+        autenticacaoOpcional
     };
 }
 

@@ -1,7 +1,9 @@
 # Backend da Dengo de Pata 🐾
 
 API em Node.js + Express + PostgreSQL que atende o site da Dengo de Pata:
-cadastro e login de clientes (Clube Dengo) e cadastro na newsletter.
+cadastro e login (cliente, funcionário e dono), pets e agendamentos do
+Clube Dengo, produtos da loja, áreas do dono/funcionário ("Central do
+lojista") e cadastro na newsletter.
 
 ## Como rodar localmente
 
@@ -35,10 +37,38 @@ psql "$DATABASE_URL" -f db/schema.sql
 ```
 
 O script é idempotente (pode rodar mais de uma vez), mas atenção:
-`CREATE TABLE IF NOT EXISTS` **não altera tabelas já existentes**. Se o
-banco de produção já tiver essas tabelas com outra estrutura, será preciso
-uma migração separada e revisada — este arquivo não corrige tabelas
-existentes.
+`CREATE TABLE IF NOT EXISTS` **não altera tabelas já existentes**. Para um
+banco que já está no ar, aplique a migração da fase em
+[`db/migrations/`](db/migrations/) — a
+`002-papeis-pets-agendamentos-produtos.sql` adiciona papéis, pets,
+agendamentos e produtos sem apagar dados:
+
+```bash
+psql "$DATABASE_URL" -f db/migrations/002-papeis-pets-agendamentos-produtos.sql
+```
+
+### Colocando a fase 2 em produção (passo a passo)
+
+Nada disto é automático; faça nesta ordem, revisando cada passo:
+
+1. **Aplique a migração 002 no Neon** (comando acima). Ela é idempotente
+   e não apaga dados: contas existentes viram `cliente` ativo e o CPF
+   passa a aceitar `NULL` (funcionário pode não ter CPF cadastrado; o
+   cadastro público de cliente continua exigindo).
+2. **Suba o backend novo no Render** e confira `NODE_ENV=production`
+   (ver o aviso abaixo) e `GET /health`.
+3. **Promova a conta da dona**, uma única vez, fora do site. Primeiro ela
+   se cadastra normalmente pelo site; depois, com o `.env` apontando para
+   o banco de produção:
+
+   ```bash
+   npm run promover-dono -- email@exemplo.com
+   # ou: node scripts/promover-dono.js email@exemplo.com
+   ```
+
+   A partir daí ela entra pelo login normal, cai na área do dono e cria
+   os funcionários por lá. Ninguém vira funcionário ou dono pelo
+   cadastro público.
 
 ## Variáveis de ambiente
 
@@ -61,19 +91,105 @@ erro lista apenas os nomes das variáveis faltantes.
 
 ## Endpoints
 
+### Públicos e autenticação
+
 | Método e rota | Descrição |
 | --- | --- |
 | `GET /` | Confirma que a API está respondendo |
 | `GET /health` | Verifica API + banco; responde `503` se o banco estiver fora |
 | `POST /api/newsletter` | Cadastro na newsletter (`nome`, `email`, `whatsapp` e `preferencia` opcionais) |
-| `POST /api/auth/register` | Cadastro de cliente (`nome`, `cpf`, `email`, `whatsapp`, `senha`); já cria a sessão |
-| `POST /api/auth/login` | Login com `email` e `senha` |
-| `GET /api/auth/me` | Dados do cliente logado (cookie de sessão) |
+| `POST /api/auth/register` | Cadastro de **cliente** (`nome`, `cpf`, `email`, `whatsapp`, `senha`); já cria a sessão. Qualquer `role` enviado é ignorado |
+| `POST /api/auth/login` | Login único de cliente, funcionário e dono, com `email` e `senha`; devolve `cliente` com o campo `role` |
+| `GET /api/auth/me` | Conta logada: `{ cliente: { id, full_name, email, whatsapp, role } }` |
 | `POST /api/auth/logout` | Encerra a sessão |
+| `GET /api/produtos` | Vitrine: só produtos publicados com preço (inclui indisponível, para mostrar esgotado). Equipe logada vê todos |
+
+### Cliente (Clube Dengo)
+
+| Método e rota | Descrição |
+| --- | --- |
+| `POST /api/pets` | Cadastra pet (`nome`, `especie` Cachorro/Gato/Outro, `raca`, `sexo`, `data_nascimento`, `peso_kg`, `informacoes_saude`) |
+| `GET /api/pets` | Meus pets ativos (`?incluir_arquivados=true` inclui arquivados) |
+| `GET /api/pets/:id` | Um pet meu (de outra pessoa responde `404`) |
+| `PATCH /api/pets/:id` | Edita um pet meu |
+| `DELETE /api/pets/:id` | Arquiva o pet (não apaga o histórico) |
+| `POST /api/agendamentos` | Agenda (`pet_id`, `servico`, `data_hora` ISO, `observacoes`); nasce `aguardando_confirmacao` |
+| `GET /api/agendamentos` | Meus agendamentos (filtro opcional `?status=`) |
+| `PATCH /api/agendamentos/:id/cancelar` | Cancela até 2 horas antes |
+
+Regras de agendamento: segunda a sábado, inícios de hora em hora das
+08:00 às 17:00 no fuso **America/Bahia** (horário sem fuso é lido como
+horário de Salvador), um agendamento ativo por serviço/horário
+(conflito responde `409`, garantido também por índice único parcial no
+banco). Serviços: Banho e tosa, Tosa higiênica, Hidratação e estética,
+Consulta veterinária (aceita o nome antigo "Atendimento veterinário"),
+Vacinação, Creche/Day Care e Adestramento. Táxi Pet e Hospedagem ficam
+para depois.
+
+### Equipe — Central do lojista (dono e funcionário)
+
+| Método e rota | Quem | Descrição |
+| --- | --- | --- |
+| `GET /api/admin/agendamentos?status=&data=` | dono e funcionário | Agenda com pet e contato do tutor; `data` é `AAAA-MM-DD` em Salvador |
+| `PATCH /api/admin/agendamentos/:id/status` | dono e funcionário | Muda o status pelas transições válidas (aguardando → confirmado/cancelado; confirmado → concluído/cancelado; concluído/cancelado são finais, tentativa responde `409`) |
+| `POST /api/produtos` | dono e funcionário | Cadastra produto/variação (ver modelo abaixo) |
+| `PATCH /api/produtos/:id` | dono e funcionário | Edita produto/variação |
+| `GET /api/admin/funcionarios` | só dono | Lista funcionários (ativos e inativos) |
+| `POST /api/admin/funcionarios` | só dono | Cria funcionário (`nome`, `email`, `whatsapp`, `senha` inicial, `cpf` opcional) |
+| `PATCH /api/admin/funcionarios/:id` | só dono | `{ ativo: true/false }`; desativar apaga as sessões e impede login enquanto inativo. Não desativa a si mesmo nem contas que não são de funcionário |
+| `GET /api/admin/clientes` | só dono | Clientes com quantidade de pets ativos |
+| `GET /api/admin/pets` | só dono | Pets com o tutor de cada um |
+| `GET /api/admin/resumo` | só dono | Números do negócio (formato abaixo) |
+
+**Papéis e permissões.** O login é único e o front redireciona pelo
+`role`: `cliente` → Clube Dengo, `funcionario` → área do funcionário,
+`dono` → área do dono. Funcionário cuida da agenda e dos produtos, mas
+**não altera preço nem publica** — se ele enviar `preco_centavos` ou
+`publicado`, a API responde `403` (nunca ignora em silêncio) e o produto
+fica aguardando o dono precificar. Preço só o dono altera, e publicar
+exige preço definido (`400` sem preço). Conta desativada não entra e
+perde as sessões na hora.
+
+**Modelo de produto/variação.** Campos: `nome`, `marca`, `categoria`,
+`para` (`caes`, `gatos` ou `caes_e_gatos`), `tamanho_volume` (texto,
+ex.: `1kg`, `500ml`), `descricao`, `preco_centavos` (inteiro em
+centavos: `8990` = R$ 89,90), `imagem_url` (caminho ou URL; upload de
+arquivo fica para depois), `disponivel` (tem/não tem), `estoque`
+(quantidade **desta variação**) e `publicado`. Cada linha pode
+representar uma variação — a mesma ração em 1kg e em 3kg são duas
+linhas, cada uma com seu estoque; agrupar variações sob um produto pai
+fica para uma fase futura.
+
+**Formato do resumo** (`GET /api/admin/resumo`):
+
+```json
+{
+  "resumo": {
+    "agendamentos_por_status": {
+      "aguardando_confirmacao": 0,
+      "confirmado": 0,
+      "concluido": 0,
+      "cancelado": 0
+    },
+    "agendamentos_hoje": 0,
+    "total_clientes": 0,
+    "pets_ativos": 0,
+    "produtos": {
+      "publicados": 0,
+      "indisponiveis": 0,
+      "aguardando_preco": 0
+    }
+  }
+}
+```
+
+`agendamentos_hoje` conta os de hoje em Salvador, sem os cancelados.
 
 As rotas que alteram dados só aceitam requisições vindas das origens do
 site (ver `config.js`), têm limite de tentativas e respondem sempre em
-JSON, inclusive nos erros (400/401/403/404/409/413/500/503).
+JSON, inclusive nos erros (400/401/403/404/409/413/500/503). Sem sessão
+responde `401`; papel insuficiente, `403`; recurso de outra pessoa,
+`404` (sem vazar que ele existe).
 
 A sessão dura 7 dias, via cookie `httpOnly` chamado `dengo_session`; no
 banco fica guardado apenas o hash do token. Cada conta pode ter no máximo
@@ -98,28 +214,36 @@ backend/
 ├── config.js          # origens permitidas, porta e ambiente
 ├── database.js        # conexão com o PostgreSQL (pool)
 ├── testar-conexao.js  # teste manual de conexão com o banco
-├── db/schema.sql      # estrutura das tabelas
-├── middleware/origem.js
-├── utils/validacao.js # e-mail, CPF e WhatsApp
+├── scripts/promover-dono.js  # promove uma conta a dono (fora do site)
+├── db/schema.sql      # estrutura completa, para instalações novas
+├── db/migrations/     # migrações para o banco que já está no ar
+├── middleware/origem.js  # confere a origem das escritas
+├── middleware/papel.js   # exige papel (cliente/funcionario/dono)
+├── utils/validacao.js # e-mail, CPF, WhatsApp e campos de texto
+├── utils/agendamento.js  # serviços, horários e fuso de Salvador
 ├── routes/auth.js
 ├── routes/newsletter.js
-└── test/app.test.js
+├── routes/pets.js
+├── routes/agendamentos.js
+├── routes/produtos.js
+├── routes/admin.js    # agenda da equipe, funcionários e resumo
+└── test/              # app.test.js, fase2.test.js e o banco falso
 ```
 
 ## Próximos passos (fases seguintes)
 
-Já decidido, para PRs separadas depois desta fundação:
+Seguindo o protótipo "Central do lojista", ainda **não** entraram nesta
+fase e ficam para as próximas, nesta ordem sugerida:
 
-- **Pets e agendamentos reais no backend** (hoje o agendamento é uma
-  simulação via WhatsApp e o Clube/pontos não têm API). Padrões aceitos
-  para a primeira entrega de agendamentos: segunda a sábado, das 8h às
-  18h, de hora em hora, um agendamento por serviço/horário, cancelamento
-  pelo cliente até 2h antes; Táxi Pet e Hospedagem ficam para depois.
-- **Áreas de dono e funcionário** no front, com papéis e permissões
-  correspondentes no backend.
-
-Ainda exigem decisão antes de implementar:
-
+- **Pedidos** (loja): carrinho/checkout, pedidos da equipe e baixa de
+  estoque por variação ao confirmar/entregar.
+- **Serviços** editáveis pelo dono, com preço por espécie/porte (hoje a
+  lista de serviços agendáveis é fixa no código e no banco).
+- **Entregas** por CEP: áreas atendidas, prazos e taxas.
+- **Clientes e Clube/planos**: pontos, plano Premium e benefícios.
+- **Configurações da loja**: horários, dados da loja e preferências.
+- **Upload de imagens** de produtos (hoje a foto é `imagem_url`).
+- **Táxi Pet e Hospedagem** no agendamento (endereços e período).
 - **Recuperação de senha e verificação de e-mail**: precisam de um
   provedor de envio de e-mail e de decisões sobre prazos dos links.
 - **Proteção do CPF guardado** (hash/criptografia): exige migração dos

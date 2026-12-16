@@ -12,6 +12,10 @@ const helmet = require('helmet');
 const { origensPermitidas } = require('./config');
 const { criarRotasAuth } = require('./routes/auth');
 const { criarRotasNewsletter } = require('./routes/newsletter');
+const { criarRotasPets } = require('./routes/pets');
+const { criarRotasAgendamentos } = require('./routes/agendamentos');
+const { criarRotasProdutos } = require('./routes/produtos');
+const { criarRotasAdmin } = require('./routes/admin');
 
 function criarApp({ pool }) {
     // Cria a aplicação
@@ -60,12 +64,35 @@ function criarApp({ pool }) {
         }
     });
 
-    // Conecta as rotas de cadastro, login e sessão dos clientes
-    const { router: authRouter } = criarRotasAuth({ pool });
+    // Conecta as rotas de cadastro, login e sessão. O middleware de
+    // autenticação é compartilhado com as rotas protegidas: é ele que
+    // descobre quem está logado e qual é o papel da conta.
+    const {
+        router: authRouter,
+        exigirAutenticacao,
+        autenticacaoOpcional
+    } = criarRotasAuth({ pool });
     app.use('/api/auth', authRouter);
 
     // Conecta a rota de cadastro na newsletter
     app.use('/api/newsletter', criarRotasNewsletter({ pool }));
+
+    // Pets e agendamentos do cliente (Clube Dengo)
+    app.use('/api/pets', criarRotasPets({ pool, exigirAutenticacao }));
+    app.use(
+        '/api/agendamentos',
+        criarRotasAgendamentos({ pool, exigirAutenticacao })
+    );
+
+    // Produtos: vitrine pública e gestão pela equipe
+    app.use('/api/produtos', criarRotasProdutos({
+        pool,
+        exigirAutenticacao,
+        autenticacaoOpcional
+    }));
+
+    // Áreas do dono e do funcionário (agenda, equipe e resumo)
+    app.use('/api/admin', criarRotasAdmin({ pool, exigirAutenticacao }));
 
     // Qualquer endereço não previsto responde 404 em JSON
     app.use((req, res) => {
