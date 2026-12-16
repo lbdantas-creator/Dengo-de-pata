@@ -47,7 +47,17 @@ CREATE TABLE IF NOT EXISTS customers (
     full_name     VARCHAR(100) NOT NULL,
     -- Opcional no banco porque funcionário pode não ter CPF cadastrado.
     -- O cadastro público de cliente continua exigindo CPF na API.
+    -- Com CPF_HMAC_KEY configurada, o CPF não fica em texto: cpf fica
+    -- NULL e valem cpf_hash/cpf_ultimos_digitos abaixo. A coluna cpf
+    -- continua existindo para cadastros antigos ainda não migrados
+    -- (scripts/migrar-cpf.js) e para o modo sem chave.
     cpf           CHAR(11),
+    -- HMAC-SHA256 dos 11 dígitos do CPF (chave CPF_HMAC_KEY do
+    -- ambiente). Detecta duplicidade sem guardar o CPF em texto.
+    cpf_hash      CHAR(64),
+    -- Os 4 últimos dígitos do CPF, só para exibição mascarada à
+    -- equipe ("***.***.472-5"). Nunca o CPF completo na API.
+    cpf_ultimos_digitos CHAR(4),
     email         VARCHAR(254) NOT NULL,
     -- Somente o hash bcrypt da senha, nunca a senha em si.
     password_hash TEXT NOT NULL,
@@ -67,6 +77,13 @@ CREATE TABLE IF NOT EXISTS customers (
 -- O login busca por LOWER(email); este índice acelera essa consulta.
 CREATE INDEX IF NOT EXISTS customers_email_lower_idx
     ON customers (LOWER(email));
+
+-- Um CPF (hash) por conta. Parcial porque contas sem hash (sem CPF ou
+-- ainda não migradas) não devem conflitar entre si. O nome deste
+-- índice é o que a API traduz para "Este CPF já possui uma conta.".
+CREATE UNIQUE INDEX IF NOT EXISTS customers_cpf_hash_unique
+    ON customers (cpf_hash)
+    WHERE cpf_hash IS NOT NULL;
 
 -- ==========================================================
 -- Sessões de login dos clientes
@@ -90,6 +107,35 @@ CREATE INDEX IF NOT EXISTS customer_sessions_customer_id_idx
 -- Acelera a remoção de sessões expiradas.
 CREATE INDEX IF NOT EXISTS customer_sessions_expires_at_idx
     ON customer_sessions (expires_at);
+
+-- ==========================================================
+-- Tokens de redefinição de senha (link enviado por e-mail)
+-- ==========================================================
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+    id          BIGSERIAL PRIMARY KEY,
+    customer_id BIGINT NOT NULL
+        REFERENCES customers (id) ON DELETE CASCADE,
+    -- Somente o hash SHA-256 do token; o token em si vai no link do
+    -- e-mail e nunca fica guardado.
+    token_hash  CHAR(64) NOT NULL,
+    -- O link vale por 1 hora a partir do pedido.
+    expires_at  TIMESTAMPTZ NOT NULL,
+    -- Preenchido quando o token é usado (ou invalidado por um pedido
+    -- novo): link usado não funciona de novo.
+    used_at     TIMESTAMPTZ,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT password_reset_tokens_token_hash_unique
+        UNIQUE (token_hash)
+);
+
+-- Acelera invalidar os links anteriores de uma conta.
+CREATE INDEX IF NOT EXISTS password_reset_tokens_customer_id_idx
+    ON password_reset_tokens (customer_id);
+
+-- Acelera a limpeza dos tokens vencidos.
+CREATE INDEX IF NOT EXISTS password_reset_tokens_expires_at_idx
+    ON password_reset_tokens (expires_at);
 
 -- ==========================================================
 -- Pets dos clientes

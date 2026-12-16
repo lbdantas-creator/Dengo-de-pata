@@ -11,7 +11,8 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "test": "node --test test/*.test.js",
-    "promover-dono": "node scripts/promover-dono.js"
+    "promover-dono": "node scripts/promover-dono.js",
+    "migrar-cpf": "node scripts/migrar-cpf.js"
   },
   "keywords": [],
   "dependencies": {
