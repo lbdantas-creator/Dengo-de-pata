@@ -174,11 +174,12 @@ CREATE INDEX IF NOT EXISTS pets_customer_id_idx
 -- ==========================================================
 -- Veterinários
 -- ==========================================================
--- Cadastrados pela dona (nome, especialidade e valor da consulta de
--- cada um). O cliente escolhe o veterinário ao agendar uma Consulta
--- veterinária; desativado (ativo = FALSE) some da lista de escolha,
--- mas a linha continua para o histórico de consultas apontar para
--- ele. Nenhum veterinário vem semeado: quem cadastra é a dona.
+-- Cadastrados pela dona (nome, especialidade, valor da consulta,
+-- modalidade e grade de horários de cada um). O cliente escolhe o
+-- veterinário ao agendar uma Consulta veterinária; desativado
+-- (ativo = FALSE) some da lista de escolha, mas a linha continua
+-- para o histórico de consultas apontar para ele. Nenhum
+-- veterinário vem semeado: quem cadastra é a dona.
 CREATE TABLE IF NOT EXISTS veterinarians (
     id                      BIGSERIAL PRIMARY KEY,
     nome                    VARCHAR(120) NOT NULL,
@@ -190,6 +191,14 @@ CREATE TABLE IF NOT EXISTS veterinarians (
     ativo                   BOOLEAN NOT NULL DEFAULT TRUE,
     -- Posição na lista de escolha (menor aparece primeiro).
     ordem                   INTEGER NOT NULL DEFAULT 0,
+    -- Como ele atende: presencial, teleconsulta ou os dois.
+    modalidade              VARCHAR(20) NOT NULL DEFAULT 'presencial'
+        CONSTRAINT veterinarians_modalidade_check
+        CHECK (modalidade IN ('presencial', 'teleconsulta', 'ambos')),
+    -- Grade de horários da consulta: objeto dia -> horas cheias de
+    -- início, {"1":[8,9,10]} com 1 = segunda e 6 = sábado.
+    -- Vazia ({}) é a grade padrão de segunda a sábado, 08:00-17:00.
+    horarios                JSONB NOT NULL DEFAULT '{}',
     created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -207,9 +216,11 @@ CREATE INDEX IF NOT EXISTS veterinarians_ativo_ordem_idx
 --
 -- Regras: segunda a sábado, inícios de hora em hora das 08:00 às 17:00
 -- em America/Bahia (validado na API, que conhece o fuso), um agendamento
--- ativo por serviço/horário (índice único parcial abaixo). Consulta
--- veterinária guarda o veterinário escolhido e uma foto do valor dele
--- na hora de agendar (veterinario_id/valor_consulta_centavos, NULL nos
+-- ativo por horário (índices únicos parciais abaixo: consulta com
+-- veterinário é única por veterinário+horário; os demais, por
+-- serviço+horário). Consulta veterinária guarda o veterinário
+-- escolhido, uma foto do valor dele e a modalidade na hora de agendar
+-- (veterinario_id/valor_consulta_centavos/modalidade_consulta, NULL nos
 -- outros serviços e em consulta sem veterinário ativo cadastrado).
 CREATE TABLE IF NOT EXISTS appointments (
     id          BIGSERIAL PRIMARY KEY,
@@ -237,15 +248,26 @@ CREATE TABLE IF NOT EXISTS appointments (
         CONSTRAINT appointments_valor_consulta_centavos_check
         CHECK (valor_consulta_centavos IS NULL
                OR valor_consulta_centavos > 0),
+    modalidade_consulta VARCHAR(20)
+        CONSTRAINT appointments_modalidade_consulta_check
+        CHECK (modalidade_consulta IS NULL
+               OR modalidade_consulta IN ('presencial', 'teleconsulta')),
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Um agendamento ativo por serviço em cada horário. Cancelados saem do
--- índice, liberando o horário para outra pessoa.
+-- Anti-duplicidade de horário. Consulta com veterinário é única por
+-- veterinário+horário (dois veterinários podem atender no mesmo
+-- horário, o mesmo não pode ter duas consultas); os demais
+-- agendamentos são únicos por serviço+horário. Cancelados saem dos
+-- índices, liberando o horário para outra pessoa.
+CREATE UNIQUE INDEX IF NOT EXISTS appointments_veterinario_horario_ativo_unique
+    ON appointments (veterinario_id, data_hora)
+    WHERE status <> 'cancelado' AND veterinario_id IS NOT NULL;
+
 CREATE UNIQUE INDEX IF NOT EXISTS appointments_servico_horario_ativo_unique
     ON appointments (servico, data_hora)
-    WHERE status <> 'cancelado';
+    WHERE status <> 'cancelado' AND veterinario_id IS NULL;
 
 -- Acelera "meus agendamentos" e a agenda da equipe por data/status.
 CREATE INDEX IF NOT EXISTS appointments_customer_id_idx

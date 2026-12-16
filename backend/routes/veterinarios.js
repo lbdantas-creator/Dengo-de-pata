@@ -22,6 +22,13 @@
 // veterinário escolhido é copiado para o agendamento (snapshot em
 // routes/agendamentos.js), então mudar o valor depois não altera
 // consulta já marcada.
+//
+// A dona também define, por veterinário, a modalidade
+// ('presencial', 'teleconsulta' ou 'ambos') e a grade de horários
+// da consulta (horarios: {"1":[8,9,10]} com 1 = segunda e
+// 6 = sábado; {} é a grade padrão de segunda a sábado, das 08:00
+// às 17:00). A disponibilidade e o agendamento respeitam a grade
+// do veterinário escolhido (utils/veterinarios.js).
 
 const express = require('express');
 const { rateLimit } = require('express-rate-limit');
@@ -32,11 +39,16 @@ const {
     idValido,
     corpoValido
 } = require('../utils/validacao');
+const {
+    MODALIDADES_VETERINARIO,
+    validarHorariosVeterinario
+} = require('../utils/veterinarios');
 
 // Campos do contrato com o front, nesta ordem. created_at/updated_at
 // ficam no banco, fora da resposta.
 const COLUNAS_VETERINARIO = `
-    id, nome, especialidade, valor_consulta_centavos, ativo, ordem
+    id, nome, especialidade, valor_consulta_centavos, ativo, ordem,
+    modalidade, horarios
 `;
 
 // Valida os campos de um veterinário. Só entra em "dados" o que veio
@@ -89,6 +101,29 @@ function validarVeterinario(corpo, { criacao = false } = {}) {
         }
 
         dados.ativo = corpo.ativo;
+    }
+
+    if (corpo.modalidade !== undefined) {
+        if (!MODALIDADES_VETERINARIO.includes(corpo.modalidade)) {
+            return {
+                erro: 'Informe a modalidade do veterinário: ' +
+                    'presencial, teleconsulta ou ambos.'
+            };
+        }
+
+        dados.modalidade = corpo.modalidade;
+    }
+
+    if (corpo.horarios !== undefined) {
+        const grade = validarHorariosVeterinario(corpo.horarios);
+
+        if (grade.erro) {
+            return { erro: grade.erro };
+        }
+
+        // JSONB: grava o texto JSON normalizado (dias 1-6, horas
+        // sem repetir e em ordem); a leitura devolve o objeto.
+        dados.horarios = JSON.stringify(grade.valor);
     }
 
     if (corpo.ordem !== undefined) {
@@ -180,8 +215,9 @@ function criarRotasAdminVeterinarios({ pool, exigirAutenticacao }) {
         }
     );
 
-    // CADASTRAR VETERINÁRIO (só o dono). Sem ativo/ordem, vale o
-    // padrão: ativo e ordem 0.
+    // CADASTRAR VETERINÁRIO (só o dono). Sem ativo/ordem/modalidade/
+    // horarios, vale o padrão: ativo, ordem 0, presencial e grade
+    // padrão de segunda a sábado, das 08:00 às 17:00 ({}).
     router.post(
         '/',
         verificarOrigem,
@@ -207,15 +243,17 @@ function criarRotasAdminVeterinarios({ pool, exigirAutenticacao }) {
                 const resultado = await pool.query(
                     `INSERT INTO veterinarians
                         (nome, especialidade, valor_consulta_centavos,
-                         ativo, ordem)
-                     VALUES ($1, $2, $3, $4, $5)
+                         ativo, ordem, modalidade, horarios)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7)
                      RETURNING ${COLUNAS_VETERINARIO}`,
                     [
                         dados.nome,
                         dados.especialidade,
                         dados.valor_consulta_centavos,
                         dados.ativo ?? true,
-                        dados.ordem ?? 0
+                        dados.ordem ?? 0,
+                        dados.modalidade ?? 'presencial',
+                        dados.horarios ?? '{}'
                     ]
                 );
 
@@ -236,8 +274,8 @@ function criarRotasAdminVeterinarios({ pool, exigirAutenticacao }) {
     );
 
     // EDITAR VETERINÁRIO (só o dono: nome, especialidade, valor da
-    // consulta, ordem e se está ativo — inclusive reativar quem foi
-    // desativado pelo DELETE).
+    // consulta, modalidade, grade de horários, ordem e se está
+    // ativo — inclusive reativar quem foi desativado pelo DELETE).
     router.patch(
         '/:id',
         verificarOrigem,

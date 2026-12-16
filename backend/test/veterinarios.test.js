@@ -178,7 +178,11 @@ test('dona cadastra, edita, desativa e reativa veterinário', async (t) => {
         especialidade: 'Clínica geral',
         valor_consulta_centavos: 15000,
         ativo: true,
-        ordem: 2
+        ordem: 2,
+        // Sem modalidade/grade informadas: presencial e grade
+        // padrão ({} = segunda a sábado, 08:00-17:00).
+        modalidade: 'presencial',
+        horarios: {}
     });
 
     const carlos = await criarVeterinario(base, cookieDono, {

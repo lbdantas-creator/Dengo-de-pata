@@ -86,6 +86,7 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                     appointments.observacoes,
                     appointments.veterinario_id,
                     appointments.valor_consulta_centavos,
+                    appointments.modalidade_consulta,
                     veterinarians.nome AS veterinario_nome,
                     pets.id AS pet_id,
                     pets.nome AS pet_nome,
@@ -125,6 +126,7 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                 veterinario_nome: linha.veterinario_nome ?? null,
                 valor_consulta_centavos:
                     linha.valor_consulta_centavos ?? null,
+                modalidade_consulta: linha.modalidade_consulta ?? null,
                 pet: {
                     id: linha.pet_id,
                     nome: linha.pet_nome,
@@ -209,6 +211,7 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                      RETURNING id, pet_id, customer_id, servico,
                                data_hora, status, observacoes,
                                veterinario_id, valor_consulta_centavos,
+                               modalidade_consulta,
                                created_at, updated_at`,
                     [id, novoStatus, statusAtual]
                 );
