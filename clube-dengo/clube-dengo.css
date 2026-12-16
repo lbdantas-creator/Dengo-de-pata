@@ -304,13 +304,14 @@ button:disabled {
 }
 
 .points-card::after {
-    content: "✧";
+    content: "";
     position: absolute;
     right: 25px;
     bottom: -40px;
-    color: rgba(255, 255, 255, 0.10);
-    font-size: 170px;
-    line-height: 1;
+    width: 170px;
+    height: 170px;
+    opacity: 0.10;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='1.4' stroke-linejoin='round'%3E%3Cpath d='M12 3l1.8 6.2L20 11l-6.2 1.8L12 19l-1.8-6.2L4 11l6.2-1.8z'/%3E%3C/svg%3E") center / contain no-repeat;
     pointer-events: none;
 }
 
@@ -2498,4 +2499,28 @@ input[type="checkbox"] {
     .filter-area {
         padding: 16px;
     }
+}
+
+/* Ícones de interface em SVG próprio: não viram emoji no celular. */
+.icone-svg {
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    flex: none;
+    vertical-align: -0.12em;
+}
+.seta-servico .icone-svg,
+.botao-redondo .icone-svg {
+    width: 1.05em;
+    height: 1.05em;
+}
+.benefit-icon .icone-svg,
+.premium-modal-icon .icone-svg {
+    width: 1.15em;
+    height: 1.15em;
+}
+.estrelas .icone-svg {
+    width: 1em;
+    height: 1em;
+    margin-right: 0.12em;
 }
