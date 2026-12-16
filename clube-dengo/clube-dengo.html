@@ -129,13 +129,13 @@
                 </article>
 
 
-                <!-- Destaque para as consultas veterinárias online -->
+                <!-- Destaque para as consultas veterinárias -->
                 <section class="teleconsulta-destaque">
 
                     <div class="teleconsulta-texto">
-                        <span class="teleconsulta-etiqueta">Clube Dengo • Cuidado online</span>
+                        <span class="teleconsulta-etiqueta">Clube Dengo • Consultas veterinárias</span>
 
-                        <h2>Cuidado veterinário sem sair de casa.</h2>
+                        <h2>Consulta presencial ou por teleconsulta.</h2>
 
                         <p>
                             Conte com veterinários parceiros para cuidar da saúde
@@ -646,7 +646,7 @@
 
                     <img class="quick-icon"  src="../img/vet.png" alt="">
 
-                    <h2>Consultas veterinárias on-line</h2>
+                    <h2>Consultas veterinárias</h2>
 
                     <p>
                         Cuide da saúde do seu pet com profissionais
@@ -685,6 +685,22 @@
 
                 </div>
 
+
+                <section class="consultation-modality-tab" aria-labelledby="consultationModalityTabTitle">
+                    <h2 id="consultationModalityTabTitle">Como você quer ser atendido?</h2>
+                    <p>Escolha a modalidade para ver os veterinários que atendem desse jeito.</p>
+                    <div class="consultation-modality-options" role="radiogroup" aria-label="Modalidade da consulta">
+                        <label class="consultation-modality-option selecionado">
+                            <input type="radio" name="consultationTabModality" value="presencial" checked>
+                            <span>Presencial</span>
+                        </label>
+                        <label class="consultation-modality-option">
+                            <input type="radio" name="consultationTabModality" value="teleconsulta">
+                            <span>Teleconsulta</span>
+                        </label>
+                    </div>
+                    <p class="consultation-modality-note" id="consultationModalityNote"></p>
+                </section>
 
                 <!-- Aviso de desconto Premium -->
                 <div class="consultation-benefit" id="consultationBenefit">
@@ -872,6 +888,13 @@
 
                     </form>
 
+                </section>
+
+                <section class="my-consultations" aria-labelledby="myConsultationsTitle">
+                    <h2 id="myConsultationsTitle">Suas consultas</h2>
+                    <div class="appointments-list" id="consultationAppointments">
+                        <div class="empty-state"><p>Carregando suas consultas…</p></div>
+                    </div>
                 </section>
 
             </section>
@@ -1223,7 +1246,7 @@
                                 <li>Histórico de compras e agendamentos.</li>
                                 <li>1 ponto a cada R$ 1 elegível.</li>
                                 <li>Resgate de pontos em compras.</li>
-                                <li>Acesso às consultas veterinárias on-line.</li>
+                                <li>Acesso às consultas veterinárias.</li>
                             </ul>
 
                             <div class="plan-current" id="freePlanCurrent">
@@ -1714,6 +1737,12 @@
             </button>
 
             <button type="button" class="nav-item"
+                data-navigate="consultas">
+                <img src="../img/vet.png" class="nav-icon" alt="">
+                <span>Consultas</span>
+            </button>
+
+            <button type="button" class="nav-item"
                 data-navigate="agenda">
                 <img src="../img/agenda.png" class="nav-icon" alt="">
                 <span>Agenda</span>
@@ -1798,7 +1827,7 @@
                                 <span class="benefit-icon"><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20.5C7 16.5 3.5 13.3 3.5 9.6 3.5 7 5.5 5 8 5c1.6 0 3.1.8 4 2.1C12.9 5.8 14.4 5 16 5c2.5 0 4.5 2 4.5 4.6 0 3.7-3.5 6.9-8.5 10.9z"/></svg></span>
                                 <div>
                                     <strong>15% de desconto em teleconsultas</strong>
-                                    <p>Economize em consultas veterinárias on-line elegíveis enquanto sua assinatura estiver ativa.</p>
+                                    <p>Economize em consultas veterinárias elegíveis enquanto sua assinatura estiver ativa.</p>
                                 </div>
                             </article>
 

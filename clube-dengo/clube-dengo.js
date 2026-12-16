@@ -323,6 +323,7 @@ function updatePointsDisplay() {
    As seções principais são:
    - Início
    - Pets
+   - Consultas veterinárias
    - Agenda
    - Pontos
    - Perfil
@@ -364,7 +365,8 @@ function navigateToSection(sectionId) {
     updateNavigation(sectionId);
 
 
-    if (sectionId === "agenda" || sectionId === "inicio") {
+    if (sectionId === "agenda" || sectionId === "inicio" ||
+        sectionId === "consultas") {
         carregarAgendaClube();
     }
 
@@ -382,7 +384,6 @@ function navigateToSection(sectionId) {
    Algumas seções pertencem a uma opção principal do menu.
 
    Por exemplo:
-   - Consultas pertence à Agenda.
    - Compras pertence ao Perfil.
    - Meu Clube pertence ao Perfil.
    - Notificações pertence ao Perfil.
@@ -397,7 +398,7 @@ function updateNavigation(sectionId) {
         inicio: "inicio",
         pets: "pets",
         agenda: "agenda",
-        consultas: "agenda",
+        consultas: "consultas",
         pontos: "pontos",
         perfil: "perfil",
         "meus-dados": "perfil",
@@ -1701,7 +1702,8 @@ const areaPerfilTeleconsulta = document.getElementById(
 
 let veterinariosReaisClube = null; // null = ainda não carregou
 let veterinarioConsultaId = null;
-let modalidadeConsultaClube = null;
+let modalidadeConsultaClube = "presencial";
+let modalidadeAbaConsultaClube = "presencial";
 let horarioConsultaClube = null;
 let consultaDisponibilidadeClube = 0;
 
@@ -1710,13 +1712,30 @@ function veterinariosExibidosClube() {
     return veterinariosReaisClube || [];
 }
 
+function veterinarioAtendeModalidadeClube(veterinario, modalidade) {
+    const cadastrada = modalidadeVeterinarioClube(veterinario);
+    return cadastrada === "ambos" || cadastrada === modalidade;
+}
+
+function veterinariosDaAbaConsultaClube() {
+    return veterinariosExibidosClube().filter(veterinario =>
+        veterinarioAtendeModalidadeClube(
+            veterinario, modalidadeAbaConsultaClube));
+}
+
 function avisoVeterinariosClube() {
     const aviso = document.createElement("p");
     aviso.className = "veterinarios-vazio";
     aviso.textContent = veterinariosReaisClube === null
         ? "Carregando veterinários da loja…"
-        : "Nenhum veterinário cadastrado no momento. " +
-          "Fale com a loja pelo WhatsApp para saber sobre consultas.";
+        : veterinariosReaisClube.length
+            ? "Nenhum veterinário atende por " +
+              (modalidadeAbaConsultaClube === "teleconsulta"
+                  ? "teleconsulta" : "presencial") +
+              " no momento. Escolha a outra modalidade ou fale " +
+              "com a loja pelo WhatsApp."
+            : "Nenhum veterinário cadastrado no momento. " +
+              "Fale com a loja pelo WhatsApp para saber sobre consultas.";
     return aviso;
 }
 
@@ -1886,7 +1905,7 @@ function createVeterinarianCard(veterinario) {
 function renderVeterinarians() {
     if (veterinariansList) {
         veterinariansList.replaceChildren();
-        const exibidos = veterinariosExibidosClube();
+        const exibidos = veterinariosDaAbaConsultaClube();
         if (!exibidos.length) {
             veterinariansList.appendChild(avisoVeterinariosClube());
         }
@@ -2042,11 +2061,13 @@ function preencherEscolhaVeterinarioConsulta() {
         consultationVeterinarian.disabled = true;
         return;
     }
-    if (!veterinariosReaisClube.length) {
+    if (!veterinariosDaAbaConsultaClube().length) {
         const opcao = document.createElement("option");
         opcao.value = "";
         opcao.textContent =
-            "A loja confirma quem vai atender seu pet";
+            veterinariosReaisClube.length
+            ? "Nenhum veterinário nesta modalidade"
+            : "A loja confirma quem vai atender seu pet";
         consultationVeterinarian.appendChild(opcao);
         consultationVeterinarian.disabled = true;
         return;
@@ -2056,7 +2077,7 @@ function preencherEscolhaVeterinarioConsulta() {
     placeholder.value = "";
     placeholder.textContent = "Escolha o veterinário";
     consultationVeterinarian.appendChild(placeholder);
-    veterinariosReaisClube.forEach(veterinario => {
+    veterinariosDaAbaConsultaClube().forEach(veterinario => {
         const opcao = document.createElement("option");
         opcao.value = String(veterinario.id);
         const valor = formatarValorClube(
@@ -2101,9 +2122,8 @@ function atualizarValorConsultaClube() {
         texto = formatarValorClube(
             veterinario.valor_consulta_centavos) ||
             "A confirmar pela loja";
-    } else if (veterinariosReaisClube &&
-        veterinariosReaisClube.length) {
-        const valores = veterinariosReaisClube
+    } else if (veterinariosDaAbaConsultaClube().length) {
+        const valores = veterinariosDaAbaConsultaClube()
             .map(item => Number(item.valor_consulta_centavos))
             .filter(valor => Number.isFinite(valor) && valor > 0);
         texto = valores.length
@@ -2243,7 +2263,7 @@ async function atualizarHorariosConsultaClube() {
 function abrirAgendamentoConsulta(veterinarioId) {
     if (veterinarioId !== null && veterinarioId !== undefined) {
         veterinarioConsultaId = veterinarioId;
-        modalidadeConsultaClube = null;
+        modalidadeConsultaClube = modalidadeAbaConsultaClube;
         horarioConsultaClube = null;
     }
     preencherEscolhaVeterinarioConsulta();
@@ -2286,10 +2306,47 @@ async function carregarVeterinariosClube() {
     atualizarHorariosConsultaClube();
 }
 
+function sincronizarAbaModalidadeConsultaClube() {
+    document.querySelectorAll(
+        'input[name="consultationTabModality"]').forEach(radio => {
+        radio.checked = radio.value === modalidadeAbaConsultaClube;
+        radio.closest(".consultation-modality-option")
+            ?.classList.toggle("selecionado", radio.checked);
+    });
+    const nota = document.getElementById("consultationModalityNote");
+    if (nota) {
+        nota.textContent = modalidadeAbaConsultaClube === "teleconsulta"
+            ? "Mostrando só quem atende por teleconsulta."
+            : "Mostrando só quem atende presencialmente na loja.";
+    }
+}
+
+document.querySelectorAll(
+    'input[name="consultationTabModality"]').forEach(radio => {
+    radio.addEventListener("change", () => {
+        if (!radio.checked) return;
+        modalidadeAbaConsultaClube = radio.value;
+        modalidadeConsultaClube = radio.value;
+        const selecionado = veterinarioRealSelecionadoClube();
+        if (selecionado && !veterinarioAtendeModalidadeClube(
+            selecionado, modalidadeAbaConsultaClube)) {
+            veterinarioConsultaId = null;
+            horarioConsultaClube = null;
+            if (veterinarianProfile) veterinarianProfile.hidden = true;
+        }
+        sincronizarAbaModalidadeConsultaClube();
+        renderVeterinarians();
+        renderizarModalidadeConsultaClube();
+        atualizarValorConsultaClube();
+        atualizarHorariosConsultaClube();
+    });
+});
+sincronizarAbaModalidadeConsultaClube();
+
 if (consultationVeterinarian) {
     consultationVeterinarian.addEventListener("change", () => {
         veterinarioConsultaId = consultationVeterinarian.value || null;
-        modalidadeConsultaClube = null;
+        modalidadeConsultaClube = modalidadeAbaConsultaClube;
         horarioConsultaClube = null;
         renderizarModalidadeConsultaClube();
         atualizarValorConsultaClube();
@@ -2301,6 +2358,9 @@ if (consultationModality) {
     consultationModality.addEventListener("change", evento => {
         if (evento.target.name !== "consultationModalityChoice") return;
         modalidadeConsultaClube = evento.target.value;
+        modalidadeAbaConsultaClube = evento.target.value;
+        sincronizarAbaModalidadeConsultaClube();
+        renderVeterinarians();
         renderizarModalidadeConsultaClube();
         atualizarValorConsultaClube();
     });
@@ -2608,7 +2668,35 @@ function preencherFiltrosAgendaClube() {
     }
 }
 
+function renderizarSuasConsultasClube() {
+    const lista = document.getElementById("consultationAppointments");
+    if (!lista) return;
+    if (estadoAgendaClube === "carregando") {
+        lista.replaceChildren(
+            mensagemAgendaClube("Carregando suas consultas…"));
+        return;
+    }
+    if (estadoAgendaClube === "deslogado") {
+        lista.replaceChildren(mensagemAgendaClube(
+            "Entre na sua conta para ver suas consultas."));
+        return;
+    }
+    if (estadoAgendaClube === "erro") {
+        lista.replaceChildren(mensagemAgendaClube(
+            "Não foi possível carregar suas consultas agora. " +
+            "Isso não quer dizer que você não tenha consulta.", true));
+        return;
+    }
+    const consultas = ordenarAgendamentosClube(agendamentosClube)
+        .filter(a => /consulta/i.test(a.servico || ""));
+    lista.replaceChildren(...(consultas.length
+        ? consultas.map(criarCartaoAgendamentoClube)
+        : [mensagemAgendaClube(
+            "Você ainda não tem consultas agendadas.")]));
+}
+
 function renderizarAgendaClube() {
+    renderizarSuasConsultasClube();
     const lista = document.getElementById("appointmentsList");
     const previa = document.getElementById("homeAppointments");
 

@@ -1126,7 +1126,7 @@ input[type="file"] {
     border-top: 1px solid var(--border);
     background: rgba(255, 254, 250, 0.97);
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     backdrop-filter: blur(12px);
 }
 
@@ -2823,3 +2823,38 @@ input[type="checkbox"] {
 .appointment-status{display:inline-block;margin-top:4px;padding:3px 10px;border-radius:999px;background:#eeeade;color:#354d3e;font-size:12px;font-weight:700}
 .appointment-status.status-cancelado{background:#f3e2e2;color:#8a3b3b}
 .appointment-status.status-concluido{background:#e2eee4;color:#354d3e}
+
+
+/* Aba Consultas veterinárias: escolha de modalidade e suas consultas */
+.consultation-modality-tab,
+.my-consultations {
+    margin: 22px 0;
+    padding: 22px;
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    background: var(--white);
+}
+.consultation-modality-tab h2,
+.my-consultations h2 {
+    margin-bottom: 6px;
+    color: var(--brown);
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
+    font-size: 24px;
+    font-weight: 600;
+}
+.consultation-modality-tab p {
+    color: var(--brown-light);
+    font-size: 14px;
+}
+.consultation-modality-note { font-weight: 600; }
+@media (max-width: 560px) {
+    .bottom-navigation { padding-inline: 2px; }
+    .nav-item { font-size: 10px; padding-inline: 1px; }
+    .nav-icon { width: 23px; height: 23px; }
+    .consultation-modality-tab,
+    .my-consultations { padding: 18px 16px; }
+    .consultation-modality-tab .consultation-modality-option {
+        flex: 1 1 130px;
+        justify-content: center;
+    }
+}
