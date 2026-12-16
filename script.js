@@ -1440,7 +1440,7 @@ servicoAgendamento.addEventListener('change', atualizarCamposTaxiPet);
 
 
 /* ========================================
-   TÁXI PET — MAPBOX E AUTOCOMPLETAR
+   TÁXI PET — MAPA OPENSTREETMAP E AUTOCOMPLETAR
 ======================================== */
 
 // Guarda a instância do mapa para reutilizá-la.
@@ -1454,8 +1454,8 @@ const TAXA_INICIAL_TAXI = 7;
 const VALOR_POR_KM_TAXI = 3;
 const VALOR_MINIMO_TAXI = 15;
 
-// Coordenadas de referência de Salvador.
-const PROXIMIDADE_TAXI = '-38.5014,-12.973';
+// Área de Salvador para priorizar endereços da cidade na busca.
+const VIEWBOX_TAXI = '-38.65,-12.80,-38.30,-13.05';
 
 // Guarda os temporizadores das buscas.
 const temporizadoresTaxi = new WeakMap();
@@ -1507,23 +1507,22 @@ function prepararCampoEnderecoTaxi(campo) {
     });
 }
 
-/* Consulta sugestões de endereço no Mapbox. */
+/* Consulta sugestões de endereço no OpenStreetMap. */
 async function buscarSugestoesTaxi(campo, lista, texto) {
 
     try {
 
         const parametros = new URLSearchParams({
-            country: 'BR',
-            language: 'pt',
+            format: 'jsonv2',
             limit: '5',
-            autocomplete: 'true',
-            proximity: PROXIMIDADE_TAXI,
-            access_token: MAPBOX_PUBLIC_TOKEN
+            countrycodes: 'br',
+            'accept-language': 'pt-BR',
+            viewbox: VIEWBOX_TAXI,
+            q: texto + ', Salvador, BA'
         });
 
         const url =
-            `https://api.mapbox.com/geocoding/v5/mapbox.places/` +
-            `${encodeURIComponent(texto)}.json?${parametros}`;
+            'https://nominatim.openstreetmap.org/search?' + parametros;
 
         const resposta = await fetch(url);
         const dados = await resposta.json();
@@ -1533,11 +1532,11 @@ async function buscarSugestoesTaxi(campo, lista, texto) {
 
         lista.innerHTML = '';
 
-        if (!resposta.ok) {
-            throw new Error(dados.message || 'Erro na busca de endereços.');
+        if (!resposta.ok || !Array.isArray(dados)) {
+            throw new Error('Erro na busca de endereços.');
         }
 
-        if (!dados.features || !dados.features.length) {
+        if (!dados.length) {
 
             const mensagem = document.createElement('div');
             mensagem.className = 'sugestao-taxi-status';
@@ -1549,22 +1548,22 @@ async function buscarSugestoesTaxi(campo, lista, texto) {
             return;
         }
 
-        dados.features.forEach(endereco => {
+        dados.forEach(endereco => {
 
             const opcao = document.createElement('button');
 
             opcao.type = 'button';
             opcao.className = 'sugestao-taxi-opcao';
-            opcao.textContent = endereco.place_name;
+            opcao.textContent = endereco.display_name;
 
             opcao.addEventListener('click', () => {
 
                 // Preenche o campo com o endereço selecionado.
-                campo.value = endereco.place_name;
+                campo.value = endereco.display_name;
 
                 // Guarda as coordenadas exatas da opção escolhida.
-                campo.dataset.coordenadas =
-                    JSON.stringify(endereco.center);
+                campo.dataset.coordenadas = JSON.stringify(
+                    [Number(endereco.lon), Number(endereco.lat)]);
 
                 lista.hidden = true;
                 lista.innerHTML = '';
@@ -1612,16 +1611,9 @@ async function consultarRotaTaxi(origem, destino) {
     const coordenadas =
         `${origem[0]},${origem[1]};${destino[0]},${destino[1]}`;
 
-    const parametros = new URLSearchParams({
-        geometries: 'geojson',
-        overview: 'full',
-        steps: 'false',
-        access_token: MAPBOX_PUBLIC_TOKEN
-    });
-
     const url =
-        `https://api.mapbox.com/directions/v5/mapbox/driving/` +
-        `${coordenadas}?${parametros}`;
+        'https://router.project-osrm.org/route/v1/driving/' +
+        coordenadas + '?overview=full&geometries=geojson';
 
     const resposta = await fetch(url);
     const dados = await resposta.json();
@@ -1632,59 +1624,33 @@ async function consultarRotaTaxi(origem, destino) {
         !dados.routes ||
         !dados.routes.length
     ) {
-        throw new Error(
-            dados.message || 'Não foi possível calcular o percurso.'
-        );
+        throw new Error('Não foi possível calcular o percurso.');
     }
 
     return dados.routes[0];
 }
 
-/* Inicializa o mapa ou reutiliza o que já existe. */
-async function prepararMapaTaxi() {
+/* Inicializa o mapa do OpenStreetMap ou reutiliza o que existe. */
+function prepararMapaTaxi() {
 
-    if (
-        typeof mapboxgl === 'undefined' ||
-        typeof MAPBOX_PUBLIC_TOKEN === 'undefined' ||
-        !MAPBOX_PUBLIC_TOKEN.startsWith('pk.')
-    ) {
-        throw new Error('A configuração do Mapbox não foi encontrada.');
+    if (typeof L === 'undefined') {
+        throw new Error('Não foi possível carregar o mapa.');
     }
-
-    mapboxgl.accessToken = MAPBOX_PUBLIC_TOKEN;
 
     if (!mapaTaxi) {
 
-        mapaTaxi = new mapboxgl.Map({
-            container: 'mapa-taxi',
-            style: 'mapbox://styles/mapbox/streets-v12',
-            center: [-38.5014, -12.973],
-            zoom: 11
-        });
+        mapaTaxi = L.map('mapa-taxi').setView([-12.973, -38.5014], 11);
 
-        mapaTaxi.addControl(
-            new mapboxgl.NavigationControl(),
-            'top-right'
-        );
-
-        await new Promise((resolve, reject) => {
-
-            mapaTaxi.once('load', resolve);
-
-            mapaTaxi.once('error', evento => {
-                reject(evento.error || new Error('Erro ao carregar o mapa.'));
-            });
-        });
-
-    } else if (!mapaTaxi.loaded()) {
-
-        await new Promise(resolve => {
-            mapaTaxi.once('load', resolve);
-        });
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution:
+                '&copy; <a href="https://www.openstreetmap.org/copyright">' +
+                'OpenStreetMap</a>'
+        }).addTo(mapaTaxi);
     }
 
     // Ajusta o tamanho depois que o mapa fica visível.
-    mapaTaxi.resize();
+    setTimeout(() => mapaTaxi.invalidateSize(), 60);
 
     return mapaTaxi;
 }
@@ -1692,82 +1658,48 @@ async function prepararMapaTaxi() {
 /* Desenha a ida e, quando necessário, a volta. */
 async function desenharRotasTaxi(rotas, origem, destino) {
 
-    const mapa = await prepararMapaTaxi();
+    const mapa = prepararMapaTaxi();
 
-    // Remove os percursos anteriores.
-    ['rota-ida', 'rota-volta'].forEach(id => {
-
-        if (mapa.getLayer(id)) mapa.removeLayer(id);
-        if (mapa.getSource(id)) mapa.removeSource(id);
-    });
-
-    // Remove os marcadores anteriores.
-    marcadoresTaxi.forEach(marcador => marcador.remove());
+    // Remove percursos e marcadores anteriores.
+    marcadoresTaxi.forEach(camada => camada.remove());
     marcadoresTaxi = [];
 
-    const limites = new mapboxgl.LngLatBounds();
+    const limites = L.latLngBounds([]);
 
     rotas.forEach((rota, indice) => {
 
-        const identificador =
-            indice === 0 ? 'rota-ida' : 'rota-volta';
+        const pontos = rota.geometry.coordinates.map(
+            coordenada => [coordenada[1], coordenada[0]]);
 
-        mapa.addSource(identificador, {
-            type: 'geojson',
-            data: {
-                type: 'Feature',
-                properties: {},
-                geometry: rota.geometry
-            }
-        });
+        const linha = L.polyline(pontos, {
+            color: indice === 0 ? '#485e4d' : '#a56851',
+            weight: 5,
+            dashArray: indice === 0 ? null : '2 6'
+        }).addTo(mapa);
 
-        mapa.addLayer({
-            id: identificador,
-            type: 'line',
-            source: identificador,
-            layout: {
-                'line-join': 'round',
-                'line-cap': 'round'
-            },
-            paint: {
-                'line-color': indice === 0 ? '#485e4d' : '#a56851',
-                'line-width': 5,
-                'line-dasharray': indice === 0 ? [1, 0] : [2, 2],
-                'line-offset': indice === 0 ? -2 : 2
-            }
-        });
-
-        rota.geometry.coordinates.forEach(coordenada => {
-            limites.extend(coordenada);
-        });
+        marcadoresTaxi.push(linha);
+        pontos.forEach(ponto => limites.extend(ponto));
     });
 
-    // Marcador do endereço de saída.
+    // Marcadores de origem e destino nas cores da loja.
     marcadoresTaxi.push(
-        new mapboxgl.Marker({ color: '#485e4d' })
-            .setLngLat(origem)
-            .setPopup(new mapboxgl.Popup().setText('Origem'))
-            .addTo(mapa)
+        L.circleMarker([origem[1], origem[0]], {
+            radius: 8, color: '#ffffff', weight: 2,
+            fillColor: '#485e4d', fillOpacity: 1
+        }).bindPopup('Origem').addTo(mapa)
     );
 
-    // Marcador do endereço de destino.
     marcadoresTaxi.push(
-        new mapboxgl.Marker({ color: '#a56851' })
-            .setLngLat(destino)
-            .setPopup(new mapboxgl.Popup().setText('Destino'))
-            .addTo(mapa)
+        L.circleMarker([destino[1], destino[0]], {
+            radius: 8, color: '#ffffff', weight: 2,
+            fillColor: '#a56851', fillOpacity: 1
+        }).bindPopup('Destino').addTo(mapa)
     );
 
-    mapa.fitBounds(limites, {
-        padding: 55,
-        maxZoom: 15,
-        duration: 800
-    });
-
-    setTimeout(() => mapa.resize(), 300);
+    mapa.fitBounds(limites, { padding: [40, 40], maxZoom: 15 });
+    setTimeout(() => mapa.invalidateSize(), 300);
 }
 
-/* Calcula o preço conforme a distância total. */
 function calcularValorTaxi(distanciaKm) {
 
     return Math.max(
@@ -3161,6 +3093,21 @@ document.addEventListener('DOMContentLoaded', () => {
         return letras.toLocaleUpperCase('pt-BR');
     }
 
+
+    // Nome de pessoa para exibição: primeira letra maiúscula em
+    // cada parte ("ellen dantas" -> "Ellen Dantas"), preposições
+    // minúsculas no meio. Só exibição; o dado guardado não muda.
+    function nomeExibicao(nome) {
+        const minusculas = ['de', 'da', 'do', 'das', 'dos', 'e'];
+        return String(nome || '').trim().split(/\s+/).filter(Boolean)
+            .map((parte, indice) => {
+                const baixa = parte.toLocaleLowerCase('pt-BR');
+                if (indice > 0 && minusculas.includes(baixa)) return baixa;
+                return baixa.charAt(0).toLocaleUpperCase('pt-BR') +
+                    baixa.slice(1);
+            }).join(' ');
+    }
+
     function fecharMenuPerfil() {
         if (!menuPerfilHeader) return;
         menuPerfilHeader.hidden = true;
@@ -3170,7 +3117,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function mostrarPerfilHeader(cliente) {
-        const nomeCompleto = cliente.full_name || cliente.nome || '';
+        const nomeCompleto = nomeExibicao(cliente.full_name || cliente.nome || '');
         // Sem nome na API, identifica pelo e-mail real da sessão.
         const identificacao = nomeCompleto || cliente.email || 'Minha conta';
         const primeiroNome = nomeCompleto
