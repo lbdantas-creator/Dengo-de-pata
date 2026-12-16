@@ -28,6 +28,10 @@ const {
     criarRotasServicos,
     criarRotasAdminServicos
 } = require('./routes/servicos');
+const {
+    criarRotasVeterinarios,
+    criarRotasAdminVeterinarios
+} = require('./routes/veterinarios');
 const { criarCotadorFrete } = require('./utils/frete-km');
 
 // buscarJson é injetável para os testes mockarem as APIs externas do
@@ -129,6 +133,10 @@ function criarApp({ pool, enviarEmail, buscarJson }) {
     // Serviços com preços por porte (vitrine pública)
     app.use('/api/servicos', criarRotasServicos({ pool }));
 
+    // Veterinários ativos (vitrine pública, para o cliente escolher
+    // quem atende a consulta e ver o valor de cada um)
+    app.use('/api/veterinarios', criarRotasVeterinarios({ pool }));
+
     // Áreas do dono e do funcionário (agenda, equipe e resumo), mais os
     // pedidos, as entregas e os serviços da Central do lojista
     app.use(
@@ -142,6 +150,10 @@ function criarApp({ pool, enviarEmail, buscarJson }) {
     app.use(
         '/api/admin/servicos',
         criarRotasAdminServicos({ pool, exigirAutenticacao })
+    );
+    app.use(
+        '/api/admin/veterinarios',
+        criarRotasAdminVeterinarios({ pool, exigirAutenticacao })
     );
     app.use('/api/admin', criarRotasAdmin({ pool, exigirAutenticacao }));
 

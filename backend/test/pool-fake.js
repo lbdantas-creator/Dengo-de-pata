@@ -29,6 +29,7 @@ class PoolFake {
         this.itensPedido = [];
         this.areasEntrega = [];
         this.servicos = [];
+        this.veterinarios = [];
         // Linha única de configurações; null simula banco sem a linha
         // (a API usa o padrão: retirada ativa, WhatsApp da dona e
         // frete R$ 8,00 + R$ 1,50/km do Shopping Barra).
@@ -45,7 +46,8 @@ class PoolFake {
             pedidos: 1,
             itensPedido: 1,
             areasEntrega: 1,
-            servicos: 1
+            servicos: 1,
+            veterinarios: 1
         };
     }
 
@@ -494,8 +496,8 @@ class PoolFake {
         }
 
         if (consulta.startsWith('INSERT INTO appointments')) {
-            const [customer_id, pet_id, servico, data_hora, observacoes] =
-                params;
+            const [customer_id, pet_id, servico, data_hora, observacoes,
+                veterinario_id, valor_consulta_centavos] = params;
 
             const conflito = this.agendamentos.some(item =>
                 item.servico === servico &&
@@ -518,6 +520,9 @@ class PoolFake {
                 data_hora,
                 status: 'aguardando_confirmacao',
                 observacoes,
+                veterinario_id: veterinario_id ?? null,
+                valor_consulta_centavos:
+                    valor_consulta_centavos ?? null,
                 created_at: new Date(),
                 updated_at: new Date()
             };
@@ -543,12 +548,21 @@ class PoolFake {
                     const tutor = this.clientes.find(
                         cliente => mesmoId(cliente.id, item.customer_id)
                     );
+                    const veterinario = this.veterinarios.find(
+                        v => mesmoId(v.id, item.veterinario_id)
+                    );
                     return {
                         id: item.id,
                         servico: item.servico,
                         data_hora: item.data_hora,
                         status: item.status,
                         observacoes: item.observacoes,
+                        veterinario_id: item.veterinario_id ?? null,
+                        veterinario_nome: veterinario
+                            ? veterinario.nome
+                            : null,
+                        valor_consulta_centavos:
+                            item.valor_consulta_centavos ?? null,
                         pet_id: pet.id,
                         pet_nome: pet.nome,
                         pet_especie: pet.especie,
@@ -575,8 +589,17 @@ class PoolFake {
                     new Date(b.data_hora) - new Date(a.data_hora))
                 .map(item => {
                     const pet = this.pets.find(p => mesmoId(p.id, item.pet_id));
+                    const veterinario = this.veterinarios.find(
+                        v => mesmoId(v.id, item.veterinario_id)
+                    );
                     return {
                         ...item,
+                        veterinario_id: item.veterinario_id ?? null,
+                        veterinario_nome: veterinario
+                            ? veterinario.nome
+                            : null,
+                        valor_consulta_centavos:
+                            item.valor_consulta_centavos ?? null,
                         pet_nome: pet.nome,
                         pet_especie: pet.especie,
                         pet_foto_url: pet.foto_url ?? null,
@@ -1073,6 +1096,96 @@ class PoolFake {
                     }]
                     : []
             };
+        }
+
+        // ---------- veterinários ----------
+        // A consulta real seleciona só os campos do contrato; o falso
+        // projeta os mesmos, sem created_at/updated_at. Ids voltam
+        // como string, como no pg de verdade.
+        if (consulta.includes('FROM veterinarians') ||
+            consulta.startsWith('INSERT INTO veterinarians') ||
+            consulta.startsWith('UPDATE veterinarians')) {
+            const projetar = veterinario => ({
+                id: veterinario.id,
+                nome: veterinario.nome,
+                especialidade: veterinario.especialidade,
+                valor_consulta_centavos:
+                    veterinario.valor_consulta_centavos,
+                ativo: veterinario.ativo !== false,
+                ordem: veterinario.ordem ?? 0
+            });
+            const ordenados = lista => [...lista]
+                .sort((a, b) =>
+                    (a.ordem ?? 0) - (b.ordem ?? 0) ||
+                    a.nome.localeCompare(b.nome))
+                .map(projetar);
+
+            if (consulta.startsWith('INSERT INTO veterinarians')) {
+                const [nome, especialidade, valor_consulta_centavos,
+                    ativo, ordem] = params;
+
+                const veterinario = {
+                    id: this.novoId('veterinarios'),
+                    nome,
+                    especialidade,
+                    valor_consulta_centavos,
+                    ativo,
+                    ordem,
+                    created_at: new Date(),
+                    updated_at: new Date()
+                };
+                this.veterinarios.push(veterinario);
+
+                return { rows: [projetar(veterinario)] };
+            }
+
+            // Editar e desativar (DELETE vira ativo = FALSE).
+            if (consulta.startsWith('UPDATE veterinarians')) {
+                const [id] = params;
+                const veterinario = this.veterinarios.find(
+                    item => mesmoId(item.id, id)
+                );
+
+                if (!veterinario) {
+                    return { rows: [] };
+                }
+
+                this.aplicarUpdate(veterinario, consulta, params, 2);
+                return { rows: [projetar(veterinario)] };
+            }
+
+            // Um veterinário pelo id (escolha na consulta).
+            if (consulta.includes('WHERE id = $1')) {
+                const [id] = params;
+                const veterinario = this.veterinarios.find(
+                    item => mesmoId(item.id, id)
+                );
+                return {
+                    rows: veterinario ? [projetar(veterinario)] : []
+                };
+            }
+
+            // Existe veterinário ativo? (consulta sem escolha)
+            if (consulta.includes('LIMIT 1')) {
+                const ativo = this.veterinarios.find(
+                    item => item.ativo !== false
+                );
+                return { rows: ativo ? [{ id: ativo.id }] : [] };
+            }
+
+            // Vitrine pública: só ativos.
+            if (consulta.includes('WHERE ativo = TRUE')) {
+                return {
+                    rows: ordenados(
+                        this.veterinarios.filter(
+                            item => item.ativo !== false
+                        )
+                    )
+                };
+            }
+
+            // Equipe: todos, na mesma ordem.
+            return { rows: ordenados(this.veterinarios) };
         }
 
         // ---------- serviços com preços por porte ----------

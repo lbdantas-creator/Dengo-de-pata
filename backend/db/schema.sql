@@ -172,6 +172,33 @@ CREATE INDEX IF NOT EXISTS pets_customer_id_idx
     ON pets (customer_id);
 
 -- ==========================================================
+-- Veterinários
+-- ==========================================================
+-- Cadastrados pela dona (nome, especialidade e valor da consulta de
+-- cada um). O cliente escolhe o veterinário ao agendar uma Consulta
+-- veterinária; desativado (ativo = FALSE) some da lista de escolha,
+-- mas a linha continua para o histórico de consultas apontar para
+-- ele. Nenhum veterinário vem semeado: quem cadastra é a dona.
+CREATE TABLE IF NOT EXISTS veterinarians (
+    id                      BIGSERIAL PRIMARY KEY,
+    nome                    VARCHAR(120) NOT NULL,
+    especialidade           VARCHAR(120) NOT NULL,
+    -- Valor da consulta em centavos (15000 = R$ 150,00), para não
+    -- ter erro de arredondamento de ponto flutuante com dinheiro.
+    valor_consulta_centavos INTEGER NOT NULL
+        CHECK (valor_consulta_centavos > 0),
+    ativo                   BOOLEAN NOT NULL DEFAULT TRUE,
+    -- Posição na lista de escolha (menor aparece primeiro).
+    ordem                   INTEGER NOT NULL DEFAULT 0,
+    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Acelera a vitrine pública (ativos, na ordem de exibição).
+CREATE INDEX IF NOT EXISTS veterinarians_ativo_ordem_idx
+    ON veterinarians (ativo, ordem, nome);
+
+-- ==========================================================
 -- Agendamentos
 -- ==========================================================
 -- A tabela se chama appointments (inglês, como customers), mas a API
@@ -180,7 +207,10 @@ CREATE INDEX IF NOT EXISTS pets_customer_id_idx
 --
 -- Regras: segunda a sábado, inícios de hora em hora das 08:00 às 17:00
 -- em America/Bahia (validado na API, que conhece o fuso), um agendamento
--- ativo por serviço/horário (índice único parcial abaixo).
+-- ativo por serviço/horário (índice único parcial abaixo). Consulta
+-- veterinária guarda o veterinário escolhido e uma foto do valor dele
+-- na hora de agendar (veterinario_id/valor_consulta_centavos, NULL nos
+-- outros serviços e em consulta sem veterinário ativo cadastrado).
 CREATE TABLE IF NOT EXISTS appointments (
     id          BIGSERIAL PRIMARY KEY,
     customer_id BIGINT NOT NULL
@@ -207,6 +237,13 @@ CREATE TABLE IF NOT EXISTS appointments (
             'cancelado'
         )),
     observacoes VARCHAR(500),
+    veterinario_id BIGINT
+        CONSTRAINT appointments_veterinario_id_fkey
+        REFERENCES veterinarians (id) ON DELETE SET NULL,
+    valor_consulta_centavos INTEGER
+        CONSTRAINT appointments_valor_consulta_centavos_check
+        CHECK (valor_consulta_centavos IS NULL
+               OR valor_consulta_centavos > 0),
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -226,6 +263,9 @@ CREATE INDEX IF NOT EXISTS appointments_data_hora_idx
 
 CREATE INDEX IF NOT EXISTS appointments_status_idx
     ON appointments (status);
+
+CREATE INDEX IF NOT EXISTS appointments_veterinario_id_idx
+    ON appointments (veterinario_id);
 
 -- ==========================================================
 -- Produtos da loja

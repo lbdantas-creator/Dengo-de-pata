@@ -84,6 +84,9 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                     appointments.data_hora,
                     appointments.status,
                     appointments.observacoes,
+                    appointments.veterinario_id,
+                    appointments.valor_consulta_centavos,
+                    veterinarians.nome AS veterinario_nome,
                     pets.id AS pet_id,
                     pets.nome AS pet_nome,
                     pets.especie AS pet_especie,
@@ -98,6 +101,8 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                  INNER JOIN pets ON pets.id = appointments.pet_id
                  INNER JOIN customers
                     ON customers.id = appointments.customer_id
+                 LEFT JOIN veterinarians
+                    ON veterinarians.id = appointments.veterinario_id
                  WHERE ($1::text IS NULL OR appointments.status = $1)
                    AND ($2::timestamptz IS NULL OR
                         (appointments.data_hora >= $2 AND
@@ -116,6 +121,10 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                 data_hora: linha.data_hora,
                 status: linha.status,
                 observacoes: linha.observacoes,
+                veterinario_id: linha.veterinario_id ?? null,
+                veterinario_nome: linha.veterinario_nome ?? null,
+                valor_consulta_centavos:
+                    linha.valor_consulta_centavos ?? null,
                 pet: {
                     id: linha.pet_id,
                     nome: linha.pet_nome,
@@ -199,6 +208,7 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                      WHERE id = $1 AND status = $3
                      RETURNING id, pet_id, customer_id, servico,
                                data_hora, status, observacoes,
+                               veterinario_id, valor_consulta_centavos,
                                created_at, updated_at`,
                     [id, novoStatus, statusAtual]
                 );
