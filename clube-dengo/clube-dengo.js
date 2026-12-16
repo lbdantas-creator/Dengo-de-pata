@@ -323,7 +323,6 @@ function updatePointsDisplay() {
    As seções principais são:
    - Início
    - Pets
-   - Consultas veterinárias
    - Agenda
    - Pontos
    - Perfil
@@ -365,14 +364,8 @@ function navigateToSection(sectionId) {
     updateNavigation(sectionId);
 
 
-    if (sectionId === "agenda" || sectionId === "inicio" ||
-        sectionId === "consultas") {
+    if (sectionId === "agenda" || sectionId === "inicio") {
         carregarAgendaClube();
-    }
-
-    if (sectionId === "notificacoes") {
-        carregarPreferenciasComunicacao();
-        carregarNotificacoesClube({ marcarAoAbrir: true });
     }
 
     // Leva o cliente ao início da página depois da troca de seção.
@@ -380,6 +373,11 @@ function navigateToSection(sectionId) {
         top: 0,
         behavior: "smooth"
     });
+
+    // Abrir o coração busca as notificações e marca todas como lidas.
+    if (sectionId === "notificacoes") {
+        carregarNotificacoesClube({ marcarAoAbrir: true });
+    }
 }
 
 
@@ -389,6 +387,7 @@ function navigateToSection(sectionId) {
    Algumas seções pertencem a uma opção principal do menu.
 
    Por exemplo:
+   - Consultas pertence à Agenda.
    - Compras pertence ao Perfil.
    - Meu Clube pertence ao Perfil.
    - Notificações pertence ao Perfil.
@@ -403,7 +402,7 @@ function updateNavigation(sectionId) {
         inicio: "inicio",
         pets: "pets",
         agenda: "agenda",
-        consultas: "consultas",
+        consultas: "agenda",
         pontos: "pontos",
         perfil: "perfil",
         "meus-dados": "perfil",
@@ -1959,305 +1958,30 @@ if (deleteAccountButton) {
 
 
 /* =========================================================
-   20. PREFERÊNCIAS DE COMUNICAÇÃO
+   20. PREFERÊNCIAS DE NOTIFICAÇÃO
 
-   O cliente escolhe se quer receber ofertas por e-mail
-   e/ou por WhatsApp quando houver campanhas. A escolha
-   fica guardada na conta dele (opt-in: o padrão é
-   desligado) e ainda não gera nenhum envio.
+   O cliente poderá escolher como deseja receber notificações
+   de divulgação e ofertas.
 
-   Contrato com o backend:
-   - GET /api/preferencias-comunicacao
-     -> { preferencias: { ofertas_email, ofertas_whatsapp } }
-   - PATCH /api/preferencias-comunicacao
-     corpo { ofertas_email, ofertas_whatsapp }
-     -> mesma resposta
+   As comunicações importantes sobre compras, pagamentos e
+   agendamentos deverão ser tratadas separadamente das
+   mensagens promocionais.
 
-   Enquanto as preferências salvas não chegam, as caixas
-   ficam desativadas e indeterminadas: a tela não finge
-   um valor que ainda não conhece. Sem sessão (401), a
-   tela pede o login com o caminho para entrar.
+   O botão abaixo ainda não salva as preferências no servidor.
 ========================================================= */
-
-const emailPromotions = document.getElementById("emailPromotions");
-
-const whatsappPromotions = document.getElementById(
-    "whatsappPromotions"
-);
 
 const saveNotificationPreferences = document.getElementById(
     "saveNotificationPreferences"
 );
 
-const retryNotificationPreferences = document.getElementById(
-    "retryNotificationPreferences"
-);
-
-const notificationPreferencesLogin = document.getElementById(
-    "notificationPreferencesLogin"
-);
-
-const notificationPreferencesStatus = document.getElementById(
-    "notificationPreferencesStatus"
-);
-
-let preferenciasComunicacaoCarregadas = false;
-let preferenciasComunicacaoCarregando = false;
-let preferenciasComunicacaoSalvando = false;
-
-function mostrarStatusPreferencias(mensagem, tipo) {
-
-    if (!notificationPreferencesStatus) {
-        return;
-    }
-
-    notificationPreferencesStatus.textContent = mensagem;
-    notificationPreferencesStatus.dataset.tipo = tipo || "info";
-}
-
-function definirControlesPreferencias(habilitados) {
-
-    [emailPromotions, whatsappPromotions].forEach(caixa => {
-
-        if (caixa) {
-            caixa.disabled = !habilitados;
-        }
-    });
-
-    if (saveNotificationPreferences) {
-        saveNotificationPreferences.disabled = !habilitados;
-    }
-}
-
-function mostrarAcoesPreferencias(mostrarLogin, mostrarTentarDeNovo) {
-
-    if (notificationPreferencesLogin) {
-        notificationPreferencesLogin.hidden = !mostrarLogin;
-    }
-
-    if (retryNotificationPreferences) {
-        retryNotificationPreferences.hidden = !mostrarTentarDeNovo;
-    }
-}
-
-/* Aplica na tela o que o servidor devolveu. Só aceita o
-   formato do contrato; qualquer outra coisa é erro, para
-   não mostrar uma preferência inventada. */
-function aplicarPreferenciasComunicacao(dados) {
-
-    const preferencias = dados && dados.preferencias;
-
-    if (
-        !preferencias ||
-        typeof preferencias.ofertas_email !== "boolean" ||
-        typeof preferencias.ofertas_whatsapp !== "boolean"
-    ) {
-        throw new Error("Resposta de preferências inesperada.");
-    }
-
-    if (emailPromotions) {
-        emailPromotions.checked = preferencias.ofertas_email;
-        emailPromotions.indeterminate = false;
-    }
-
-    if (whatsappPromotions) {
-        whatsappPromotions.checked = preferencias.ofertas_whatsapp;
-        whatsappPromotions.indeterminate = false;
-    }
-}
-
-function pedirLoginPreferencias() {
-
-    preferenciasComunicacaoCarregadas = false;
-    definirControlesPreferencias(false);
-    if (emailPromotions) {
-        emailPromotions.indeterminate = true;
-    }
-    if (whatsappPromotions) {
-        whatsappPromotions.indeterminate = true;
-    }
-    mostrarAcoesPreferencias(true, true);
-    mostrarStatusPreferencias(
-        "Entre na sua conta para ver e salvar suas " +
-        "preferências de comunicação.",
-        "erro"
-    );
-}
-
-async function carregarPreferenciasComunicacao() {
-
-    if (
-        preferenciasComunicacaoCarregadas ||
-        preferenciasComunicacaoCarregando ||
-        preferenciasComunicacaoSalvando ||
-        !emailPromotions ||
-        !whatsappPromotions
-    ) {
-        return;
-    }
-
-    preferenciasComunicacaoCarregando = true;
-    definirControlesPreferencias(false);
-    mostrarAcoesPreferencias(false, false);
-    emailPromotions.indeterminate = true;
-    whatsappPromotions.indeterminate = true;
-    mostrarStatusPreferencias(
-        "Carregando suas preferências...",
-        "info"
-    );
-
-    try {
-
-        const resposta = await fetch(
-            API_BASE_URL_CLUBE + "/api/preferencias-comunicacao",
-            {
-                method: "GET",
-                credentials: "include",
-                headers: { "Accept": "application/json" }
-            }
-        );
-
-        if (resposta.status === 401) {
-            pedirLoginPreferencias();
-            return;
-        }
-
-        if (!resposta.ok) {
-            throw new Error(
-                "Não foi possível carregar as preferências."
-            );
-        }
-
-        aplicarPreferenciasComunicacao(await resposta.json());
-
-        preferenciasComunicacaoCarregadas = true;
-        definirControlesPreferencias(true);
-        mostrarAcoesPreferencias(false, false);
-        mostrarStatusPreferencias(
-            "Estas são as preferências guardadas na sua conta.",
-            "info"
-        );
-
-    } catch (erro) {
-
-        console.error(
-            "Erro ao carregar preferências de comunicação:",
-            erro
-        );
-
-        preferenciasComunicacaoCarregadas = false;
-        definirControlesPreferencias(false);
-        mostrarAcoesPreferencias(false, true);
-        mostrarStatusPreferencias(
-            "Não foi possível carregar suas preferências agora. " +
-            "Nada foi alterado; tente de novo.",
-            "erro"
-        );
-
-    } finally {
-
-        preferenciasComunicacaoCarregando = false;
-    }
-}
-
-async function salvarPreferenciasComunicacao() {
-
-    if (
-        !preferenciasComunicacaoCarregadas ||
-        preferenciasComunicacaoSalvando ||
-        !emailPromotions ||
-        !whatsappPromotions ||
-        !saveNotificationPreferences
-    ) {
-        return;
-    }
-
-    preferenciasComunicacaoSalvando = true;
-    definirControlesPreferencias(false);
-    mostrarAcoesPreferencias(false, false);
-    saveNotificationPreferences.textContent = "Salvando...";
-    mostrarStatusPreferencias(
-        "Salvando suas preferências...",
-        "info"
-    );
-
-    try {
-
-        const resposta = await fetch(
-            API_BASE_URL_CLUBE + "/api/preferencias-comunicacao",
-            {
-                method: "PATCH",
-                credentials: "include",
-                headers: {
-                    "Accept": "application/json",
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                    ofertas_email: emailPromotions.checked,
-                    ofertas_whatsapp: whatsappPromotions.checked
-                })
-            }
-        );
-
-        if (resposta.status === 401) {
-            pedirLoginPreferencias();
-            return;
-        }
-
-        if (!resposta.ok) {
-            throw new Error(
-                "Não foi possível salvar as preferências."
-            );
-        }
-
-        /* Mostra o que o servidor confirmou, não só o que
-           foi clicado. */
-        aplicarPreferenciasComunicacao(await resposta.json());
-
-        definirControlesPreferencias(true);
-        mostrarStatusPreferencias(
-            "Preferências salvas. Elas ficam guardadas para " +
-            "quando houver campanhas de ofertas.",
-            "sucesso"
-        );
-
-    } catch (erro) {
-
-        console.error(
-            "Erro ao salvar preferências de comunicação:",
-            erro
-        );
-
-        definirControlesPreferencias(true);
-        mostrarStatusPreferencias(
-            "Não foi possível salvar suas preferências agora. " +
-            "Suas preferências anteriores continuam valendo; " +
-            "tente de novo.",
-            "erro"
-        );
-
-    } finally {
-
-        preferenciasComunicacaoSalvando = false;
-        saveNotificationPreferences.textContent =
-            "Salvar preferências";
-    }
-}
 
 if (saveNotificationPreferences) {
 
-    saveNotificationPreferences.addEventListener(
-        "click",
-        salvarPreferenciasComunicacao
-    );
-}
+    saveNotificationPreferences.addEventListener("click", () => {
 
-if (retryNotificationPreferences) {
-
-    retryNotificationPreferences.addEventListener("click", () => {
-
-        preferenciasComunicacaoCarregadas = false;
-        carregarPreferenciasComunicacao();
+        alert(
+            "As preferências de notificação ainda não foram salvas. Essa função será conectada ao backend."
+        );
     });
 }
 
@@ -2359,8 +2083,7 @@ const areaPerfilTeleconsulta = document.getElementById(
 
 let veterinariosReaisClube = null; // null = ainda não carregou
 let veterinarioConsultaId = null;
-let modalidadeConsultaClube = "presencial";
-let modalidadeAbaConsultaClube = "presencial";
+let modalidadeConsultaClube = null;
 let horarioConsultaClube = null;
 let consultaDisponibilidadeClube = 0;
 
@@ -2369,30 +2092,13 @@ function veterinariosExibidosClube() {
     return veterinariosReaisClube || [];
 }
 
-function veterinarioAtendeModalidadeClube(veterinario, modalidade) {
-    const cadastrada = modalidadeVeterinarioClube(veterinario);
-    return cadastrada === "ambos" || cadastrada === modalidade;
-}
-
-function veterinariosDaAbaConsultaClube() {
-    return veterinariosExibidosClube().filter(veterinario =>
-        veterinarioAtendeModalidadeClube(
-            veterinario, modalidadeAbaConsultaClube));
-}
-
 function avisoVeterinariosClube() {
     const aviso = document.createElement("p");
     aviso.className = "veterinarios-vazio";
     aviso.textContent = veterinariosReaisClube === null
         ? "Carregando veterinários da loja…"
-        : veterinariosReaisClube.length
-            ? "Nenhum veterinário atende por " +
-              (modalidadeAbaConsultaClube === "teleconsulta"
-                  ? "teleconsulta" : "presencial") +
-              " no momento. Escolha a outra modalidade ou fale " +
-              "com a loja pelo WhatsApp."
-            : "Nenhum veterinário cadastrado no momento. " +
-              "Fale com a loja pelo WhatsApp para saber sobre consultas.";
+        : "Nenhum veterinário cadastrado no momento. " +
+          "Fale com a loja pelo WhatsApp para saber sobre consultas.";
     return aviso;
 }
 
@@ -2562,7 +2268,7 @@ function createVeterinarianCard(veterinario) {
 function renderVeterinarians() {
     if (veterinariansList) {
         veterinariansList.replaceChildren();
-        const exibidos = veterinariosDaAbaConsultaClube();
+        const exibidos = veterinariosExibidosClube();
         if (!exibidos.length) {
             veterinariansList.appendChild(avisoVeterinariosClube());
         }
@@ -2718,13 +2424,11 @@ function preencherEscolhaVeterinarioConsulta() {
         consultationVeterinarian.disabled = true;
         return;
     }
-    if (!veterinariosDaAbaConsultaClube().length) {
+    if (!veterinariosReaisClube.length) {
         const opcao = document.createElement("option");
         opcao.value = "";
         opcao.textContent =
-            veterinariosReaisClube.length
-            ? "Nenhum veterinário nesta modalidade"
-            : "A loja confirma quem vai atender seu pet";
+            "A loja confirma quem vai atender seu pet";
         consultationVeterinarian.appendChild(opcao);
         consultationVeterinarian.disabled = true;
         return;
@@ -2734,7 +2438,7 @@ function preencherEscolhaVeterinarioConsulta() {
     placeholder.value = "";
     placeholder.textContent = "Escolha o veterinário";
     consultationVeterinarian.appendChild(placeholder);
-    veterinariosDaAbaConsultaClube().forEach(veterinario => {
+    veterinariosReaisClube.forEach(veterinario => {
         const opcao = document.createElement("option");
         opcao.value = String(veterinario.id);
         const valor = formatarValorClube(
@@ -2779,8 +2483,9 @@ function atualizarValorConsultaClube() {
         texto = formatarValorClube(
             veterinario.valor_consulta_centavos) ||
             "A confirmar pela loja";
-    } else if (veterinariosDaAbaConsultaClube().length) {
-        const valores = veterinariosDaAbaConsultaClube()
+    } else if (veterinariosReaisClube &&
+        veterinariosReaisClube.length) {
+        const valores = veterinariosReaisClube
             .map(item => Number(item.valor_consulta_centavos))
             .filter(valor => Number.isFinite(valor) && valor > 0);
         texto = valores.length
@@ -2920,7 +2625,7 @@ async function atualizarHorariosConsultaClube() {
 function abrirAgendamentoConsulta(veterinarioId) {
     if (veterinarioId !== null && veterinarioId !== undefined) {
         veterinarioConsultaId = veterinarioId;
-        modalidadeConsultaClube = modalidadeAbaConsultaClube;
+        modalidadeConsultaClube = null;
         horarioConsultaClube = null;
     }
     preencherEscolhaVeterinarioConsulta();
@@ -2963,47 +2668,10 @@ async function carregarVeterinariosClube() {
     atualizarHorariosConsultaClube();
 }
 
-function sincronizarAbaModalidadeConsultaClube() {
-    document.querySelectorAll(
-        'input[name="consultationTabModality"]').forEach(radio => {
-        radio.checked = radio.value === modalidadeAbaConsultaClube;
-        radio.closest(".consultation-modality-option")
-            ?.classList.toggle("selecionado", radio.checked);
-    });
-    const nota = document.getElementById("consultationModalityNote");
-    if (nota) {
-        nota.textContent = modalidadeAbaConsultaClube === "teleconsulta"
-            ? "Mostrando só quem atende por teleconsulta."
-            : "Mostrando só quem atende presencialmente na loja.";
-    }
-}
-
-document.querySelectorAll(
-    'input[name="consultationTabModality"]').forEach(radio => {
-    radio.addEventListener("change", () => {
-        if (!radio.checked) return;
-        modalidadeAbaConsultaClube = radio.value;
-        modalidadeConsultaClube = radio.value;
-        const selecionado = veterinarioRealSelecionadoClube();
-        if (selecionado && !veterinarioAtendeModalidadeClube(
-            selecionado, modalidadeAbaConsultaClube)) {
-            veterinarioConsultaId = null;
-            horarioConsultaClube = null;
-            if (veterinarianProfile) veterinarianProfile.hidden = true;
-        }
-        sincronizarAbaModalidadeConsultaClube();
-        renderVeterinarians();
-        renderizarModalidadeConsultaClube();
-        atualizarValorConsultaClube();
-        atualizarHorariosConsultaClube();
-    });
-});
-sincronizarAbaModalidadeConsultaClube();
-
 if (consultationVeterinarian) {
     consultationVeterinarian.addEventListener("change", () => {
         veterinarioConsultaId = consultationVeterinarian.value || null;
-        modalidadeConsultaClube = modalidadeAbaConsultaClube;
+        modalidadeConsultaClube = null;
         horarioConsultaClube = null;
         renderizarModalidadeConsultaClube();
         atualizarValorConsultaClube();
@@ -3015,9 +2683,6 @@ if (consultationModality) {
     consultationModality.addEventListener("change", evento => {
         if (evento.target.name !== "consultationModalityChoice") return;
         modalidadeConsultaClube = evento.target.value;
-        modalidadeAbaConsultaClube = evento.target.value;
-        sincronizarAbaModalidadeConsultaClube();
-        renderVeterinarians();
         renderizarModalidadeConsultaClube();
         atualizarValorConsultaClube();
     });
@@ -3326,35 +2991,7 @@ function preencherFiltrosAgendaClube() {
     }
 }
 
-function renderizarSuasConsultasClube() {
-    const lista = document.getElementById("consultationAppointments");
-    if (!lista) return;
-    if (estadoAgendaClube === "carregando") {
-        lista.replaceChildren(
-            mensagemAgendaClube("Carregando suas consultas…"));
-        return;
-    }
-    if (estadoAgendaClube === "deslogado") {
-        lista.replaceChildren(mensagemAgendaClube(
-            "Entre na sua conta para ver suas consultas."));
-        return;
-    }
-    if (estadoAgendaClube === "erro") {
-        lista.replaceChildren(mensagemAgendaClube(
-            "Não foi possível carregar suas consultas agora. " +
-            "Isso não quer dizer que você não tenha consulta.", true));
-        return;
-    }
-    const consultas = ordenarAgendamentosClube(agendamentosClube)
-        .filter(a => /consulta/i.test(a.servico || ""));
-    lista.replaceChildren(...(consultas.length
-        ? consultas.map(criarCartaoAgendamentoClube)
-        : [mensagemAgendaClube(
-            "Você ainda não tem consultas agendadas.")]));
-}
-
 function renderizarAgendaClube() {
-    renderizarSuasConsultasClube();
     const lista = document.getElementById("appointmentsList");
     const previa = document.getElementById("homeAppointments");
 
