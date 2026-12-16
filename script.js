@@ -3456,8 +3456,14 @@ function obterDadosAgendamento() {
     const veterinario = consulta
         ? veterinarioSelecionadoAgendamento() : null;
 
+    const tutor = sessaoAgendamento &&
+        sessaoAgendamento.cliente &&
+        sessaoAgendamento.cliente.full_name
+        ? sessaoAgendamento.cliente.full_name : null;
+
     return [
         ['Serviço', servicoEscolhido],
+        ...(tutor ? [['Tutor', tutor]] : []),
         ...(veterinario ? [[
             'Veterinário',
             nomeVeterinarioExibicao(veterinario.nome) +
@@ -3765,7 +3771,8 @@ botaoConfirmarAgendamento.addEventListener('click', async () => {
             };
         }
 
-        // Sucesso: resumo com status e WhatsApp opcional por clique.
+        // Sucesso: resumo com status e botão de enviar o resumo
+        // para o WhatsApp da loja (é o clique que avisa a loja).
         // Veterinário e valor valem os que o servidor gravou.
         const agendamento = corpo.agendamento || {};
         const dadosSucesso = dados.map(([titulo, valor]) => {
