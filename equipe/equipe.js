@@ -52,7 +52,9 @@
 //     preco_fixo_centavos, a_partir_de, cobrado_por
 //     ('atendimento'|'diaria'|'sessao'), especie
 //     ('caes'|'gatos'|'caes_e_gatos'), duracao_min, ativo,
-//     ordem }  (preço de porte null = não atende o porte)
+//     ordem, imagem_url }  (preço de porte null = não atende
+//     o porte; imagem_url null, URL https ou data URL
+//     jpeg/png/webp de até ~400 mil caracteres)
 //   GET    /api/admin/veterinarios  (dono + funcionário)
 //   POST   /api/admin/veterinarios  (só dono; funcionário 403)
 //   PATCH  /api/admin/veterinarios/:id (só dono; funcionário 403)
@@ -1610,6 +1612,108 @@
         ['preco_fixo_centavos', 'servico-preco-fixo']
     ];
 
+    // ----- Foto do serviço (só proprietário) -----
+    // Foto carregada fica aqui como data URL comprimida; a
+    // URL https digitada fica no campo. Ao salvar, vale a
+    // URL se houver, senão a foto carregada, senão null
+    // (sem foto / foto removida).
+    let fotoServicoAtual = null;
+
+    const PATA_SERVICO_EQUIPE_SVG = '<svg class="icone-svg" viewBox="0 0 24 24" ' +
+        'fill="currentColor" aria-hidden="true" focusable="false">' +
+        '<circle cx="5.5" cy="10" r="2.2"/><circle cx="9.5" cy="5.8" r="2.4"/>' +
+        '<circle cx="14.5" cy="5.8" r="2.4"/><circle cx="18.5" cy="10" r="2.2"/>' +
+        '<path d="M12 11.5c3.2 0 5.8 2.6 5.8 5.2 0 1.9-1.5 3.1-3.4 3.1' +
+        '-.9 0-1.5-.3-2.4-.3s-1.5.3-2.4.3c-1.9 0-3.4-1.2-3.4-3.1' +
+        '0-2.6 2.6-5.2 5.8-5.2z"/></svg>';
+
+    // Só https ou data URL de imagem dentro do limite do
+    // backend; qualquer outra coisa nunca vira src nem é
+    // enviada (javascript:, data:text etc. ficam de fora).
+    function imagemServicoValida(valor) {
+        if (typeof valor !== 'string') return null;
+        const limpo = valor.trim();
+        if (!limpo || limpo.length > 400000) return null;
+        if (/[\s<>"'`]/.test(limpo)) return null;
+        if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(limpo)) {
+            return limpo;
+        }
+        try {
+            const analisada = new URL(limpo);
+            return analisada.protocol === 'https:' ? limpo : null;
+        } catch (erro) {
+            return null;
+        }
+    }
+
+    function fotoServicoEscolhida() {
+        const campoUrl = document.getElementById('servico-imagem-url');
+        const url = campoUrl ? campoUrl.value.trim() : '';
+        if (url) return imagemServicoValida(url);
+        return imagemServicoValida(fotoServicoAtual);
+    }
+
+    function atualizarPreviaFotoServico() {
+        const previa = document.getElementById('servico-foto-previa');
+        if (!previa) return;
+        const foto = fotoServicoEscolhida();
+        previa.replaceChildren();
+        if (foto) {
+            const imagem = document.createElement('img');
+            imagem.src = foto;
+            const nome = document.getElementById('servico-nome');
+            imagem.alt = 'Foto do serviço' +
+                (nome && nome.value.trim() ? ' ' + nome.value.trim() : '');
+            previa.appendChild(imagem);
+        } else {
+            previa.innerHTML = PATA_SERVICO_EQUIPE_SVG;
+        }
+        const carregar = document.getElementById('botao-carregar-foto-servico');
+        if (carregar) {
+            carregar.textContent = foto ? 'Trocar foto' : 'Carregar foto';
+        }
+        const remover = document.getElementById('botao-remover-foto-servico');
+        const campoUrl = document.getElementById('servico-imagem-url');
+        if (remover) {
+            remover.hidden = !foto &&
+                !(campoUrl && campoUrl.value.trim()) && !fotoServicoAtual;
+        }
+    }
+
+    function mostrarErroFotoServico(mensagem) {
+        const erro = document.getElementById('servico-foto-erro');
+        if (erro) erro.textContent = mensagem || '';
+    }
+
+    // Igual à foto do pet: lado maior ~512px, JPEG, reduzindo
+    // até caber no limite que o backend aceita.
+    async function comprimirFotoServico(arquivo) {
+        const bitmap = await createImageBitmap(arquivo);
+        let lado = 512;
+        let qualidade = 0.82;
+        let dataUrl = '';
+        try {
+            for (let tentativa = 0; tentativa < 6; tentativa++) {
+                const escala = Math.min(1, lado / Math.max(bitmap.width, bitmap.height));
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.max(1, Math.round(bitmap.width * escala));
+                canvas.height = Math.max(1, Math.round(bitmap.height * escala));
+                canvas.getContext('2d').drawImage(
+                    bitmap, 0, 0, canvas.width, canvas.height);
+                dataUrl = canvas.toDataURL('image/jpeg', qualidade);
+                if (dataUrl.length <= 380 * 1024) break;
+                lado = Math.round(lado * 0.75);
+                qualidade = Math.max(0.5, qualidade - 0.12);
+            }
+        } finally {
+            if (bitmap.close) bitmap.close();
+        }
+        if (!imagemServicoValida(dataUrl)) {
+            throw new Error('foto grande demais');
+        }
+        return dataUrl;
+    }
+
     function limparFormularioServico() {
         const formulario = document.getElementById('formulario-servico');
         if (!formulario) return;
@@ -1620,6 +1724,9 @@
         document.getElementById('botao-salvar-servico').textContent = 'Salvar serviço';
         document.getElementById('servico-ativo').checked = true;
         document.getElementById('servico-retorno').textContent = '';
+        fotoServicoAtual = null;
+        mostrarErroFotoServico('');
+        atualizarPreviaFotoServico();
     }
 
     function preencherFormularioServico(servico) {
@@ -1644,6 +1751,16 @@
         document.getElementById('servico-ativo').checked = servico.ativo !== false;
         document.getElementById('servico-retorno').textContent = '';
         document.getElementById('botao-salvar-servico').textContent = 'Salvar serviço';
+        // Foto existente pré-preenche a prévia: data URL fica
+        // guardada; URL https volta para o campo. Valor fora
+        // do contrato é ignorado (não vira src nem reenvia).
+        const fotoExistente = imagemServicoValida(servico.imagem_url);
+        fotoServicoAtual = fotoExistente &&
+            fotoExistente.startsWith('data:image/') ? fotoExistente : null;
+        document.getElementById('servico-imagem-url').value =
+            fotoExistente && !fotoServicoAtual ? fotoExistente : '';
+        mostrarErroFotoServico('');
+        atualizarPreviaFotoServico();
         formulario.scrollIntoView({ behavior: 'smooth', block: 'start' });
         document.getElementById('servico-nome').focus();
     }
@@ -1658,6 +1775,39 @@
         });
         document.getElementById('botao-cancelar-servico')
             .addEventListener('click', limparFormularioServico);
+
+        const arquivoFotoServico =
+            document.getElementById('servico-foto-arquivo');
+        document.getElementById('botao-carregar-foto-servico')
+            .addEventListener('click', () => arquivoFotoServico.click());
+        arquivoFotoServico.addEventListener('change', async () => {
+            const escolhido = arquivoFotoServico.files &&
+                arquivoFotoServico.files[0];
+            arquivoFotoServico.value = '';
+            if (!escolhido) return;
+            mostrarErroFotoServico('');
+            try {
+                fotoServicoAtual = await comprimirFotoServico(escolhido);
+                document.getElementById('servico-imagem-url').value = '';
+                atualizarPreviaFotoServico();
+            } catch (erro) {
+                // Mantém foto/URL anteriores e o restante digitado.
+                mostrarErroFotoServico(
+                    'Não foi possível usar esta foto. Tente outra ' +
+                    'imagem JPEG, PNG ou WebP.');
+                atualizarPreviaFotoServico();
+            }
+        });
+        document.getElementById('botao-remover-foto-servico')
+            .addEventListener('click', () => {
+                fotoServicoAtual = null;
+                document.getElementById('servico-imagem-url').value = '';
+                mostrarErroFotoServico('');
+                atualizarPreviaFotoServico();
+            });
+        document.getElementById('servico-imagem-url')
+            .addEventListener('input', atualizarPreviaFotoServico);
+        atualizarPreviaFotoServico();
 
         formularioServico.addEventListener('submit', async evento => {
             evento.preventDefault();
@@ -1706,6 +1856,18 @@
                 return;
             }
             dados.duracao_min = duracao;
+
+            const urlFoto = document.getElementById('servico-imagem-url')
+                .value.trim();
+            if (urlFoto && !imagemServicoValida(urlFoto)) {
+                retorno.textContent =
+                    'A URL da foto precisa ser um endereço https válido, ' +
+                    'ou deixe o campo em branco.';
+                document.getElementById('servico-imagem-url').focus();
+                return;
+            }
+            // null remove a foto; erro da API mantém tudo como está.
+            dados.imagem_url = fotoServicoEscolhida();
 
             const id = document.getElementById('servico-id').value;
             const botaoSalvar = document.getElementById('botao-salvar-servico');

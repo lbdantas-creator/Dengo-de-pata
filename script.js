@@ -168,6 +168,25 @@ const PATA_SERVICO_SVG = '<svg class="icone-svg" viewBox="0 0 24 24" ' +
     '-.9 0-1.5-.3-2.4-.3s-1.5.3-2.4.3c-1.9 0-3.4-1.2-3.4-3.1' +
     '0-2.6 2.6-5.2 5.8-5.2z"/></svg>';
 
+/* Foto do serviço cadastrada na Central: só URL https ou
+   data URL jpeg/png/webp dentro do limite vira src.
+   javascript:, data:text e afins nunca entram no cartão. */
+function imagemServicoValida(valor) {
+    if (typeof valor !== 'string') return null;
+    const limpo = valor.trim();
+    if (!limpo || limpo.length > 400000) return null;
+    if (/[\s<>"'`]/.test(limpo)) return null;
+    if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(limpo)) {
+        return limpo;
+    }
+    try {
+        const analisada = new URL(limpo);
+        return analisada.protocol === 'https:' ? limpo : null;
+    } catch (erro) {
+        return null;
+    }
+}
+
 function mostrarServicoUniverso(indice) {
     if (!listaServicos || !destaqueServico) return;
     const servico = servicosUniverso[indice];
@@ -217,10 +236,22 @@ function mostrarServicoUniverso(indice) {
        preço vêm da API e entram como texto, nunca como HTML. */
     destaqueServico.replaceChildren();
 
-    const imagem = document.createElement('div');
-    imagem.className = 'imagem-servico-novo';
-    imagem.innerHTML = PATA_SERVICO_SVG;
-    destaqueServico.appendChild(imagem);
+    /* Com foto válida, ela ocupa o mesmo lugar da foto dos
+       cartões fixos; sem foto, fica a patinha da loja. */
+    const fotoServico = imagemServicoValida(servico.imagem_url);
+    if (fotoServico) {
+        const imagem = document.createElement('img');
+        imagem.className = 'foto-servico-novo';
+        imagem.src = fotoServico;
+        imagem.alt = 'Foto do serviço ' + servico.nome;
+        imagem.loading = 'lazy';
+        destaqueServico.appendChild(imagem);
+    } else {
+        const imagem = document.createElement('div');
+        imagem.className = 'imagem-servico-novo';
+        imagem.innerHTML = PATA_SERVICO_SVG;
+        destaqueServico.appendChild(imagem);
+    }
 
     const corpo = document.createElement('div');
 
@@ -318,8 +349,28 @@ function atualizarServicosUniverso(servicosDaApi) {
             (Number(a.id) || 0) - (Number(b.id) || 0))
         .map(servico => ({ ...servico, fixo: false }));
 
+    /* Serviço da Central com o nome de um item fixo e foto
+       válida troca a foto ilustrativa do item fixo pela foto
+       da loja (editar um serviço existente também vale). */
+    const fotosFixos = {};
+    servicosDaApi.forEach(servico => {
+        if (!servico || !servico.nome || servico.ativo === false) return;
+        const foto = imagemServicoValida(servico.imagem_url);
+        if (!foto) return;
+        let chave = normalizarNomeServico(servico.nome);
+        if (chave === 'consulta veterinaria') {
+            chave = normalizarNomeServico('Atendimento veterinário');
+        }
+        fotosFixos[chave] = foto;
+    });
+
     servicosUniverso = [
-        ...servicos.map(servico => ({ ...servico, fixo: true })),
+        ...servicos.map(servico => ({
+            ...servico,
+            fixo: true,
+            imagem: fotosFixos[normalizarNomeServico(servico.nome)] ||
+                servico.imagem
+        })),
         ...novos
     ];
     renderizarListaServicosUniverso();
