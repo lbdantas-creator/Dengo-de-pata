@@ -1440,13 +1440,21 @@ servicoAgendamento.addEventListener('change', atualizarCamposTaxiPet);
 
 
 /* ========================================
-   TÁXI PET — MAPA OPENSTREETMAP E AUTOCOMPLETAR
+   TÁXI PET — MAPA E SUGESTÕES DE ENDEREÇO
+
+   Sugestões enquanto digita via Photon (OpenStreetMap),
+   serviço feito para autocompletar e sem chave. O Nominatim
+   fica como reserva: ele bloqueia uso como autocompletar
+   (responde 403), que era o motivo de as sugestões não
+   aparecerem. Rota pelas ruas via OSRM público e mapa
+   Leaflet/OpenStreetMap. Sem reserva falsa: o percurso é
+   estimado e a combinação final é pelo WhatsApp.
 ======================================== */
 
 // Guarda a instância do mapa para reutilizá-la.
 let mapaTaxi = null;
 
-// Guarda os marcadores de origem e destino.
+// Guarda marcadores e a rota desenhada.
 let marcadoresTaxi = [];
 
 // Valores comerciais do Táxi Pet.
@@ -1454,193 +1462,288 @@ const TAXA_INICIAL_TAXI = 7;
 const VALOR_POR_KM_TAXI = 3;
 const VALOR_MINIMO_TAXI = 15;
 
-// Área de Salvador para priorizar endereços da cidade na busca.
+// Centro e área de Salvador para priorizar endereços da cidade.
+const CENTRO_SALVADOR_TAXI = { lat: -12.973, lon: -38.5014 };
+const BBOX_SALVADOR_TAXI = '-38.65,-13.05,-38.30,-12.80';
 const VIEWBOX_TAXI = '-38.65,-12.80,-38.30,-13.05';
 
-// Guarda os temporizadores das buscas.
+// Temporizadores e buscas em andamento, um por campo.
 const temporizadoresTaxi = new WeakMap();
+const buscasTaxi = new WeakMap();
 
-/* Cria uma lista de sugestões para cada campo. */
-function prepararCampoEnderecoTaxi(campo) {
+function mostrarStatusSugestoesTaxi(lista, texto) {
+    lista.innerHTML = '';
+    const mensagem = document.createElement('div');
+    mensagem.className = 'sugestao-taxi-status';
+    mensagem.textContent = texto;
+    lista.appendChild(mensagem);
+    lista.hidden = false;
+}
 
-    const lista = document.createElement('div');
+/* Monta o texto legível de um resultado do Photon. */
+function textoEnderecoPhoton(propriedades) {
+    const partes = [];
+    const rua = propriedades.street || propriedades.name;
+    if (rua) {
+        partes.push(
+            propriedades.housenumber
+                ? `${rua}, ${propriedades.housenumber}`
+                : rua
+        );
+    }
+    if (propriedades.name && propriedades.street &&
+        propriedades.name !== propriedades.street) {
+        partes.unshift(propriedades.name);
+    }
+    [propriedades.district, propriedades.city,
+     propriedades.state, propriedades.postcode]
+        .forEach(parte => {
+            if (parte && !partes.includes(parte)) partes.push(parte);
+        });
+    return partes.join(', ');
+}
 
-    lista.className = 'sugestoes-taxi';
+/* Busca principal: Photon, feito para autocompletar. */
+async function buscarNoPhotonTaxi(texto, sinal) {
+    const parametros = new URLSearchParams({
+        q: texto,
+        limit: '6',
+        lat: String(CENTRO_SALVADOR_TAXI.lat),
+        lon: String(CENTRO_SALVADOR_TAXI.lon),
+        bbox: BBOX_SALVADOR_TAXI
+    });
+    const resposta = await fetch(
+        'https://photon.komoot.io/api/?' + parametros,
+        { signal: sinal }
+    );
+    if (!resposta.ok) throw new Error('Photon indisponível.');
+    const dados = await resposta.json();
+    const vistos = new Set();
+    return (dados.features || [])
+        .map(item => ({
+            texto: textoEnderecoPhoton(item.properties || {}),
+            coordenadas: item.geometry &&
+                item.geometry.coordinates
+        }))
+        .filter(item => {
+            if (!item.texto || !item.coordenadas ||
+                vistos.has(item.texto)) return false;
+            vistos.add(item.texto);
+            return true;
+        });
+}
+
+/* Reserva: Nominatim, caso o Photon falhe. */
+async function buscarNoNominatimTaxi(texto, sinal) {
+    const parametros = new URLSearchParams({
+        format: 'jsonv2',
+        limit: '6',
+        countrycodes: 'br',
+        'accept-language': 'pt-BR',
+        viewbox: VIEWBOX_TAXI,
+        q: texto
+    });
+    const resposta = await fetch(
+        'https://nominatim.openstreetmap.org/search?' + parametros,
+        { signal: sinal }
+    );
+    if (!resposta.ok) throw new Error('Nominatim indisponível.');
+    const dados = await resposta.json();
+    if (!Array.isArray(dados)) throw new Error('Resposta inválida.');
+    return dados.map(endereco => ({
+        texto: endereco.display_name,
+        coordenadas: [Number(endereco.lon), Number(endereco.lat)]
+    }));
+}
+
+async function buscarSugestoesTaxi(campo, lista, texto) {
+    // Cancela a busca anterior deste campo: só vale a última.
+    const anterior = buscasTaxi.get(campo);
+    if (anterior) anterior.abort();
+    const controle = new AbortController();
+    buscasTaxi.set(campo, controle);
+
+    try {
+        let sugestoes;
+        try {
+            sugestoes = await buscarNoPhotonTaxi(
+                texto, controle.signal);
+        } catch (erroPhoton) {
+            if (erroPhoton.name === 'AbortError') return;
+            sugestoes = await buscarNoNominatimTaxi(
+                texto, controle.signal);
+        }
+
+        // Ignora resultado de texto que já mudou.
+        if (campo.value.trim() !== texto) return;
+
+        if (!sugestoes.length) {
+            mostrarStatusSugestoesTaxi(
+                lista,
+                'Nenhum endereço encontrado. Confira a escrita ' +
+                'ou digite o bairro.'
+            );
+            return;
+        }
+
+        lista.innerHTML = '';
+        sugestoes.forEach(sugestao => {
+            const opcao = document.createElement('button');
+            opcao.type = 'button';
+            opcao.className = 'sugestao-taxi-opcao';
+            opcao.setAttribute('role', 'option');
+            opcao.textContent = sugestao.texto;
+            opcao.addEventListener('click', () => {
+                selecionarEnderecoTaxi(campo, lista, sugestao);
+            });
+            lista.appendChild(opcao);
+        });
+        lista.hidden = false;
+
+    } catch (erro) {
+        if (erro.name === 'AbortError') return;
+        console.error('Erro ao buscar endereços:', erro);
+        if (campo.value.trim() !== texto) return;
+        mostrarStatusSugestoesTaxi(
+            lista,
+            'Não foi possível buscar endereços agora. ' +
+            'Confira sua conexão e tente de novo.'
+        );
+    }
+}
+
+/* Ao escolher uma sugestão: preenche, marca e, se os dois
+   endereços já estiverem definidos, calcula a rota sozinho. */
+function selecionarEnderecoTaxi(campo, lista, sugestao) {
+    campo.value = sugestao.texto;
+    campo.dataset.coordenadas = JSON.stringify(sugestao.coordenadas);
+    lista.hidden = true;
+    lista.innerHTML = '';
+
+    if (origemTaxi.dataset.coordenadas &&
+        destinoTaxi.dataset.coordenadas) {
+        calcularPercursoTaxi();
+    } else {
+        // Mostra o ponto escolhido no mapa enquanto falta o outro.
+        mostrarPontoTaxi(
+            sugestao.coordenadas,
+            campo === origemTaxi ? 'Origem' : 'Destino'
+        );
+        const outro = campo === origemTaxi ? destinoTaxi : origemTaxi;
+        if (!outro.value.trim()) outro.focus();
+    }
+}
+
+/* Liga a digitação de um campo à lista de sugestões dele,
+   reaproveitando a lista que já existe no HTML. */
+function prepararCampoEnderecoTaxi(campo, lista) {
     lista.hidden = true;
 
-    campo.insertAdjacentElement('afterend', lista);
-
     campo.addEventListener('input', () => {
-
-        // Invalida a seleção anterior quando o cliente digita novamente.
+        // Digitar de novo invalida a seleção anterior.
         delete campo.dataset.coordenadas;
-
         clearTimeout(temporizadoresTaxi.get(campo));
 
         const texto = campo.value.trim();
+        if (texto.length < 3) {
+            lista.hidden = true;
+            lista.innerHTML = '';
+            return;
+        }
 
-        lista.innerHTML = '';
-        lista.hidden = true;
-
-        if (texto.length < 3) return;
-
-        lista.hidden = false;
-
-        const carregando = document.createElement('div');
-        carregando.className = 'sugestao-taxi-status';
-        carregando.textContent = 'Buscando endereços...';
-
-        lista.appendChild(carregando);
+        mostrarStatusSugestoesTaxi(lista, 'Buscando endereços...');
 
         const temporizador = setTimeout(() => {
             buscarSugestoesTaxi(campo, lista, texto);
-        }, 350);
-
+        }, 300);
         temporizadoresTaxi.set(campo, temporizador);
     });
 
     campo.addEventListener('keydown', evento => {
-
         if (evento.key === 'Escape') {
             lista.hidden = true;
+        }
+        if (evento.key === 'ArrowDown') {
+            const primeira =
+                lista.querySelector('.sugestao-taxi-opcao');
+            if (primeira) {
+                evento.preventDefault();
+                primeira.focus();
+            }
+        }
+    });
+
+    // Fecha a lista ao sair do campo, sem impedir o clique nela.
+    campo.addEventListener('blur', () => {
+        setTimeout(() => { lista.hidden = true; }, 180);
+    });
+    lista.addEventListener('keydown', evento => {
+        if (evento.key === 'Escape') {
+            lista.hidden = true;
+            campo.focus();
         }
     });
 }
 
-/* Consulta sugestões de endereço no OpenStreetMap. */
-async function buscarSugestoesTaxi(campo, lista, texto) {
+prepararCampoEnderecoTaxi(
+    origemTaxi,
+    document.querySelector('#sugestoes-origem-taxi')
+);
+prepararCampoEnderecoTaxi(
+    destinoTaxi,
+    document.querySelector('#sugestoes-destino-taxi')
+);
 
-    try {
-
-        const parametros = new URLSearchParams({
-            format: 'jsonv2',
-            limit: '5',
-            countrycodes: 'br',
-            'accept-language': 'pt-BR',
-            viewbox: VIEWBOX_TAXI,
-            q: texto + ', Salvador, BA'
-        });
-
-        const url =
-            'https://nominatim.openstreetmap.org/search?' + parametros;
-
-        const resposta = await fetch(url);
-        const dados = await resposta.json();
-
-        // Evita mostrar sugestões de uma pesquisa anterior.
-        if (campo.value.trim() !== texto) return;
-
-        lista.innerHTML = '';
-
-        if (!resposta.ok || !Array.isArray(dados)) {
-            throw new Error('Erro na busca de endereços.');
-        }
-
-        if (!dados.length) {
-
-            const mensagem = document.createElement('div');
-            mensagem.className = 'sugestao-taxi-status';
-            mensagem.textContent = 'Nenhum endereço encontrado.';
-
-            lista.appendChild(mensagem);
-            lista.hidden = false;
-
-            return;
-        }
-
-        dados.forEach(endereco => {
-
-            const opcao = document.createElement('button');
-
-            opcao.type = 'button';
-            opcao.className = 'sugestao-taxi-opcao';
-            opcao.textContent = endereco.display_name;
-
-            opcao.addEventListener('click', () => {
-
-                // Preenche o campo com o endereço selecionado.
-                campo.value = endereco.display_name;
-
-                // Guarda as coordenadas exatas da opção escolhida.
-                campo.dataset.coordenadas = JSON.stringify(
-                    [Number(endereco.lon), Number(endereco.lat)]);
-
-                lista.hidden = true;
-                lista.innerHTML = '';
-            });
-
-            lista.appendChild(opcao);
-        });
-
-        lista.hidden = false;
-
-    } catch (erro) {
-
-        console.error('Erro ao buscar endereços:', erro);
-
-        lista.innerHTML = '';
-
-        const mensagem = document.createElement('div');
-        mensagem.className = 'sugestao-taxi-status';
-        mensagem.textContent = 'Não foi possível buscar endereços.';
-
-        lista.appendChild(mensagem);
-        lista.hidden = false;
+/* Coordenadas do campo: as da sugestão escolhida ou, se o
+   cliente só digitou, a primeira sugestão da busca. */
+async function obterCoordenadasTaxi(campo) {
+    if (campo.dataset.coordenadas) {
+        return JSON.parse(campo.dataset.coordenadas);
     }
-}
-
-// Ativa o preenchimento automático nos dois campos.
-prepararCampoEnderecoTaxi(origemTaxi);
-prepararCampoEnderecoTaxi(destinoTaxi);
-
-/* Recupera as coordenadas selecionadas pelo cliente. */
-function obterCoordenadasTaxi(campo) {
-
-    if (!campo.dataset.coordenadas) {
+    const texto = campo.value.trim();
+    if (!texto) throw new Error('Informe a origem e o destino.');
+    let sugestoes;
+    try {
+        sugestoes = await buscarNoPhotonTaxi(texto);
+    } catch (erro) {
+        sugestoes = await buscarNoNominatimTaxi(texto);
+    }
+    if (!sugestoes.length) {
         throw new Error(
-            'Selecione um endereço na lista de sugestões antes de calcular.'
+            'Não encontramos esse endereço. Escolha uma das ' +
+            'sugestões que aparecem ao digitar.'
         );
     }
-
-    return JSON.parse(campo.dataset.coordenadas);
+    campo.dataset.coordenadas =
+        JSON.stringify(sugestoes[0].coordenadas);
+    return sugestoes[0].coordenadas;
 }
 
 /* Consulta o percurso real pelas ruas. */
 async function consultarRotaTaxi(origem, destino) {
-
     const coordenadas =
         `${origem[0]},${origem[1]};${destino[0]},${destino[1]}`;
-
     const url =
         'https://router.project-osrm.org/route/v1/driving/' +
         coordenadas + '?overview=full&geometries=geojson';
-
     const resposta = await fetch(url);
     const dados = await resposta.json();
-
-    if (
-        !resposta.ok ||
-        dados.code !== 'Ok' ||
-        !dados.routes ||
-        !dados.routes.length
-    ) {
+    if (!resposta.ok || dados.code !== 'Ok' ||
+        !dados.routes || !dados.routes.length) {
         throw new Error('Não foi possível calcular o percurso.');
     }
-
     return dados.routes[0];
 }
 
-/* Inicializa o mapa do OpenStreetMap ou reutiliza o que existe. */
+/* Inicializa o mapa ou reutiliza o que existe. */
 function prepararMapaTaxi() {
-
     if (typeof L === 'undefined') {
         throw new Error('Não foi possível carregar o mapa.');
     }
-
+    resultadoTaxi.hidden = false;
     if (!mapaTaxi) {
-
-        mapaTaxi = L.map('mapa-taxi').setView([-12.973, -38.5014], 11);
-
+        mapaTaxi = L.map('mapa-taxi').setView(
+            [CENTRO_SALVADOR_TAXI.lat, CENTRO_SALVADOR_TAXI.lon], 11);
         L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
             maxZoom: 19,
             attribution:
@@ -1648,107 +1751,109 @@ function prepararMapaTaxi() {
                 'OpenStreetMap</a>'
         }).addTo(mapaTaxi);
     }
-
-    // Ajusta o tamanho depois que o mapa fica visível.
     setTimeout(() => mapaTaxi.invalidateSize(), 60);
-
     return mapaTaxi;
 }
 
-/* Desenha a ida e, quando necessário, a volta. */
-async function desenharRotasTaxi(rotas, origem, destino) {
-
-    const mapa = prepararMapaTaxi();
-
-    // Remove percursos e marcadores anteriores.
+function limparMapaTaxi() {
     marcadoresTaxi.forEach(camada => camada.remove());
     marcadoresTaxi = [];
+}
 
+function marcadorTaxi(coordenadas, rotulo, cor) {
+    return L.circleMarker([coordenadas[1], coordenadas[0]], {
+        radius: 9, color: '#ffffff', weight: 2,
+        fillColor: cor, fillOpacity: 1
+    }).bindPopup(rotulo);
+}
+
+/* Mostra um ponto escolhido antes de a rota existir. */
+function mostrarPontoTaxi(coordenadas, rotulo) {
+    try {
+        const mapa = prepararMapaTaxi();
+        limparMapaTaxi();
+        const marcador = marcadorTaxi(
+            coordenadas, rotulo,
+            rotulo === 'Origem' ? '#465f4e' : '#b77d5b'
+        ).addTo(mapa);
+        marcadoresTaxi.push(marcador);
+        mapa.setView([coordenadas[1], coordenadas[0]], 14);
+        distanciaTaxi.textContent =
+            'Agora informe o outro endereço para ver a rota e o valor.';
+        valorTaxi.textContent = '';
+    } catch (erro) {
+        console.error('Erro ao mostrar o ponto no mapa:', erro);
+    }
+}
+
+/* Desenha a rota destacada, com origem e destino. */
+function desenharRotasTaxi(rotas, origem, destino) {
+    const mapa = prepararMapaTaxi();
+    limparMapaTaxi();
     const limites = L.latLngBounds([]);
 
     rotas.forEach((rota, indice) => {
-
         const pontos = rota.geometry.coordinates.map(
             coordenada => [coordenada[1], coordenada[0]]);
-
-        const linha = L.polyline(pontos, {
-            color: indice === 0 ? '#485e4d' : '#a56851',
-            weight: 5,
-            dashArray: indice === 0 ? null : '2 6'
-        }).addTo(mapa);
-
-        marcadoresTaxi.push(linha);
+        // Contorno claro por baixo e linha forte por cima:
+        // a rota fica destacada sobre as ruas do mapa.
+        marcadoresTaxi.push(
+            L.polyline(pontos, {
+                color: '#ffffff', weight: 9, opacity: 0.85
+            }).addTo(mapa)
+        );
+        marcadoresTaxi.push(
+            L.polyline(pontos, {
+                color: indice === 0 ? '#465f4e' : '#b77d5b',
+                weight: 5,
+                dashArray: indice === 0 ? null : '2 6'
+            }).addTo(mapa)
+        );
         pontos.forEach(ponto => limites.extend(ponto));
     });
 
-    // Marcadores de origem e destino nas cores da loja.
     marcadoresTaxi.push(
-        L.circleMarker([origem[1], origem[0]], {
-            radius: 8, color: '#ffffff', weight: 2,
-            fillColor: '#485e4d', fillOpacity: 1
-        }).bindPopup('Origem').addTo(mapa)
-    );
-
+        marcadorTaxi(origem, 'Origem', '#465f4e').addTo(mapa));
     marcadoresTaxi.push(
-        L.circleMarker([destino[1], destino[0]], {
-            radius: 8, color: '#ffffff', weight: 2,
-            fillColor: '#a56851', fillOpacity: 1
-        }).bindPopup('Destino').addTo(mapa)
-    );
+        marcadorTaxi(destino, 'Destino', '#b77d5b').addTo(mapa));
 
     mapa.fitBounds(limites, { padding: [40, 40], maxZoom: 15 });
     setTimeout(() => mapa.invalidateSize(), 300);
 }
 
 function calcularValorTaxi(distanciaKm) {
-
     return Math.max(
         VALOR_MINIMO_TAXI,
         TAXA_INICIAL_TAXI + VALOR_POR_KM_TAXI * distanciaKm
     );
 }
 
-/* Executa o cálculo do Táxi Pet. */
-botaoCalcularTaxi.addEventListener('click', async () => {
-
+/* Calcula rota, distância e valor, e mostra tudo no mapa. */
+async function calcularPercursoTaxi() {
     try {
-
         if (!origemTaxi.value.trim() || !destinoTaxi.value.trim()) {
             throw new Error('Informe a origem e o destino.');
         }
 
-        // Exige que o cliente selecione as sugestões.
-        const coordenadasOrigem = obterCoordenadasTaxi(origemTaxi);
-        const coordenadasDestino = obterCoordenadasTaxi(destinoTaxi);
-
         resultadoTaxi.hidden = false;
-
         botaoCalcularTaxi.disabled = true;
         botaoCalcularTaxi.textContent = 'Calculando percurso...';
-
         distanciaTaxi.textContent = 'Calculando distância...';
         valorTaxi.textContent = '';
 
-        // Aguarda a atualização visual do formulário.
-        await new Promise(resolve => setTimeout(resolve, 150));
+        const coordenadasOrigem =
+            await obterCoordenadasTaxi(origemTaxi);
+        const coordenadasDestino =
+            await obterCoordenadasTaxi(destinoTaxi);
 
-        // Calcula primeiro o trecho de ida.
         const rotaIda = await consultarRotaTaxi(
-            coordenadasOrigem,
-            coordenadasDestino
-        );
-
+            coordenadasOrigem, coordenadasDestino);
         let distanciaTotalMetros = rotaIda.distance;
         const rotasParaDesenhar = [rotaIda];
 
-        // Só calcula o retorno quando essa opção for selecionada.
         if (tipoPercursoTaxi.value === 'ida_volta') {
-
             const rotaVolta = await consultarRotaTaxi(
-                coordenadasDestino,
-                coordenadasOrigem
-            );
-
+                coordenadasDestino, coordenadasOrigem);
             distanciaTotalMetros += rotaVolta.distance;
             rotasParaDesenhar.push(rotaVolta);
         }
@@ -1756,38 +1861,41 @@ botaoCalcularTaxi.addEventListener('click', async () => {
         const distanciaTotalKm = distanciaTotalMetros / 1000;
         const valorCalculado = calcularValorTaxi(distanciaTotalKm);
 
-        await desenharRotasTaxi(
-            rotasParaDesenhar,
-            coordenadasOrigem,
-            coordenadasDestino
-        );
+        desenharRotasTaxi(
+            rotasParaDesenhar, coordenadasOrigem, coordenadasDestino);
 
         distanciaTaxi.textContent =
-            `Distância total: ${distanciaTotalKm.toFixed(2)} km`;
-
+            `Distância total: ${distanciaTotalKm.toFixed(2)
+                .replace('.', ',')} km`;
         valorTaxi.textContent =
-            `Valor estimado: ${valorCalculado.toLocaleString('pt-BR', {
-                style: 'currency',
-                currency: 'BRL'
-            })}`;
+            `Valor estimado do percurso: ${valorCalculado
+                .toLocaleString('pt-BR', {
+                    style: 'currency', currency: 'BRL'
+                })}`;
+
+        resultadoTaxi.scrollIntoView({
+            behavior: 'smooth', block: 'nearest'
+        });
 
     } catch (erro) {
-
         console.error('Erro no cálculo do Táxi Pet:', erro);
-
         resultadoTaxi.hidden = false;
-
-        distanciaTaxi.textContent = 'Não foi possível calcular o percurso.';
+        distanciaTaxi.textContent =
+            'Não foi possível calcular o percurso.';
         valorTaxi.textContent = erro.message;
-
     } finally {
-
         botaoCalcularTaxi.disabled = false;
         botaoCalcularTaxi.textContent = 'Calcular percurso e valor';
     }
+}
+
+botaoCalcularTaxi.addEventListener('click', calcularPercursoTaxi);
+tipoPercursoTaxi.addEventListener('change', () => {
+    if (origemTaxi.dataset.coordenadas &&
+        destinoTaxi.dataset.coordenadas) {
+        calcularPercursoTaxi();
+    }
 });
-
-
 
 
 /* ========================================
