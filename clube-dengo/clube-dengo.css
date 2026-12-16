@@ -3099,7 +3099,10 @@ input[type="checkbox"] {
 .schedule-result{color:var(--brown);font-size:14px;line-height:1.6}
 .schedule-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch}
 .schedule-actions .primary-button,.schedule-actions .secondary-button{min-height:48px}
-.comprar-lojinha-button{display:inline-flex;text-decoration:none;margin:0 0 18px}
+.compras-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px}
+.nova-compra-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 22px;text-decoration:none;white-space:nowrap;flex:0 0 auto}
+.nova-compra-button .icone-svg{width:18px;height:18px}
+@media (max-width:600px){.compras-heading{align-items:stretch}.nova-compra-button{width:100%}}
 #compras>label{display:block;font-weight:700;font-size:14px;color:var(--brown);margin-bottom:8px}
 .schedule-note{font-size:13px;color:var(--brown-light)}
 .whatsapp-agendamento-clube{display:block;margin-top:12px}
