@@ -293,6 +293,61 @@ a { color: var(--color-green); font-weight: 700; }
 .cartao h4 { font-size: 1.3rem; }
 .cartao p { margin: .35rem 0 .8rem; color: var(--color-brown); }
 
+/* ---------- Visão geral: cartões e botões alinhados ----------
+   Proprietário e funcionário têm a mesma estrutura aqui.
+   Os cartões lado a lado ocupam colunas iguais e a mesma
+   altura, e o botão de ação fica preso à base do cartão,
+   com o mesmo tamanho nos dois, mesmo quando o conteúdo
+   de um é mais alto que o do outro. Sem isto, o botão
+   seguia o fim do conteúdo e os dois ficavam desalinhados,
+   cada um com a largura do seu texto. */
+[data-secao="visao"] .indicadores { align-items: stretch; }
+[data-secao="visao"] .indicadores article {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+/* Descrição alinhada à base quando um card da linha cresce. */
+[data-secao="visao"] .indicadores small {
+    margin-top: auto;
+    padding-top: 4px;
+}
+
+[data-secao="visao"] .par {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+}
+[data-secao="visao"] .par .cartao {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+/* Respiro mínimo entre a lista e o botão preso à base. */
+[data-secao="visao"] #pedidos-aguardando,
+[data-secao="visao"] #estoque-atencao { margin-bottom: 14px; }
+
+/* Mesmo padrão de botão em toda a Visão geral. */
+[data-secao="visao"] .par .cartao > .botao,
+[data-secao="visao"] #botao-filtrar-agenda {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    line-height: 1.2;
+    text-align: center;
+}
+[data-secao="visao"] .par .cartao > .botao {
+    width: 100%;
+    margin-top: auto;
+}
+/* Filtrar segue o padrão sem esticar pela largura toda
+   do cartão de agendamentos. */
+[data-secao="visao"] #botao-filtrar-agenda { width: min(100%, 340px); }
+
+/* Filtros da agenda com a mesma altura lado a lado. */
+[data-secao="visao"] .filtros input,
+[data-secao="visao"] .filtros select { height: 48px; }
+
 .titulo-linha {
     display: flex;
     align-items: flex-start;
@@ -843,6 +898,11 @@ body[data-area="funcionario"] .selo-perfil {
     .central { grid-template-columns: 215px minmax(0, 1fr); }
     .par { grid-template-columns: 1fr; }
     .par .cartao { margin-bottom: 0; }
+    /* Visão geral empilha mantendo os botões no mesmo
+       tamanho um do outro, sem esticar pela largura toda
+       do cartão empilhado. */
+    [data-secao="visao"] .par { grid-template-columns: minmax(0, 1fr); }
+    [data-secao="visao"] .par .cartao > .botao { width: min(100%, 340px); }
 }
 
 /* ---------- Tablet e celular: menu móvel recolhível ---------- */
@@ -1034,6 +1094,10 @@ body[data-area="funcionario"] .selo-perfil {
     .indicadores { grid-template-columns: minmax(0, 1fr); gap: 8px; }
     .indicadores article { min-height: auto; padding: 13px 15px; }
     .indicadores strong { font-size: 2.1rem; }
+
+    /* No celular os botões da Visão geral ocupam a largura
+       toda do cartão, iguais um ao outro. */
+    [data-secao="visao"] .par .cartao > .botao { width: 100%; }
 
     .cartao { padding: 14px; }
     .item { padding: .9rem; }
