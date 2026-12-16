@@ -1,0 +1,47 @@
+name: Testes
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-e-frontend:
+    name: Backend e sintaxe do frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+
+      - name: Preparar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Conferir sintaxe do frontend
+        run: |
+          node --check script.js
+          node --check loja/pedidos.js
+          node --check clube-dengo/clube-dengo.js
+          node --check equipe/equipe.js
+          node -e "JSON.parse(require('fs').readFileSync('vercel.json', 'utf8')); console.log('vercel.json válido')"
+
+      - name: Instalar dependências do backend
+        working-directory: backend
+        run: npm ci
+
+      # Os testes usam pool falso e não precisam de segredos
+      # nem de banco real. Nunca adicione .env aqui.
+      - name: Rodar testes do backend
+        working-directory: backend
+        run: npm test

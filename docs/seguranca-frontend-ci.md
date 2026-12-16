@@ -152,3 +152,25 @@ ou enfraquecendo a política de produção.
 - Ativar secret scanning/push protection (passo manual acima).
 - Troca de senha dentro do Clube e foto de perfil, que seguem
   como estavam.
+
+### Ativação dos workflows (permissão do aplicativo)
+
+Ao publicar este PR, o GitHub recusou a criação de arquivos em
+`.github/workflows/` com `403 Resource not accessible by
+integration`: o aplicativo usado pela Muse não tem a permissão
+**Workflows** neste repositório. Por isso os dois workflows
+estão versionados em `docs/ci/testes.yml` e
+`docs/ci/gitleaks.yml`, prontos para ativar de um destes jeitos:
+
+1. No GitHub, em *Settings → Actions* do repositório ou na
+   instalação do aplicativo, conceder a permissão de workflows
+   e pedir para a Muse mover os arquivos para
+   `.github/workflows/`; ou
+2. Mover manualmente pela interface do GitHub: abrir cada
+   arquivo em `docs/ci/`, usar *Rename* e trocar o caminho para
+   `.github/workflows/testes.yml` e
+   `.github/workflows/gitleaks.yml`.
+
+Enquanto isso não for feito, Dependabot e a configuração do
+gitleaks já estão no repositório, mas os testes automáticos e a
+varredura de segredos **ainda não rodam** em cada PR.
