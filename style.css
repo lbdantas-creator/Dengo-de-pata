@@ -1,4 +1,3 @@
-
 /* Importação das fontes do Google */
 @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap');
 
@@ -7219,3 +7218,444 @@ body.modal-clube-aberto .whatsapp-flutuante { opacity: 0; visibility: hidden; po
 /* 8) Sacola fechada nunca fantasma (volta de outra página). */
 .fundo-carrinho { pointer-events: none; transition: opacity .3s ease, visibility 0s linear .3s; }
 .fundo-carrinho.aberto { pointer-events: auto; transition: opacity .3s ease, visibility 0s; }
+
+/* ==========================================================
+   Auditoria completa do front (index + style): modais
+   contidos no desktop, checkout, lojinha, âncoras sob o
+   cabeçalho fixo, serviços, galeria, rodapé e FAQ.
+   Bloco final: vence as regras acima sem mudar a identidade
+   (Barlow Condensed/DM Sans, creme/verde/marrom, caixa
+   normal, ícones desenhados).
+   ========================================================== */
+
+/* 1) Âncoras: o título da seção nunca fica atrás do
+   cabeçalho fixo (90px no desktop, 64px até 900px). */
+html {
+    scroll-padding-top: 104px;
+}
+
+main section[id],
+.dengo-atalhos[id],
+.destaque-servico {
+    scroll-margin-top: 104px;
+}
+
+@media (max-width: 900px) {
+    html {
+        scroll-padding-top: 76px;
+    }
+
+    main section[id],
+    .dengo-atalhos[id],
+    .destaque-servico {
+        scroll-margin-top: 76px;
+    }
+}
+
+/* 2) Modais altos (agendamento/hospedagem/táxi pet,
+   cadastro, Premium, checkout, confirmação e foto):
+   fundo sem rolagem, caixa contida em 100dvh - 24px com
+   uma única rolagem interna e respiro inferior para o
+   botão principal ficar alcançável sem corte na borda.
+   Larguras: em 360px a caixa tem 336px (12px de cada
+   lado); em 390px, 366px; no desktop vale o max-width de
+   cada janela (750/470/560/1020px). */
+.janela-agendamento,
+.modal-clube,
+.premium-modal,
+.janela-confirmacao,
+.fundo-checkout,
+.ampliacao-foto {
+    padding: 12px;
+    overflow: hidden;
+}
+
+.conteudo-agendamento,
+.conteudo-modal-clube,
+.premium-modal-content,
+.conteudo-confirmacao,
+.conteudo-checkout,
+.conteudo-ampliacao {
+    max-height: calc(100dvh - 24px);
+    margin: auto;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scroll-padding-bottom: 24px;
+}
+
+.conteudo-agendamento,
+.conteudo-modal-clube,
+.conteudo-checkout,
+.conteudo-confirmacao {
+    padding-bottom: calc(28px + env(safe-area-inset-bottom));
+}
+
+/* Títulos das janelas no tamanho pensado para elas: o h2
+   global com !important os deixava gigantes e esticava
+   os modais no desktop. */
+.cabecalho-agendamento h2,
+.cabecalho-modal-clube h2 {
+    font-size: 36px !important;
+}
+
+.premium-modal-header h2 {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: clamp(28px, 5vw, 36px) !important;
+}
+
+.cabecalho-checkout h2 {
+    font-size: clamp(34px, 5vw, 48px) !important;
+}
+
+.conteudo-confirmacao h2 {
+    font-size: 30px !important;
+}
+
+.dialogo-cookies h2 {
+    font-size: 26px !important;
+}
+
+/* Premium na identidade do index (sem fonte serifada). */
+.premium-modal-price strong,
+.premium-modal-benefits h3,
+.premium-modal-example > strong {
+    font-family: 'Barlow Condensed', sans-serif;
+}
+
+/* Listas internas sem rolagem dupla cortando item: a
+   lista de veterinários e as sugestões do táxi fluem no
+   modal, na rolagem única da janela. */
+.lista-veterinarios {
+    max-height: none;
+    overflow: visible;
+    padding-right: 0;
+}
+
+.sugestoes-taxi {
+    position: static;
+    max-height: none;
+    margin-top: 6px;
+    overflow: visible;
+    box-shadow: none;
+}
+
+/* 3) Checkout: preço do item inteiro (sem quebrar no
+   meio) e número da etapa alinhado numa cápsula, sem
+   parecer torto sobre a borda do cartão. */
+.linha-resumo-checkout span {
+    min-width: 0;
+    overflow-wrap: break-word;
+}
+
+.linha-resumo-checkout strong,
+.resumo-checkout dd {
+    flex: none;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: normal;
+}
+
+.resumo-checkout dl div dt {
+    min-width: 0;
+}
+
+.etapa-checkout legend {
+    margin-left: 4px;
+    padding: 0 6px;
+    line-height: 1.2;
+}
+
+.etapa-checkout legend span {
+    display: inline-block;
+    min-width: 2.2em;
+    margin-right: 8px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--color-beige);
+    color: #8f5743;
+    font-size: 18px;
+    line-height: 1.2;
+    text-align: center;
+    vertical-align: middle;
+}
+
+/* 4) Lojinha: descrição com reticências limpas, foto sem
+   corte no zoom (contain com respiro) e botão "+" sempre
+   alinhado na base do card. */
+.descricao-produto {
+    overflow-wrap: break-word;
+}
+
+.detalhe-produto {
+    overflow-wrap: break-word;
+}
+
+.imagem-produto {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.imagem-produto img {
+    object-fit: contain;
+    object-position: center;
+    padding: 10px;
+}
+
+.produto:hover .imagem-produto img {
+    transform: scale(1.02);
+}
+
+.produto-inferior {
+    align-items: center;
+    gap: 10px;
+}
+
+.preco-produto {
+    white-space: nowrap;
+}
+
+.botao-adicionar {
+    flex: none;
+    margin-left: auto;
+}
+
+/* Links visitados na cor do padrão (sem roxo destoando),
+   incluindo aba ativa, Limpar filtros e Meus pedidos. */
+a:visited {
+    color: inherit;
+}
+
+.logo:visited {
+    color: var(--color-green);
+}
+
+.navegacao a:visited,
+.botao-secundario:visited,
+.menu-perfil-header a:visited {
+    color: var(--color-brown);
+}
+
+.botao-principal:visited,
+.botao-whatsapp-pedido:visited,
+#whatsapp-agendamento:visited {
+    color: var(--color-white);
+}
+
+.text-link:visited,
+.link-texto:visited,
+.link-deslizar:visited,
+.aceite-cadastro a:visited,
+.dialogo-cookies a:visited,
+.botao-redondo:visited {
+    color: var(--color-green);
+}
+
+.dengo-atalhos__card:visited {
+    color: var(--color-brown);
+}
+
+.filtro.ativo,
+.filtro.ativo:hover {
+    color: var(--color-white);
+}
+
+#limpar-filtros,
+.botao-meus-pedidos {
+    color: var(--color-green);
+}
+
+/* 5) Tabela de preços: a nota da consulta ("no
+   agendamento, vale o valor do veterinário escolhido")
+   em linha própria, nunca colada no nome do serviço. */
+.tabela-precos tbody th small {
+    display: block;
+    margin-top: 2px;
+    color: #81776c;
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 1.45;
+}
+
+/* 6) Serviços: linha de Valor/condição honesta no painel
+   (quem não tem preço da API mostra a condição, com
+   rótulo) e botão circular de Rações alinhado à direita,
+   sem vazio isolado. */
+.destaque-servico footer {
+    flex-wrap: wrap;
+    gap: 10px 16px;
+}
+
+.destaque-servico footer > span {
+    flex: 1 1 180px;
+    min-width: 0;
+}
+
+.destaque-servico footer > span:not(:has(small))::before {
+    content: "Condição: ";
+    color: var(--color-green);
+    font-weight: 700;
+}
+
+.destaque-servico footer .botao-redondo,
+.destaque-servico footer .botao-agendar-servico-novo {
+    flex: none;
+    margin-left: auto;
+}
+
+/* 7) Galeria: enquadramento que não corta o rosto no
+   close e zoom discreto; foto ampliada contida. */
+.item-galeria img {
+    object-position: center 35%;
+}
+
+.item-galeria:first-child img {
+    object-position: center 30%;
+}
+
+.item-galeria:hover img {
+    transform: scale(1.02);
+}
+
+.conteudo-ampliacao img {
+    max-height: calc(100dvh - 140px);
+    object-fit: contain;
+    object-position: center;
+}
+
+/* 8) Depoimentos vazios: sem assinatura, a linha da
+   pessoa some em vez de deixar um vazio com borda. */
+.pessoa-avaliacao:has(> div > strong:empty) {
+    display: none;
+}
+
+.cartao-avaliacao blockquote {
+    min-height: 0;
+}
+
+/* 9) FAQ: o "+" é desenhado (duas barrinhas centradas) e
+   ao abrir vira "−" alinhado, nunca um "x" torto. */
+.lista-perguntas summary span {
+    position: relative;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--color-border);
+    border-radius: 50%;
+    color: transparent;
+    font-size: 0;
+    line-height: 1;
+    transition: background-color .3s ease, border-color .3s ease;
+}
+
+.lista-perguntas summary span::before,
+.lista-perguntas summary span::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 12px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--color-green);
+    transform: translate(-50%, -50%);
+}
+
+.lista-perguntas summary span::after {
+    transform: translate(-50%, -50%) rotate(90deg);
+    transition: transform .3s ease;
+}
+
+.lista-perguntas details[open] summary span {
+    background: var(--color-beige);
+    border-color: var(--color-green);
+    transform: none;
+}
+
+.lista-perguntas details[open] summary span::after {
+    transform: translate(-50%, -50%) rotate(0deg);
+}
+
+/* 10) Rodapé: títulos nas colunas, links legíveis sobre
+   o verde escuro e logo visível num círculo creme. */
+.rodape {
+    padding-top: 36px;
+}
+
+.coluna-rodape {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+}
+
+.titulo-coluna-rodape,
+.informacoes-rodape strong {
+    margin-bottom: 4px;
+    color: #e5d7b8;
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 19px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    line-height: 1.2;
+}
+
+.navegacao-rodape a,
+.navegacao-rodape button {
+    padding: 3px 0;
+    color: rgba(248, 245, 237, .92);
+    font-size: 12.5px;
+    line-height: 1.5;
+}
+
+.navegacao-rodape a:visited {
+    color: rgba(248, 245, 237, .92);
+}
+
+.navegacao-rodape a:hover,
+.navegacao-rodape button:hover {
+    color: var(--color-white);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.marca-rodape p,
+.informacoes-rodape p {
+    color: rgba(248, 245, 237, .88);
+    font-size: 12px;
+}
+
+.informacoes-rodape a,
+.informacoes-rodape a:visited {
+    color: var(--color-cream);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.rodape .logo:visited {
+    color: var(--color-cream);
+}
+
+.rodape .imagem-logo {
+    width: 46px;
+    height: 46px;
+    padding: 4px;
+    border-radius: 50%;
+    background: var(--color-cream);
+    object-fit: contain;
+}
+
+.rodape .texto-logo strong {
+    color: var(--color-cream);
+    font-size: 28px;
+}
+
+.rodape .texto-logo small {
+    color: rgba(248, 245, 237, .8);
+}
+
+.rodape-inferior {
+    color: rgba(248, 245, 237, .78);
+}

@@ -1,4 +1,3 @@
-
 /* =========================================================
    CLUBE DENGO — ÁREA EXCLUSIVA DO CLIENTE
    Arquivo: clube-dengo.js
@@ -132,12 +131,12 @@ async function loadCustomerInformation() {
         // Obtém o nome completo da conta autenticada.
         const nomeCompleto = resultado.cliente.full_name;
 
-        // Separa o primeiro nome e coloca a inicial em maiúscula.
-        const primeiroNome = nomeCompleto.trim().split(/\s+/)[0];
+        // Nome capitalizado na exibição, mesmo se a conta
+        // tiver sido cadastrada toda em maiúsculas/minúsculas.
+        clubeConfig.customerFullName =
+            nomeExibicaoClube(nomeCompleto);
         clubeConfig.customerName =
-            primeiroNome.charAt(0).toLocaleUpperCase('pt-BR') +
-            primeiroNome.slice(1);
-        clubeConfig.customerFullName = nomeCompleto.trim();
+            clubeConfig.customerFullName.split(/\s+/)[0] || "Cliente";
 
         // Atualiza a saudação com o nome verdadeiro do cliente.
         if (customerNameElement) {
@@ -540,6 +539,9 @@ function openPremiumSection() {
         premiumModal.hidden = false;
         premiumModal.setAttribute("aria-hidden", "false");
         document.body.classList.add("modal-open");
+        const conteudo = premiumModal.querySelector(
+            ".premium-modal-content");
+        if (conteudo) conteudo.scrollTop = 0;
     }
 }
 
@@ -1038,11 +1040,11 @@ const MODELOS_PET = [
     // Gatos
     ['gato-srd', 'SRD', '#e8dcc3', '#c98d54', 'pontuda'],
     ['gato-siames', 'Siamês', '#efe6d8', '#e6d7bd', 'pontuda'],
-    ['gato-persa', 'Persa', '#eef0e6', '#e8e2d4', 'curta'],
+    ['gato-persa', 'Persa', '#eef0e6', '#e8e2d4', 'pontuda'],
     ['gato-maine-coon', 'Maine Coon', '#e3d5c8', '#8a6a4a', 'pontuda'],
     ['gato-angora', 'Angorá', '#eef0e6', '#faf7ef', 'pontuda'],
-    ['gato-british-shorthair', 'British Shorthair', '#dde7ee', '#8d99a6', 'curta'],
-    ['gato-ragdoll', 'Ragdoll', '#efe3d3', '#d9c6a8', 'curta'],
+    ['gato-british-shorthair', 'British Shorthair', '#dde7ee', '#8d99a6', 'pontuda'],
+    ['gato-ragdoll', 'Ragdoll', '#efe3d3', '#d9c6a8', 'pontuda'],
     ['gato-bengal', 'Bengal', '#f3e2c7', '#c98d54', 'pontuda']
 ].map(([id, raca, fundo, pelo, orelha]) => ({
     id,
@@ -1071,7 +1073,8 @@ function elementoSvg(tag, atributos) {
 function svgModeloPet(modelo) {
     const svg = elementoSvg('svg', {
         viewBox: '0 0 100 100', role: 'img',
-        'aria-label': 'Modelo ' + modelo.raca
+        'aria-label': 'Modelo ' + modelo.raca + ' (' +
+            modelo.especie.toLocaleLowerCase('pt-BR') + ')'
     });
     svg.appendChild(elementoSvg('rect', {
         width: 100, height: 100, fill: modelo.fundo
@@ -1265,7 +1268,13 @@ function atualizarImagemPetClube() {
             String(modeloPetClube === modelo.id));
         botao.appendChild(svgModeloPet(modelo));
         const rotulo = document.createElement('span');
-        rotulo.textContent = modelo.raca;
+        // SRD existe para cachorro e gato: o rótulo diz a
+        // espécie para não parecer modelo duplicado.
+        rotulo.textContent = modelo.id === 'cao-srd'
+            ? 'SRD · Cachorro'
+            : modelo.id === 'gato-srd'
+                ? 'SRD · Gato'
+                : modelo.raca;
         botao.appendChild(rotulo);
         botao.addEventListener('click', () => {
             modeloPetClube = modelo.id;
@@ -1354,11 +1363,14 @@ function limparImagemPetClube() {
 
 
 function nomeExibicaoClube(nome) {
+    const minusculas = ['de', 'da', 'do', 'das', 'dos', 'e'];
     return String(nome || '').trim().toLocaleLowerCase('pt-BR')
         .split(/\s+/).filter(Boolean).map((parte, i) =>
-            i > 0 && ['de','da','do','das','dos','e'].includes(parte)
+            i > 0 && minusculas.includes(parte)
                 ? parte
-                : parte.charAt(0).toLocaleUpperCase('pt-BR') + parte.slice(1)
+                : parte.split('-').map(pedaco =>
+                    pedaco.charAt(0).toLocaleUpperCase('pt-BR') +
+                    pedaco.slice(1)).join('-')
         ).join(' ');
 }
 let estadoPetsClube = 'carregando';
@@ -1702,7 +1714,7 @@ function updatePetSelects() {
 
             option.value = pet.id;
 
-            option.textContent = pet.name;
+            option.textContent = nomeExibicaoClube(pet.name);
 
             select.appendChild(option);
         });
@@ -1749,18 +1761,22 @@ if (petForm) {
             avatar_modelo: modeloPetPorId(modeloPetClube)
                 ? modeloPetClube : null
         };
-        if (!corpo.nome || !corpo.especie) { alert("Preencha o nome e a espécie do pet."); return; }
+        if (!corpo.nome || !corpo.especie) {
+            mostrarErroFormularioClube(petForm,
+                "Preencha o nome e a espécie do pet.");
+            return;
+        }
         try {
             const r = await fetch(`${API_BASE_URL_CLUBE}/api/pets`, {
                 method:'POST', credentials:'include',
                 headers:{'Content-Type':'application/json'}, body: JSON.stringify(corpo)
             });
-            if (r.status === 401) { alert('Entre na sua conta para cadastrar o pet.'); window.location.href='../index.html'; return; }
+            if (r.status === 401) { mostrarErroFormularioClube(petForm, 'Entre na sua conta para cadastrar o pet.'); window.location.href='../index.html'; return; }
             const dados = await r.json().catch(() => ({}));
-            if (!r.ok) { alert(dados.mensagem || 'Não foi possível cadastrar o pet.'); return; }
+            if (!r.ok) { mostrarErroFormularioClube(petForm, dados.mensagem || 'Não foi possível cadastrar o pet.'); return; }
             closePetForm();
             await loadPetsClube();
-        } catch(e) { console.error('Erro ao cadastrar pet:', e); alert('Não foi possível cadastrar o pet agora. Tente de novo.'); }
+        } catch(e) { console.error('Erro ao cadastrar pet:', e); mostrarErroFormularioClube(petForm, 'Não foi possível cadastrar o pet agora. Tente de novo.'); }
     });
 }
 
@@ -1801,9 +1817,9 @@ function showBackendNotice(event) {
 
     event.preventDefault();
 
-    alert(
-        "Esta funcionalidade ainda precisa ser conectada ao sistema da Dengo. Nenhuma informação foi enviada ou salva."
-    );
+    mostrarAvisoFormularioClube(event.target,
+        "Esta funcionalidade ainda precisa ser conectada ao " +
+        "sistema da Dengo. Nenhuma informação foi enviada ou salva.");
 }
 
 
@@ -2436,24 +2452,18 @@ function avisoVeterinariosClube() {
 }
 
 function nomeVeterinarioClube(nome) {
-    const minusculas = ["de", "da", "do", "das", "dos", "e"];
-    return String(nome || "").trim().split(/\s+/).filter(Boolean)
-        .map((parte, indice) => {
-            const baixa = parte.toLocaleLowerCase("pt-BR");
-            if (indice > 0 && minusculas.includes(baixa)) return baixa;
-            // Mantém "Dra."/"Dr." como estão.
-            if (/^dr[a]?\.$/.test(baixa)) {
-                return baixa.charAt(0).toLocaleUpperCase("pt-BR") +
-                    baixa.slice(1);
-            }
-            return baixa.charAt(0).toLocaleUpperCase("pt-BR") +
-                baixa.slice(1);
-        }).join(" ");
+    // Normaliza o tratamento: "DRA ANA", "dra.ana" e
+    // "Doutora Ana" viram "Dra. Ana" (idem "Dr.").
+    const semTratamento = String(nome || "").trim()
+        .replace(/^(doutora|doutor|dra|dr)\.?\s*/i,
+            (trecho, tratamento) =>
+                /a$/i.test(tratamento) ? "Dra. " : "Dr. ");
+    return nomeExibicaoClube(semTratamento);
 }
 
 function iniciaisVeterinarioClube(nome) {
     const partes = nomeVeterinarioClube(nome)
-        .replace(/^Dr[a]?\.\s*/i, "").split(/\s+/).filter(Boolean);
+        .replace(/^(Dra|Dr)\.\s*/i, "").split(/\s+/).filter(Boolean);
     return ((partes[0] || "V").charAt(0) +
         (partes[1] ? partes[1].charAt(0) : ""))
         .toLocaleUpperCase("pt-BR");
@@ -2645,12 +2655,21 @@ function renderTeleconsultaProfissionais() {
         teleconsultaProfissionais.appendChild(card);
     });
     if (teleconsultaNota) {
+        const valores = veterinariosExibidosClube()
+            .map(item => Number(item.valor_consulta_centavos))
+            .filter(valor => Number.isFinite(valor) && valor > 0);
+        const menorValor = valores.length
+            ? formatarValorClube(Math.min(...valores)) : null;
         teleconsultaNota.textContent =
             veterinariosReaisClube === null
                 ? "Carregando veterinários da loja…"
                 : veterinariosReaisClube.length
                     ? "Veterinários cadastrados pela loja. Toque em " +
-                      "um cartão para conhecer o perfil."
+                      "um cartão para conhecer o perfil." +
+                      (menorValor
+                          ? " Consultas a partir de " + menorValor +
+                            ", conforme o veterinário escolhido."
+                          : "")
                     : "Nenhum veterinário cadastrado no momento.";
     }
 }
@@ -3291,7 +3310,7 @@ function criarCartaoAgendamentoClube(agendamento) {
     const detalhes = [];
     if (agendamento.veterinario_nome) {
         detalhes.push("Veterinário: " +
-            nomeExibicaoClube(agendamento.veterinario_nome));
+            nomeVeterinarioClube(agendamento.veterinario_nome));
     }
     if (agendamento.modalidade_consulta) {
         detalhes.push(agendamento.modalidade_consulta ===
@@ -4396,3 +4415,97 @@ async function prepararAgendarClube() {
         }
     });
 })();
+
+/* =========================================================
+   VALIDAÇÃO NA PRÓPRIA TELA, SEM POPUP NATIVO
+
+   Os formulários do Clube usam novalidate: em vez do balão
+   do navegador, o campo que falta é marcado e a mensagem
+   aparece dentro do próprio formulário. A captura no
+   documento roda antes dos envios de cada formulário, então
+   nada é enviado com campo obrigatório vazio.
+========================================================= */
+
+function caixaMensagemFormularioClube(formulario, classe, papel) {
+    if (!formulario) return null;
+    let caixa = formulario.querySelector("." + classe);
+    if (!caixa) {
+        caixa = document.createElement("p");
+        caixa.className = classe;
+        caixa.setAttribute("role", papel);
+        const acoes = formulario.querySelector(
+            ".form-actions, .schedule-actions");
+        if (acoes) {
+            formulario.insertBefore(caixa, acoes);
+        } else {
+            formulario.appendChild(caixa);
+        }
+    }
+    return caixa;
+}
+
+function mostrarErroFormularioClube(formulario, mensagem) {
+    const caixa = caixaMensagemFormularioClube(
+        formulario, "form-erro-clube", "alert");
+    if (caixa) caixa.textContent = mensagem;
+}
+
+function mostrarAvisoFormularioClube(formulario, mensagem) {
+    const caixa = caixaMensagemFormularioClube(
+        formulario, "form-aviso-clube", "status");
+    if (caixa) caixa.textContent = mensagem;
+}
+
+function rotuloCampoFormularioClube(campo) {
+    if (campo.id === "acceptConsultationPolicy") {
+        return "o aceite das condições de agendamento e cancelamento";
+    }
+    const rotulo = campo.id
+        ? document.querySelector(
+            'label[for="' + campo.id + '"]')
+        : null;
+    const texto = (rotulo && rotulo.textContent) ||
+        campo.getAttribute("aria-label") ||
+        campo.placeholder ||
+        campo.name ||
+        "um campo obrigatório";
+    return texto.trim().replace(/\s+/g, " ")
+        .replace(/[.:\s]+$/, "")
+        .toLocaleLowerCase("pt-BR");
+}
+
+document.addEventListener("submit", evento => {
+    const formulario = evento.target;
+    if (!formulario || formulario.tagName !== "FORM") return;
+
+    const invalidos = [...formulario.querySelectorAll(
+        "input, select, textarea")]
+        .filter(campo => !campo.disabled && !campo.readOnly &&
+            campo.type !== "hidden" &&
+            !campo.checkValidity());
+
+    formulario.querySelectorAll("[aria-invalid]")
+        .forEach(campo => campo.removeAttribute("aria-invalid"));
+
+    if (!invalidos.length) {
+        const caixa = formulario.querySelector(".form-erro-clube");
+        if (caixa) caixa.textContent = "";
+        return;
+    }
+
+    evento.preventDefault();
+    evento.stopPropagation();
+    invalidos.forEach(campo =>
+        campo.setAttribute("aria-invalid", "true"));
+    mostrarErroFormularioClube(formulario,
+        "Confira antes de enviar: " +
+        invalidos.map(rotuloCampoFormularioClube).join(", ") + ".");
+    invalidos[0].focus();
+}, true);
+
+document.addEventListener("input", evento => {
+    const campo = evento.target;
+    if (campo && campo.removeAttribute) {
+        campo.removeAttribute("aria-invalid");
+    }
+}, true);

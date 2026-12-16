@@ -52,6 +52,8 @@
         typeof WHATSAPP_LOJA === 'string' ? WHATSAPP_LOJA : '5574981119595';
 
     let clienteAtual = null;
+    // verificando | cliente | deslogado | equipe | erro
+    let estadoIdentificacao = 'verificando';
     let configEntregas = null;
     let cotacaoAtual = null; // { cep, frete_centavos, distancia_km, prazo_min, frete, origem }
     let retornoAposLogin = null; // 'checkout' ou 'meus-pedidos'
@@ -302,26 +304,60 @@
 
     // ---------- Identificação ----------
 
+    /* "Enviar pedido" só habilita com conta de cliente
+       identificada (e sacola com itens): deslogado, conta da
+       equipe ou verificação em andamento deixam o botão
+       desabilitado, com o motivo escrito nele e na tela. */
+    function atualizarBotaoEnviarPedido() {
+        const botao = document.getElementById('enviar-pedido');
+        if (!botao) return;
+        const itens = window.DengoLoja.obterCarrinho();
+        const podeEnviar = Boolean(clienteAtual) &&
+            estadoIdentificacao === 'cliente' &&
+            itens.length > 0 && !enviandoPedido;
+        botao.disabled = !podeEnviar;
+        botao.textContent = enviandoPedido
+            ? 'Enviando pedido…'
+            : estadoIdentificacao === 'verificando'
+                ? 'Verificando sua conta…'
+                : clienteAtual
+                    ? 'Enviar pedido'
+                    : 'Entre para enviar o pedido';
+        botao.title = podeEnviar ? '' : clienteAtual
+            ? 'Sua sacola está vazia.'
+            : 'Entre na sua conta de cliente para enviar o pedido.';
+        botao.setAttribute('aria-disabled', String(!podeEnviar));
+    }
+
     async function carregarIdentificacao() {
         const caixa = document.getElementById('checkout-identificacao');
         const botaoEntrar = document.getElementById('checkout-entrar');
         caixa.replaceChildren(criar('p', null, 'Verificando sua conta…'));
         botaoEntrar.hidden = true;
         clienteAtual = null;
+        estadoIdentificacao = 'verificando';
+        atualizarBotaoEnviarPedido();
 
         try {
             const resultado = await chamarApi('/api/auth/me', { method: 'GET' });
             const cliente = resultado.cliente || {};
             const papel = cliente.role || 'cliente';
             if (papel !== 'cliente') {
+                estadoIdentificacao = 'equipe';
                 caixa.replaceChildren(criar('p', null,
                     'Você está na conta da equipe (' + papel + '). ' +
                     'Para comprar, entre com uma conta de cliente.'));
                 botaoEntrar.textContent = 'Entrar com conta de cliente';
                 botaoEntrar.hidden = false;
+                mostrarMensagem('mensagem-checkout',
+                    'Para enviar o pedido, entre com uma conta de ' +
+                    'cliente. Sua sacola fica guardada aqui.', 'erro');
+                atualizarBotaoEnviarPedido();
                 return null;
             }
             clienteAtual = cliente;
+            estadoIdentificacao = 'cliente';
+            mostrarMensagem('mensagem-checkout', '');
             const nome = criar('p');
             nome.append(
                 criar('strong', null, cliente.full_name || cliente.nome || 'Cliente'),
@@ -329,14 +365,25 @@
                     ' · ' + [cliente.email, cliente.whatsapp].filter(Boolean).join(' · '))
             );
             caixa.replaceChildren(nome);
+            atualizarBotaoEnviarPedido();
             return cliente;
         } catch (erro) {
+            estadoIdentificacao = erro.status === 401
+                ? 'deslogado' : 'erro';
             caixa.replaceChildren(criar('p', null,
                 erro.status === 401
                     ? 'Entre na sua conta ou crie uma para finalizar o pedido. Sua sacola fica guardada aqui.'
                     : 'Não foi possível verificar sua conta agora: ' + erro.message));
             botaoEntrar.textContent = 'Entrar ou criar conta';
             botaoEntrar.hidden = false;
+            mostrarMensagem('mensagem-checkout',
+                erro.status === 401
+                    ? 'Entre na sua conta de cliente para enviar o ' +
+                      'pedido. Sua sacola fica guardada aqui.'
+                    : 'Não foi possível verificar sua conta agora. ' +
+                      'Entre novamente para enviar o pedido.',
+                'erro');
+            atualizarBotaoEnviarPedido();
             return null;
         }
     }
@@ -392,6 +439,7 @@
             linha.append(
                 criar('span', null,
                     item.quantidade + 'x ' + item.nome + (detalhe ? ' (' + detalhe + ')' : '')),
+                document.createTextNode(' '),
                 criar('strong', null,
                     formatarCentavos(item.preco_centavos * item.quantidade))
             );
@@ -415,7 +463,7 @@
         }
         document.getElementById('total-checkout').textContent =
             frete === null ? formatarCentavos(subtotal) + ' + frete' : formatarCentavos(subtotal + frete);
-        document.getElementById('enviar-pedido').disabled = !itens.length || enviandoPedido;
+        atualizarBotaoEnviarPedido();
     }
 
     function atualizarRecebimento() {
@@ -642,6 +690,8 @@
                 mostrarMensagem('mensagem-checkout', erro.message, 'erro');
                 if (erro.status === 401) {
                     clienteAtual = null;
+                    estadoIdentificacao = 'deslogado';
+                    atualizarBotaoEnviarPedido();
                     await carregarIdentificacao();
                 }
             } finally {
@@ -657,6 +707,7 @@
         const cabecalho = criar('div', 'cabecalho-meu-pedido');
         cabecalho.append(
             criar('h3', null, 'Pedido #' + pedido.id),
+            document.createTextNode(' '),
             criar('span', 'selo-status-pedido',
                 ROTULOS_STATUS_PEDIDO[pedido.status] || pedido.status || '')
         );
@@ -793,6 +844,8 @@
         else if (fundoCheckout.classList.contains('aberto')) fecharCheckout();
     });
 
-    // Configuração inicial: número do WhatsApp e retirada.
+    // Configuração inicial: botão de enviar já nasce
+    // desabilitado até a conta de cliente ser identificada.
+    atualizarBotaoEnviarPedido();
     carregarConfigEntregas();
 })();

@@ -231,39 +231,75 @@ function mostrarServicoUniverso(indice) {
         corpo.appendChild(descricao);
 
         const rodape = document.createElement('footer');
+        const chaveServico = normalizarNomeServico(servico.nome);
+        const ehAtendimento = chaveServico ===
+            'atendimento veterinario';
+        /* Consulta: o "a partir de" é o menor valor entre os
+           veterinários ativos — o mesmo do modal, onde vale o
+           valor do veterinário escolhido. Enquanto a lista de
+           veterinários não chega, nenhum outro valor (como o
+           preço genérico do serviço) é exibido no lugar. */
+        const menorVetPainel = ehAtendimento
+            ? menorValorVeterinarioCentavos() : null;
+        const veterinariosCarregandoPainel = ehAtendimento &&
+            veterinariosApi === null;
         let precoApi = servico.api
             ? textoPrecoServico(servico.api, null)
             : null;
-        const menorVetPainel =
-            normalizarNomeServico(servico.nome) ===
-                'atendimento veterinario'
-                ? menorValorVeterinarioCentavos() : null;
         if (menorVetPainel) {
             precoApi = 'a partir de ' +
                 formatarPreco(menorVetPainel / 100);
+        } else if (veterinariosCarregandoPainel) {
+            precoApi = null;
         }
+        /* Condição honesta de cada item fixo, sem prometer
+           escolha ou valor que o fluxo não tem. */
+        const notasFixos = {
+            'atendimento veterinario': menorVetPainel
+                ? 'No agendamento, vale o valor do veterinário ' +
+                  'escolhido.'
+                : 'A loja confirma quem vai atender e o valor ' +
+                  'final da consulta.',
+            'vacinacao': 'Sem escolha de profissional nesta ' +
+                'etapa: a loja confirma quem vai aplicar a vacina.',
+            'hospedagem': 'Disponibilidade combinada com a loja ' +
+                'no agendamento.',
+            'taxi pet': 'Valor calculado pelo trajeto no ' +
+                'agendamento.',
+            'racoes e acessorios': 'Preços conforme o produto, ' +
+                'na lojinha abaixo.'
+        };
         if (precoApi && precoApi !== 'A confirmar pela loja') {
             const precoCaixa = document.createElement('span');
             const precoRotulo = document.createElement('small');
             precoRotulo.textContent = 'Valor';
             const preco = document.createElement('strong');
             preco.textContent = precoApi;
-            precoCaixa.append(precoRotulo, preco);
-            if (normalizarNomeServico(servico.nome) ===
-                    'atendimento veterinario') {
-                /* Tabela/painel mostram o serviço (a partir de
-                   R$ 100); no agendamento vale o valor do
-                   veterinário escolhido (a partir de R$ 120). */
+            precoCaixa.append(
+                precoRotulo, document.createTextNode(' '), preco);
+            if (notasFixos[chaveServico]) {
                 const nota = document.createElement('span');
                 nota.style.display = 'block';
-                nota.textContent = 'No agendamento, vale o valor ' +
-                    'do veterinário escolhido.';
+                nota.textContent = notasFixos[chaveServico];
                 precoCaixa.appendChild(nota);
             }
             rodape.appendChild(precoCaixa);
         } else {
             const consulte = document.createElement('span');
-            consulte.textContent = 'Consulte disponibilidade e valores';
+            consulte.textContent = veterinariosCarregandoPainel
+                ? 'Carregando o valor da consulta…'
+                : chaveServico === 'hospedagem'
+                    ? 'Valor da diária e disponibilidade combinados ' +
+                      'com a loja'
+                    : chaveServico === 'taxi pet'
+                        ? 'Valor calculado pelo trajeto no agendamento'
+                        : chaveServico === 'racoes e acessorios'
+                            ? 'Preços conforme o produto, na lojinha abaixo'
+                            : chaveServico === 'vacinacao'
+                                ? 'Consulte valores com a loja. Sem escolha ' +
+                                  'de profissional nesta etapa: a loja ' +
+                                  'confirma quem vai aplicar a vacina.'
+                                : 'Consulte disponibilidade e valores';
             rodape.appendChild(consulte);
         }
 
@@ -342,7 +378,7 @@ function mostrarServicoUniverso(indice) {
     precoRotulo.textContent = 'Valor';
     const preco = document.createElement('strong');
     preco.textContent = textoPrecoServico(servico, null);
-    precoCaixa.append(precoRotulo, preco);
+    precoCaixa.append(precoRotulo, document.createTextNode(' '), preco);
     rodape.appendChild(precoCaixa);
 
     const agendar = document.createElement('button');
@@ -381,7 +417,7 @@ function renderizarListaServicosUniverso() {
         seta.setAttribute('aria-hidden', 'true');
         seta.innerHTML = SETA_SERVICO_SVG;
 
-        botao.append(numero, nome, seta);
+        botao.append(numero, document.createTextNode(' '), nome, seta);
         botao.addEventListener('click', () => {
             mostrarServicoUniverso(indice);
             /* No celular a lista fica acima do painel: rola o
@@ -409,15 +445,29 @@ function atualizarServicosUniverso(servicosDaApi) {
 
     const nomesFixos = new Set(servicos.map(servico =>
         normalizarNomeServico(servico.nome)));
-    /* Apelidos dos itens fixos: Atendimento veterinário é a
-       Consulta veterinária da API. */
+    /* Apelidos e serviços já cobertos por um item fixo:
+       Atendimento veterinário é a Consulta veterinária da API,
+       e Banho/Tosa avulsos já estão no item fixo "Banho e
+       tosa" — não entram de novo como serviço dinâmico. */
     nomesFixos.add('consulta veterinaria');
+    nomesFixos.add('banho');
+    nomesFixos.add('tosa');
 
+    const nomesNovosVistos = new Set();
     const novos = servicosDaApi
-        .filter(servico => servico && servico.nome &&
-            servico.ativo !== false &&
-            !nomesFixos.has(normalizarNomeServico(servico.nome)))
+        .filter(servico => {
+            if (!servico || !servico.nome ||
+                servico.ativo === false) return false;
+            const chave = normalizarNomeServico(servico.nome);
+            if (nomesFixos.has(chave) ||
+                nomesNovosVistos.has(chave)) return false;
+            nomesNovosVistos.add(chave);
+            return true;
+        })
+        /* Serviço novo depois dos fixos; Passeio fecha a lista. */
         .sort((a, b) =>
+            (normalizarNomeServico(a.nome) === 'passeio') -
+                (normalizarNomeServico(b.nome) === 'passeio') ||
             ((Number(a.ordem) || 0) === 0) -
                 ((Number(b.ordem) || 0) === 0) ||
             (Number(a.ordem) || 0) - (Number(b.ordem) || 0) ||
@@ -799,7 +849,9 @@ function atualizarCarrinho() {
         const quantidade = criarElementoLoja('div', 'quantidade-item-carrinho');
         quantidade.append(
             botaoQuantidade('diminuir', item.produto_id, '−', 'Diminuir quantidade de ' + item.nome),
+            document.createTextNode(' '),
             criarElementoLoja('span', null, String(item.quantidade)),
+            document.createTextNode(' '),
             botaoQuantidade('aumentar', item.produto_id, '+', 'Aumentar quantidade de ' + item.nome)
         );
         informacoes.appendChild(quantidade);
@@ -845,7 +897,9 @@ function atualizarConfirmacao() {
         const controles = criarElementoLoja('div', 'controles-confirmacao');
         controles.append(
             botaoQuantidade('diminuir', item.produto_id, '−', 'Diminuir quantidade'),
+            document.createTextNode(' '),
             criarElementoLoja('span', null, String(item.quantidade)),
+            document.createTextNode(' '),
             botaoQuantidade('aumentar', item.produto_id, '+', 'Aumentar quantidade')
         );
         elemento.appendChild(controles);
@@ -855,6 +909,7 @@ function atualizarConfirmacao() {
     const total = criarElementoLoja('div', 'total-confirmacao');
     total.append(
         criarElementoLoja('strong', null, 'Valor total'),
+        document.createTextNode(' '),
         criarElementoLoja('strong', null, formatarCentavos(subtotalCarrinhoCentavos()))
     );
     resumoConfirmacao.appendChild(total);
@@ -1156,22 +1211,31 @@ function renderizarTabelaPrecos() {
         const nome = document.createElement('th');
         nome.scope = 'row';
         nome.textContent = servico.nome || 'Serviço';
-        if (ehConsultaVeterinaria(servico.nome)) {
-            /* A tabela mostra o serviço (a partir de R$ 100); no
-               agendamento vale o valor do veterinário escolhido
-               (a partir de R$ 120) — sem contradição. */
+        const ehConsulta = ehConsultaVeterinaria(servico.nome);
+        /* Consulta: "a partir de" é o menor valor entre os
+           veterinários ativos, igual ao painel e ao modal.
+           Enquanto eles carregam, não exibimos o preço
+           genérico do serviço, que contradizia o modal. */
+        const menorVet = ehConsulta
+            ? menorValorVeterinarioCentavos() : null;
+        const veterinariosCarregandoTabela = ehConsulta &&
+            veterinariosApi === null;
+        if (ehConsulta) {
             const nota = document.createElement('small');
-            nota.textContent =
-                ' (no agendamento, vale o valor do veterinário escolhido)';
+            nota.textContent = menorVet
+                ? ' (valor conforme o veterinário escolhido)'
+                : veterinariosCarregandoTabela
+                    ? ' (carregando os veterinários)'
+                    : ' (a loja confirma quem vai atender)';
             nome.appendChild(nota);
         }
         linha.appendChild(nome);
 
         let fixo = formatarPrecoServico(servico.preco_fixo_centavos, servico);
-        const menorVet = ehConsultaVeterinaria(servico.nome)
-            ? menorValorVeterinarioCentavos() : null;
         if (menorVet) {
             fixo = 'a partir de ' + formatarPreco(menorVet / 100);
+        } else if (veterinariosCarregandoTabela) {
+            fixo = 'Carregando…';
         }
         if (fixo && !servicoTemPrecoPorPorte(servico)) {
             const celula = document.createElement('td');
@@ -1313,8 +1377,8 @@ let avaliacaoAtual = 0;
 function mostrarAvaliacao() {
     if (!avaliacoes.length) {
         textoAvaliacao.textContent = 'Ainda estamos reunindo as primeiras histórias de afeto dos nossos clientes. A do seu pet pode ser a próxima.';
-        nomeAvaliacao.textContent = 'Dengo de Pata';
-        petAvaliacao.textContent = 'Shopping Barra, Salvador';
+        nomeAvaliacao.textContent = '';
+        petAvaliacao.textContent = '';
         imagemAvaliacao.remove();
         contadorAvaliacoes.remove();
         botaoAnterior.remove();
@@ -1359,15 +1423,73 @@ botaoProximo.addEventListener('click', () => {
 /* Exibe o primeiro depoimento */
 mostrarAvaliacao();
 
-/* Formulário da newsletter */
+/* Formulário da newsletter: validação própria na tela
+   (novalidate), sem o balão nativo do navegador e sem rolar
+   a página quando o formulário é enviado vazio. */
 const formularioNewsletter = document.querySelector('#formulario-newsletter');
 const mensagemNewsletter = document.querySelector('#mensagem-newsletter');
 
 if (formularioNewsletter && mensagemNewsletter) {
+    formularioNewsletter.noValidate = true;
+    let enviandoNewsletter = false;
+
+    const camposNewsletter = [
+        {
+            campo: document.querySelector('#nome-newsletter'),
+            valido: valor => valor.trim().length >= 2,
+            mensagem: 'informe seu nome'
+        },
+        {
+            campo: document.querySelector('#email-newsletter'),
+            valido: valor =>
+                /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(valor.trim()),
+            mensagem: 'informe um e-mail válido'
+        },
+        {
+            campo: document.querySelector('#whatsapp-newsletter'),
+            valido: valor => valor.replace(/\D/g, '').length >= 10,
+            mensagem: 'informe seu WhatsApp com DDD'
+        },
+        {
+            campo: document.querySelector('#preferencia-newsletter'),
+            valido: valor => Boolean(valor),
+            mensagem: 'escolha o que você quer receber'
+        },
+        {
+            campo: document.querySelector('#autorizacao-newsletter'),
+            valido: (valor, campo) => Boolean(campo && campo.checked),
+            mensagem: 'autorize o cadastro para continuarmos'
+        }
+    ].filter(item => item.campo);
+
+    camposNewsletter.forEach(({ campo }) => {
+        campo.addEventListener('input', () => {
+            campo.removeAttribute('aria-invalid');
+        });
+        campo.addEventListener('change', () => {
+            campo.removeAttribute('aria-invalid');
+        });
+    });
+
     formularioNewsletter.addEventListener('submit', async event => {
         event.preventDefault();
+        if (enviandoNewsletter) return;
 
-        // Captura os dados preenchidos no formulário.
+        const problemas = camposNewsletter.filter(({ campo, valido }) => {
+            const ok = valido(campo.value || '', campo);
+            if (ok) campo.removeAttribute('aria-invalid');
+            else campo.setAttribute('aria-invalid', 'true');
+            return !ok;
+        });
+        if (problemas.length) {
+            /* Mensagem na própria tela, sem foco forçado: a
+               página não rola para o primeiro campo. */
+            mensagemNewsletter.textContent = 'Confira o cadastro: ' +
+                problemas.map(item => item.mensagem).join('; ') + '.';
+            mensagemNewsletter.style.color = '#b34b4b';
+            return;
+        }
+
         const dadosNewsletter = {
             nome: document.querySelector('#nome-newsletter').value.trim(),
             email: document.querySelector('#email-newsletter').value.trim(),
@@ -1375,35 +1497,29 @@ if (formularioNewsletter && mensagemNewsletter) {
             preferencia: document.querySelector('#preferencia-newsletter').value
         };
 
+        enviandoNewsletter = true;
         try {
-            // Envia os dados para a rota de cadastro da newsletter.
             const resposta = await fetch(`${API_BASE_URL}/api/newsletter`, {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(dadosNewsletter)
             });
-
-            const resultado = await resposta.json();
-
+            const resultado = await resposta.json().catch(() => null);
             if (!resposta.ok) {
                 throw new Error(
-                    resultado.mensagem || 'Não foi possível realizar o cadastro.'
+                    (resultado && resultado.mensagem) ||
+                    'Não foi possível realizar o cadastro.'
                 );
             }
-
             mensagemNewsletter.textContent = resultado.mensagem;
             mensagemNewsletter.style.color = 'var(--color-beige)';
-
             formularioNewsletter.reset();
-
         } catch (erro) {
-            // Exibe a mensagem de erro enviada pelo backend.
             mensagemNewsletter.textContent = erro.message;
             mensagemNewsletter.style.color = '#b34b4b';
-
             console.error('Erro ao enviar newsletter:', erro);
+        } finally {
+            enviandoNewsletter = false;
         }
     });
 }
@@ -1474,10 +1590,11 @@ const campoPesoPet = document.querySelector('#peso-pet');
    veterinária), carrega GET /api/veterinarios e mostra os
    veterinários ativos com nome, especialidade e o valor da
    consulta de cada um. O preço exibido passa a ser o do
-   veterinário escolhido — nunca zero. Sem veterinários
-   cadastrados ou com a API fora, mostra o preço do serviço
-   (a partir de R$ 100) com aviso honesto, sem inventar
-   veterinário e sem travar o agendamento.
+   veterinário escolhido — nunca zero; sem escolha, "a partir
+   de" o menor valor entre os veterinários ativos, igual à
+   tabela e ao painel. Sem veterinários cadastrados ou com a
+   API fora, mostra o preço do serviço com aviso honesto, sem
+   inventar veterinário e sem travar o agendamento.
    Veterinário: { id, nome, especialidade,
      valor_consulta_centavos, ativo, ordem }
 ======================================== */
@@ -1640,17 +1757,41 @@ function ehConsultaVeterinaria(nome) {
 }
 
 /* Nome do veterinário para exibição: primeira letra maiúscula
-   em cada parte, preposições minúsculas no meio. Só exibição;
-   o dado guardado não muda. */
+   em cada parte, preposições minúsculas no meio e o título
+   normalizado ("DRA MARIA", "dra.maria" e "Doutora Maria"
+   viram "Dra. Maria"; "DR JOAO" vira "Dr. Joao"). Só
+   exibição; o dado guardado no banco não muda. */
 function nomeVeterinarioExibicao(nome) {
     const minusculas = ['de', 'da', 'do', 'das', 'dos', 'e'];
-    return String(nome || '').trim().split(/\s+/).filter(Boolean)
-        .map((parte, indice) => {
-            const baixa = parte.toLocaleLowerCase('pt-BR');
-            if (indice > 0 && minusculas.includes(baixa)) return baixa;
-            return baixa.charAt(0).toLocaleUpperCase('pt-BR') +
-                baixa.slice(1);
-        }).join(' ');
+    const titulos = {
+        dr: 'Dr.', dra: 'Dra.', doutor: 'Dr.', doutora: 'Dra.'
+    };
+    const partes = String(nome || '').trim()
+        .replace(/^(dra?|doutora?)\.?\s*(?=[A-Za-zÀ-ÿ])/i, '$1 ')
+        .split(/\s+/).filter(Boolean);
+    return partes.map((parte, indice) => {
+        const baixa = parte.toLocaleLowerCase('pt-BR');
+        const semPonto = baixa.replace(/\.$/, '');
+        if (indice === 0 && titulos[semPonto]) return titulos[semPonto];
+        if (indice > 0 && minusculas.includes(baixa)) return baixa;
+        return baixa.split('-').map(trecho => trecho
+            ? trecho.charAt(0).toLocaleUpperCase('pt-BR') +
+              trecho.slice(1)
+            : trecho).join('-');
+    }).join(' ');
+}
+
+/* Texto curto da API (ex.: especialidade) em caixa normal:
+   "CLÍNICA GERAL" vira "Clínica geral"; texto já em caixa
+   mista fica como veio. Só exibição. */
+function textoCapitalizadoExibicao(texto) {
+    const limpo = String(texto || '').trim().replace(/\s+/g, ' ');
+    if (!limpo) return '';
+    const temMinuscula = /[a-zà-ÿ]/.test(limpo);
+    const temMaiuscula = /[A-ZÀ-Þ]/.test(limpo);
+    if (temMinuscula && temMaiuscula) return limpo;
+    const baixa = limpo.toLocaleLowerCase('pt-BR');
+    return baixa.charAt(0).toLocaleUpperCase('pt-BR') + baixa.slice(1);
 }
 
 function veterinarioSelecionadoAgendamento() {
@@ -1669,9 +1810,10 @@ function textoValorConsultaVeterinario(veterinario) {
     return formatarPreco(centavos / 100);
 }
 
-/* Preço da consulta sem veterinário escolhido/cadastrado:
-   só o preço do serviço vindo da API (a partir de R$ 100).
-   Sem ele, nenhum valor é inventado: a loja confirma. */
+/* Preço da consulta quando não há veterinário cadastrado (ou
+   a lista não carregou): só o preço do serviço vindo da API.
+   Com veterinários ativos, quem manda é o menor valor deles.
+   Sem preço do serviço, nenhum valor é inventado. */
 function textoPrecoConsultaSemVeterinario() {
     const servico = encontrarServicoApi(
         servicoAgendamento ? servicoAgendamento.value : '');
@@ -1776,7 +1918,7 @@ function atualizarCaixaPrecoConsulta() {
             resumo.textContent = 'Consulta com ' +
                 nomeVeterinarioExibicao(escolhido.nome) +
                 (escolhido.especialidade
-                    ? ' — ' + escolhido.especialidade : '') +
+                    ? ' — ' + textoCapitalizadoExibicao(escolhido.especialidade) : '') +
                 ' · ' + (modalidade
                     ? rotuloModalidadeConsulta(modalidade)
                     : 'escolha presencial ou teleconsulta abaixo') +
@@ -1792,13 +1934,8 @@ function atualizarCaixaPrecoConsulta() {
             valorGrande('a partir de ' +
                 formatarPreco(Math.min(...valores) / 100));
         }
-        const precoServico = textoPrecoConsultaSemVeterinario();
-        aviso('Valor do veterinário escolhido: escolha logo abaixo ' +
-            'para ver o valor da consulta dele.' +
-            (precoServico !== 'A confirmar pela loja'
-                ? ' Na tabela de preços, o serviço de consulta ' +
-                  'aparece ' + precoServico + '.'
-                : ''));
+        aviso('Escolha o veterinário logo abaixo para ver o ' +
+            'valor exato da consulta dele.');
         return;
     }
 
@@ -1886,7 +2023,9 @@ function renderizarVeterinariosAgendamento() {
             const icone = document.createElement('span');
             icone.className = 'veterinario-icone';
             icone.setAttribute('aria-hidden', 'true');
-            icone.innerHTML = '<svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 8v8"/><path d="M8 12h8"/></svg>';
+            /* Ilustração de pessoa (cabeça e ombros): não é um
+               botão de adicionar, então nada de sinal de "+". */
+            icone.innerHTML = '<svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5"/></svg>';
 
             const dados = document.createElement('span');
             dados.className = 'veterinario-dados';
@@ -1896,7 +2035,8 @@ function renderizarVeterinariosAgendamento() {
             dados.appendChild(nome);
             if (veterinario.especialidade) {
                 const especialidade = document.createElement('small');
-                especialidade.textContent = veterinario.especialidade;
+                especialidade.textContent =
+                    textoCapitalizadoExibicao(veterinario.especialidade);
                 dados.appendChild(especialidade);
             }
             const modalidade = document.createElement('small');
@@ -1916,7 +2056,7 @@ function renderizarVeterinariosAgendamento() {
             valorTexto.textContent = valor || 'Valor a confirmar';
             const rotulo = document.createElement('small');
             rotulo.textContent = valor ? 'a consulta' : 'pela loja';
-            preco.append(valorTexto, rotulo);
+            preco.append(valorTexto, document.createTextNode(' '), rotulo);
 
             opcao.append(radio, icone, dados, preco);
             listaVeterinarios.appendChild(opcao);
@@ -1948,6 +2088,10 @@ function textoPrecoResumoAgendamento() {
         if (escolhido) {
             return textoValorConsultaVeterinario(escolhido) ||
                 'A confirmar pela loja';
+        }
+        const menorVet = menorValorVeterinarioCentavos();
+        if (menorVet) {
+            return 'a partir de ' + formatarPreco(menorVet / 100);
         }
         return textoPrecoConsultaSemVeterinario();
     }
@@ -1991,11 +2135,35 @@ function atualizarPrecoServicoAgendamento() {
     }
 
     const servico = encontrarServicoApi(nome);
-    if (servicosApiErro || !servico) {
+    if (servicosApiErro) {
         aviso('Não foi possível carregar o preço agora. ' +
             'O valor será confirmado pela loja — você pode continuar o agendamento normalmente.');
         return;
     }
+    if (!servico) {
+        /* Sem preço cadastrado não é erro de carregamento:
+           Hospedagem, por exemplo, é combinada direto com a
+           loja, com diária e disponibilidade confirmadas por
+           ela — e é isso que a tela diz. */
+        aviso(nome === 'Hospedagem'
+            ? 'A hospedagem é combinada direto com a loja: o ' +
+              'valor da diária e a disponibilidade são ' +
+              'confirmados com você no WhatsApp, conforme o ' +
+              'porte do pet e o período.'
+            : 'Este serviço ainda não tem preço cadastrado aqui. ' +
+              'A loja confirma o valor com você — pode continuar ' +
+              'o agendamento normalmente.');
+        return;
+    }
+    /* Vacinação não tem escolha de profissional neste fluxo:
+       dizer isso em vez de deixar a dúvida. */
+    const avisoVacinacao = () => {
+        if (normalizarNomeServico(nome) === 'vacinacao') {
+            aviso('Sem escolha de profissional nesta etapa: a ' +
+                'loja confirma quem vai aplicar a vacina no ' +
+                'atendimento.');
+        }
+    };
 
     const titulo = document.createElement('p');
     titulo.className = 'preco-servico-titulo';
@@ -2018,13 +2186,19 @@ function atualizarPrecoServicoAgendamento() {
         valor.className = 'preco-servico-valor';
         valor.textContent = fixo;
         caixaPrecoServico.appendChild(valor);
+        avisoVacinacao();
         return;
     }
 
     // Sem preço válido (null ou zero gravado): nada de R$ 0,00.
     if (!fixo && !servicoTemPrecoPorPorte(servico)) {
-        aviso('O valor deste serviço será confirmado pela loja — ' +
-            'você pode continuar o agendamento normalmente.');
+        aviso(nome === 'Hospedagem'
+            ? 'O valor da diária será confirmado pela loja, ' +
+              'conforme o porte do pet e o período — você pode ' +
+              'continuar e combinar pelo WhatsApp.'
+            : 'O valor deste serviço será confirmado pela loja — ' +
+              'você pode continuar o agendamento normalmente.');
+        avisoVacinacao();
         return;
     }
 
@@ -2040,7 +2214,7 @@ function atualizarPrecoServicoAgendamento() {
         rotulo.textContent = ROTULOS_PORTE[chave] + ' (' + FAIXAS_PORTE[chave] + ')';
         const preco = document.createElement('strong');
         preco.textContent = valor;
-        item.append(rotulo, preco);
+        item.append(rotulo, document.createTextNode(' '), preco);
         lista.appendChild(item);
     });
     caixaPrecoServico.appendChild(lista);
@@ -2060,6 +2234,7 @@ function atualizarPrecoServicoAgendamento() {
     } else {
         aviso('Informe o peso ou o porte do pet para destacarmos o valor dele.');
     }
+    avisoVacinacao();
 }
 
 if (servicoAgendamento) {
@@ -2088,6 +2263,27 @@ if (campoPesoPet) {
 
 const campoDataAgendamento = document.querySelector('#data-agendamento');
 const campoHorarioAgendamento = document.querySelector('#horario-agendamento');
+
+/* Hoje no fuso da loja (Salvador), em AAAA-MM-DD: é o mínimo
+   do campo de data para todos os serviços — veterinário,
+   hospedagem e os demais seguem o mesmo padrão. */
+function hojeAgendamento() {
+    try {
+        return new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'America/Bahia',
+            year: 'numeric', month: '2-digit', day: '2-digit'
+        }).format(new Date());
+    } catch (erro) {
+        const agora = new Date();
+        return agora.getFullYear() + '-' +
+            String(agora.getMonth() + 1).padStart(2, '0') + '-' +
+            String(agora.getDate()).padStart(2, '0');
+    }
+}
+
+if (campoDataAgendamento) {
+    campoDataAgendamento.min = hojeAgendamento();
+}
 const avisoHorarioAgendamento = document.querySelector('#aviso-horario-agendamento');
 
 // Nome do formulário -> nome canônico da API. Hospedagem e Táxi pet
@@ -2168,11 +2364,20 @@ async function atualizarDisponibilidadeAgendamento() {
     const consulta = ++consultaDisponibilidadeAtual;
 
     if (!servico) {
+        /* Hospedagem/Táxi pet não têm agenda de horário e, sem
+           serviço escolhido, ainda não há grade: nada de listar
+           horários como se estivessem livres. */
         preencherHorariosAgendamento(
-            HORARIOS_AGENDAMENTO.map(horario => ({ horario, ocupado: false })),
+            [],
             servicoAgendamento.value
-                ? 'Este serviço é combinado direto com a loja pelo WhatsApp.'
-                : 'Escolha o serviço e a data para ver os horários livres.'
+                ? 'Este serviço é combinado direto com a loja pelo ' +
+                  'WhatsApp; data e horário são combinados por lá.'
+                : 'Escolha o serviço e a data para ver os horários livres.',
+            {
+                placeholder: servicoAgendamento.value
+                    ? 'A combinar com a loja' : 'Escolha o serviço',
+                desabilitado: true
+            }
         );
         return;
     }
@@ -2181,6 +2386,13 @@ async function atualizarDisponibilidadeAgendamento() {
         preencherHorariosAgendamento(
             [], 'Escolha a data para ver os horários livres.',
             { placeholder: 'Escolha a data' });
+        return;
+    }
+
+    if (data < hojeAgendamento()) {
+        preencherHorariosAgendamento(
+            [], 'Esta data já passou. Escolha uma data a partir de hoje.',
+            { placeholder: 'Data já passou', desabilitado: true });
         return;
     }
 
@@ -2216,7 +2428,23 @@ async function atualizarDisponibilidadeAgendamento() {
         const corpo = await resposta.json();
         if (consulta !== consultaDisponibilidadeAtual) return;
 
-        const horarios = Array.isArray(corpo.horarios) ? corpo.horarios : [];
+        /* Horários da API normalizados: aceita { horario,
+           ocupado } ou texto solto, descarta repetidos/inválidos
+           e só trata como ocupado o que veio marcado como tal. */
+        const vistos = new Set();
+        const horarios = (Array.isArray(corpo.horarios)
+            ? corpo.horarios : [])
+            .map(item => {
+                const horario = typeof item === 'string'
+                    ? item : item && item.horario;
+                const ocupado = Boolean(item && typeof item === 'object' &&
+                    (item.ocupado === true || item.ocupado === 1 ||
+                     item.ocupado === 'true'));
+                return { horario, ocupado };
+            })
+            .filter(item => /^\d{2}:\d{2}$/.test(item.horario || '') &&
+                !vistos.has(item.horario) && vistos.add(item.horario))
+            .sort((a, b) => a.horario.localeCompare(b.horario));
         preencherHorariosAgendamento(
             horarios,
             corpo.aviso ||
@@ -2629,10 +2857,19 @@ function limparMapaTaxi() {
 }
 
 function marcadorTaxi(coordenadas, rotulo, cor) {
-    return L.circleMarker([coordenadas[1], coordenadas[0]], {
-        radius: 9, color: '#ffffff', weight: 2,
+    /* Ponto grande, com contorno e rótulo permanente
+       ("Origem"/"Destino") visível sem precisar tocar. */
+    const marcador = L.circleMarker([coordenadas[1], coordenadas[0]], {
+        radius: 11, color: '#ffffff', weight: 3,
         fillColor: cor, fillOpacity: 1
     }).bindPopup(rotulo);
+    if (typeof marcador.bindTooltip === 'function') {
+        marcador.bindTooltip(rotulo, {
+            permanent: true, direction: 'top',
+            offset: [0, -12], className: 'rotulo-marcador-taxi'
+        });
+    }
+    return marcador;
 }
 
 /* Mostra um ponto escolhido antes de a rota existir. */
@@ -2667,14 +2904,14 @@ function desenharRotasTaxi(rotas, origem, destino) {
         // a rota fica destacada sobre as ruas do mapa.
         marcadoresTaxi.push(
             L.polyline(pontos, {
-                color: '#ffffff', weight: 9, opacity: 0.85
+                color: '#ffffff', weight: 11, opacity: 0.9
             }).addTo(mapa)
         );
         marcadoresTaxi.push(
             L.polyline(pontos, {
                 color: indice === 0 ? '#465f4e' : '#b77d5b',
-                weight: 5,
-                dashArray: indice === 0 ? null : '2 6'
+                weight: 6, opacity: 1,
+                dashArray: indice === 0 ? null : '2 7'
             }).addTo(mapa)
         );
         pontos.forEach(ponto => limites.extend(ponto));
@@ -2694,6 +2931,25 @@ function calcularValorTaxi(distanciaKm) {
         VALOR_MINIMO_TAXI,
         TAXA_INICIAL_TAXI + VALOR_POR_KM_TAXI * distanciaKm
     );
+}
+
+/* Ida e volta é o dobro do trajeto de ida — distância total
+   de 2 × a ida, e o valor sai da mesma tabela sobre essa
+   distância total (antes a volta era uma segunda rota do
+   OSRM, que podia voltar mais curta e a conta não fechava
+   com o dobro do trajeto exibido). */
+function calcularPercursoTaxiValores(distanciaIdaKm, idaEVolta) {
+    const idaKm = Math.max(0, Number(distanciaIdaKm) || 0);
+    const distanciaTotalKm = idaEVolta ? idaKm * 2 : idaKm;
+    return {
+        distanciaIdaKm: idaKm,
+        distanciaTotalKm,
+        valor: calcularValorTaxi(distanciaTotalKm)
+    };
+}
+
+function formatarKmTaxi(km) {
+    return km.toFixed(2).replace('.', ',') + ' km';
 }
 
 /* Calcula rota, distância e valor, e mostra tudo no mapa. */
@@ -2716,30 +2972,39 @@ async function calcularPercursoTaxi() {
 
         const rotaIda = await consultarRotaTaxi(
             coordenadasOrigem, coordenadasDestino);
-        let distanciaTotalMetros = rotaIda.distance;
+        const idaEVolta = tipoPercursoTaxi.value === 'ida_volta';
         const rotasParaDesenhar = [rotaIda];
 
-        if (tipoPercursoTaxi.value === 'ida_volta') {
-            const rotaVolta = await consultarRotaTaxi(
-                coordenadasDestino, coordenadasOrigem);
-            distanciaTotalMetros += rotaVolta.distance;
-            rotasParaDesenhar.push(rotaVolta);
+        if (idaEVolta) {
+            /* Volta desenhada sobre o mesmo trajeto, tracejada
+               e no sentido contrário. */
+            rotasParaDesenhar.push({
+                ...rotaIda,
+                geometry: {
+                    ...rotaIda.geometry,
+                    coordinates: [...rotaIda.geometry.coordinates]
+                        .reverse()
+                }
+            });
         }
 
-        const distanciaTotalKm = distanciaTotalMetros / 1000;
-        const valorCalculado = calcularValorTaxi(distanciaTotalKm);
+        const calculo = calcularPercursoTaxiValores(
+            rotaIda.distance / 1000, idaEVolta);
 
         desenharRotasTaxi(
             rotasParaDesenhar, coordenadasOrigem, coordenadasDestino);
 
-        distanciaTaxi.textContent =
-            `Distância total: ${distanciaTotalKm.toFixed(2)
-                .replace('.', ',')} km`;
+        distanciaTaxi.textContent = idaEVolta
+            ? 'Distância total: ' +
+              formatarKmTaxi(calculo.distanciaTotalKm) +
+              ' (ida e volta: 2 × ' +
+              formatarKmTaxi(calculo.distanciaIdaKm) + ' por trajeto)'
+            : 'Distância total: ' +
+              formatarKmTaxi(calculo.distanciaTotalKm);
         valorTaxi.textContent =
-            `Valor estimado do percurso: ${valorCalculado
-                .toLocaleString('pt-BR', {
-                    style: 'currency', currency: 'BRL'
-                })}`;
+            'Valor estimado do percurso: ' +
+            formatarPreco(calculo.valor) +
+            (idaEVolta ? ' (ida e volta)' : '');
 
         resultadoTaxi.scrollIntoView({
             behavior: 'smooth', block: 'nearest'
@@ -2778,7 +3043,7 @@ tipoPercursoTaxi.addEventListener('change', () => {
 
 const MODELOS_PET = [
     // Cachorros: [id, raça, fundo, pelo, orelha]
-    ['cao-srd', 'SRD (viralata)', '#e8dcc3', '#b77d5b', 'caida'],
+    ['cao-srd', 'SRD', '#e8dcc3', '#b77d5b', 'caida'],
     ['cao-poodle', 'Poodle', '#e3e8dd', '#f2ede2', 'longa'],
     ['cao-shih-tzu', 'Shih Tzu', '#efe3d3', '#d9b98c', 'longa'],
     ['cao-lhasa-apso', 'Lhasa Apso', '#e8dcc3', '#c8a165', 'longa'],
@@ -2837,26 +3102,64 @@ function elementoSvg(tag, atributos) {
     return elemento;
 }
 
-/* Rostinho ilustrado do modelo: orelhas conforme a raça,
-   focinho, olhos e nariz. Gato ganha bigodes. */
+/* Rostinho ilustrado do modelo, com a espécie legível:
+   cachorro tem focinho alongado, nariz grande e linguinha
+   (orelha pontuda de Pinscher/Husky/Pastor não vira orelha
+   de gato); gato tem orelha triangular, narizinho rosa e
+   bigodes (British Shorthair sem orelha redonda de rato). */
 function svgModeloPet(modelo) {
+    const gato = modelo.especie === 'Gato';
     const svg = elementoSvg('svg', {
         viewBox: '0 0 100 100', role: 'img',
-        'aria-label': 'Modelo ' + modelo.raca
+        'aria-label': 'Modelo ' + modelo.raca +
+            ' (' + modelo.especie + ')'
     });
     svg.appendChild(elementoSvg('rect', {
         width: 100, height: 100, fill: modelo.fundo
     }));
     const pelo = modelo.pelo;
     const escuro = '#493e35';
+    const interno = gato ? '#e3b7b0' : '#00000022';
 
-    if (modelo.orelha === 'pontuda') {
+    if (gato) {
+        /* Orelha de gato: triângulo com ponta levemente
+           arredondada; a "curta" (British, Persa, Ragdoll) é
+           só mais baixa, nunca um círculo. */
+        const altura = modelo.orelha === 'curta' ? 16 : 24;
+        const topo = 34 - altura;
         svg.append(
             elementoSvg('path', {
-                d: 'M28 38 L22 12 L46 26 Z', fill: pelo
+                d: 'M26 40 Q24 ' + topo + ' 32 ' + (topo + 2) +
+                   ' L48 30 Z', fill: pelo
             }),
             elementoSvg('path', {
-                d: 'M72 38 L78 12 L54 26 Z', fill: pelo
+                d: 'M74 40 Q76 ' + topo + ' 68 ' + (topo + 2) +
+                   ' L52 30 Z', fill: pelo
+            }),
+            elementoSvg('path', {
+                d: 'M30 36 Q29 ' + (topo + 7) + ' 33 ' + (topo + 8) +
+                   ' L42 30 Z', fill: interno
+            }),
+            elementoSvg('path', {
+                d: 'M70 36 Q71 ' + (topo + 7) + ' 67 ' + (topo + 8) +
+                   ' L58 30 Z', fill: interno
+            })
+        );
+    } else if (modelo.orelha === 'pontuda') {
+        /* Orelha pontuda de cachorro: alta, estreita e com a
+           base larga na lateral da cabeça. */
+        svg.append(
+            elementoSvg('path', {
+                d: 'M30 42 L24 10 Q25 6 29 9 L48 28 Z', fill: pelo
+            }),
+            elementoSvg('path', {
+                d: 'M70 42 L76 10 Q75 6 71 9 L52 28 Z', fill: pelo
+            }),
+            elementoSvg('path', {
+                d: 'M32 36 L29 17 L42 29 Z', fill: interno
+            }),
+            elementoSvg('path', {
+                d: 'M68 36 L71 17 L58 29 Z', fill: interno
             })
         );
     } else if (modelo.orelha === 'longa' || modelo.orelha === 'caida') {
@@ -2872,39 +3175,84 @@ function svgModeloPet(modelo) {
             })
         );
     } else {
+        /* Orelha curta de cachorro (Pug): dobrinha lateral. */
         svg.append(
-            elementoSvg('circle', { cx: 28, cy: 28, r: 10, fill: pelo }),
-            elementoSvg('circle', { cx: 72, cy: 28, r: 10, fill: pelo })
+            elementoSvg('path', {
+                d: 'M24 34 Q14 44 22 56 Q30 50 32 40 Z', fill: pelo
+            }),
+            elementoSvg('path', {
+                d: 'M76 34 Q86 44 78 56 Q70 50 68 40 Z', fill: pelo
+            })
         );
     }
 
-    svg.appendChild(elementoSvg('circle', {
-        cx: 50, cy: 54, r: 30, fill: pelo
-    }));
-    // Focinho mais claro
+    /* Cabeça: gato mais redonda, cachorro mais oval. */
     svg.appendChild(elementoSvg('ellipse', {
-        cx: 50, cy: 68, rx: 15, ry: 11, fill: '#ffffff', opacity: 0.55
+        cx: 50, cy: 54, rx: gato ? 30 : 28, ry: gato ? 28 : 30,
+        fill: pelo
     }));
+
+    /* Marcas que ajudam a reconhecer a raça. */
+    if (modelo.id === 'cao-husky') {
+        svg.appendChild(elementoSvg('path', {
+            d: 'M50 26 Q64 34 62 52 Q58 66 50 68 Q42 66 38 52 ' +
+               'Q36 34 50 26 Z', fill: '#f4f6f7'
+        }));
+    }
+    if (modelo.id === 'cao-border-collie') {
+        svg.appendChild(elementoSvg('path', {
+            d: 'M44 26 L56 26 L54 62 L46 62 Z', fill: '#f4f1ea'
+        }));
+    }
+
+    if (gato) {
+        /* Bochechas e focinho curto de gato. */
+        svg.appendChild(elementoSvg('ellipse', {
+            cx: 50, cy: 66, rx: 14, ry: 10,
+            fill: '#ffffff', opacity: 0.5
+        }));
+    } else {
+        /* Focinho alongado de cachorro, projetado para baixo. */
+        const focinho = modelo.id === 'cao-pinscher' ||
+            modelo.id === 'cao-pastor-alemao'
+            ? '#c99a68' : '#ffffff';
+        svg.appendChild(elementoSvg('path', {
+            d: 'M36 62 Q36 84 50 86 Q64 84 64 62 Q64 54 50 54 ' +
+               'Q36 54 36 62 Z',
+            fill: focinho, opacity: focinho === '#ffffff' ? 0.55 : 0.9
+        }));
+        if (modelo.id === 'cao-pinscher') {
+            /* Sobrancelhas caramelo do Pinscher. */
+            svg.append(
+                elementoSvg('ellipse', {
+                    cx: 39, cy: 43, rx: 4.5, ry: 2.4, fill: '#c99a68'
+                }),
+                elementoSvg('ellipse', {
+                    cx: 61, cy: 43, rx: 4.5, ry: 2.4, fill: '#c99a68'
+                })
+            );
+        }
+    }
+
     // Olhos
     svg.append(
         elementoSvg('circle', { cx: 39, cy: 50, r: 3.4, fill: escuro }),
         elementoSvg('circle', { cx: 61, cy: 50, r: 3.4, fill: escuro })
     );
-    // Nariz e boca
-    svg.appendChild(elementoSvg('ellipse', {
-        cx: 50, cy: 64, rx: 5, ry: 3.6,
-        fill: modelo.especie === 'Gato' ? '#c47f7f' : escuro
-    }));
-    svg.appendChild(elementoSvg('path', {
-        d: 'M50 68 Q50 74 43 74 M50 68 Q50 74 57 74',
-        fill: 'none', stroke: escuro, 'stroke-width': 2,
-        'stroke-linecap': 'round'
-    }));
 
-    if (modelo.especie === 'Gato') {
+    if (gato) {
+        // Narizinho rosa e boca de gato
+        svg.appendChild(elementoSvg('path', {
+            d: 'M46 62 L54 62 L50 67 Z', fill: '#c47f7f'
+        }));
+        svg.appendChild(elementoSvg('path', {
+            d: 'M50 67 Q50 72 44 72 M50 67 Q50 72 56 72',
+            fill: 'none', stroke: escuro, 'stroke-width': 2,
+            'stroke-linecap': 'round'
+        }));
         // Bigodes
-        [[18, 62, 34, 66], [18, 72, 34, 70],
-         [82, 62, 66, 66], [82, 72, 66, 70]].forEach(
+        [[16, 60, 34, 64], [16, 70, 34, 68],
+         [84, 60, 66, 64], [84, 70, 66, 68]].forEach(
             ([x1, y1, x2, y2]) => {
                 svg.appendChild(elementoSvg('line', {
                     x1, y1, x2, y2, stroke: escuro,
@@ -2913,9 +3261,17 @@ function svgModeloPet(modelo) {
                 }));
             });
     } else {
-        // Linguinha de cachorro feliz
+        // Nariz grande na ponta do focinho e linguinha
+        svg.appendChild(elementoSvg('ellipse', {
+            cx: 50, cy: 66, rx: 6.5, ry: 4.6, fill: escuro
+        }));
         svg.appendChild(elementoSvg('path', {
-            d: 'M45 76 Q50 88 55 76 Z', fill: '#d98c8c'
+            d: 'M50 71 Q50 76 44 76 M50 71 Q50 76 56 76',
+            fill: 'none', stroke: escuro, 'stroke-width': 2,
+            'stroke-linecap': 'round'
+        }));
+        svg.appendChild(elementoSvg('path', {
+            d: 'M45 78 Q50 90 55 78 Z', fill: '#d98c8c'
         }));
     }
     return svg;
@@ -2994,6 +3350,8 @@ function renderizarGradeModelosPet(grade, especie, selecionado, aoEscolher) {
         !especie || especie === 'Outro' || modelo.especie === especie);
 
     grade.replaceChildren();
+    const misturaEspecies = new Set(
+        modelos.map(modelo => modelo.especie)).size > 1;
     modelos.forEach(modelo => {
         const botao = document.createElement('button');
         botao.type = 'button';
@@ -3002,9 +3360,15 @@ function renderizarGradeModelosPet(grade, especie, selecionado, aoEscolher) {
         botao.setAttribute('role', 'option');
         botao.setAttribute('aria-selected',
             String(selecionado === modelo.id));
+        /* SRD existe para cachorro e para gato: na lista
+           misturada, o rótulo diz a espécie em vez de repetir
+           "SRD" duas vezes sem distinção. */
+        const nomeModelo = misturaEspecies && modelo.raca === 'SRD'
+            ? 'SRD · ' + modelo.especie : modelo.raca;
+        botao.setAttribute('aria-label', 'Modelo ' + nomeModelo);
         botao.appendChild(svgModeloPet(modelo));
         const rotulo = document.createElement('span');
-        rotulo.textContent = modelo.raca;
+        rotulo.textContent = nomeModelo;
         botao.appendChild(rotulo);
         botao.addEventListener('click', () => aoEscolher(modelo));
         grade.appendChild(botao);
@@ -3481,7 +3845,7 @@ function obterDadosAgendamento() {
             'Veterinário',
             nomeVeterinarioExibicao(veterinario.nome) +
                 (veterinario.especialidade
-                    ? ' — ' + veterinario.especialidade : '')
+                    ? ' — ' + textoCapitalizadoExibicao(veterinario.especialidade) : '')
         ], [
             'Modalidade',
             modalidadeConsultaEfetiva()
@@ -3513,7 +3877,7 @@ function preencherLinhasResumo(elemento, dados) {
         nomeCampo.textContent = titulo;
         const valorCampo = document.createElement('span');
         valorCampo.textContent = valor;
-        linha.append(nomeCampo, valorCampo);
+        linha.append(nomeCampo, document.createTextNode(' '), valorCampo);
         elemento.appendChild(linha);
     });
 }
@@ -3557,12 +3921,156 @@ function editarAgendamento() {
     atualizarCamposTaxiPet();
     atualizarModoAgendamento();
     atualizarPrecoServicoAgendamento();
+    /* A caixa de erro da validação não volta vazia à tela. */
+    mostrarErroValidacaoAgendamento('');
+}
+
+/* Validação própria do agendamento (novalidate): nada de
+   balão nativo do navegador; a mensagem aparece na tela,
+   acima do botão de revisar, e o campo é destacado. */
+if (formularioAgendamento) formularioAgendamento.noValidate = true;
+
+function caixaErroValidacaoAgendamento() {
+    let caixa = document.querySelector('#erro-validacao-agendamento');
+    if (!caixa && formularioAgendamento) {
+        caixa = document.createElement('p');
+        caixa.id = 'erro-validacao-agendamento';
+        caixa.className = 'erro-agendamento';
+        caixa.setAttribute('role', 'alert');
+        caixa.hidden = true;
+        const botaoRevisar = formularioAgendamento
+            .querySelector('button[type="submit"]');
+        if (botaoRevisar) {
+            formularioAgendamento.insertBefore(caixa, botaoRevisar);
+        } else {
+            formularioAgendamento.appendChild(caixa);
+        }
+    }
+    return caixa;
+}
+
+function mostrarErroValidacaoAgendamento(mensagem, campo) {
+    const caixa = caixaErroValidacaoAgendamento();
+    if (caixa) {
+        caixa.textContent = mensagem || '';
+        caixa.hidden = !mensagem;
+    }
+    if (campo && mensagem) {
+        campo.setAttribute('aria-invalid', 'true');
+        campo.focus();
+        campo.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+}
+
+if (formularioAgendamento) {
+    formularioAgendamento.addEventListener('input', evento => {
+        evento.target.removeAttribute('aria-invalid');
+        mostrarErroValidacaoAgendamento('');
+    });
+    formularioAgendamento.addEventListener('change', evento => {
+        evento.target.removeAttribute('aria-invalid');
+    });
+}
+
+/* Devolve { campo, mensagem } do primeiro problema, ou null.
+   Pet/login seguem o fluxo próprio logo abaixo: deslogado não
+   é barrado aqui por um pet que ainda não pode escolher. */
+function validarFormularioAgendamento() {
+    const direto = servicoDiretoAgendamento();
+    if (!servicoAgendamento.value) {
+        return {
+            campo: servicoAgendamento,
+            mensagem: 'Escolha o serviço para continuar.'
+        };
+    }
+    if (servicoAgendamento.value === 'Táxi pet') {
+        if (!origemTaxi.value.trim()) {
+            return {
+                campo: origemTaxi,
+                mensagem: 'Informe o endereço de origem do Táxi pet.'
+            };
+        }
+        if (!destinoTaxi.value.trim()) {
+            return {
+                campo: destinoTaxi,
+                mensagem: 'Informe o endereço de destino do Táxi pet.'
+            };
+        }
+    }
+    const novoPet = campoPetAgendamento &&
+        campoPetAgendamento.value === '__novo__';
+    if (!direto && novoPet) {
+        const nomePet = document.querySelector('#nome-pet');
+        const especiePet = document.querySelector('#especie-pet');
+        if (nomePet && !nomePet.value.trim()) {
+            return {
+                campo: nomePet,
+                mensagem: 'Informe o nome do pet para continuar.'
+            };
+        }
+        if (especiePet && !especiePet.value) {
+            return {
+                campo: especiePet,
+                mensagem: 'Escolha a espécie do pet para continuar.'
+            };
+        }
+    }
+    if (campoPesoPet && campoPesoPet.value !== '' &&
+        !(Number(campoPesoPet.value) > 0)) {
+        return {
+            campo: campoPesoPet,
+            mensagem: 'Confira o peso do pet: use um valor maior que zero, ou deixe o campo vazio.'
+        };
+    }
+    if (!direto) {
+        if (!campoDataAgendamento.value) {
+            return {
+                campo: campoDataAgendamento,
+                mensagem: 'Escolha a data do atendimento.'
+            };
+        }
+        if (campoDataAgendamento.value < hojeAgendamento()) {
+            return {
+                campo: campoDataAgendamento,
+                mensagem: 'Esta data já passou. Escolha uma data a partir de hoje.'
+            };
+        }
+        if (!campoHorarioAgendamento.value) {
+            return {
+                campo: campoHorarioAgendamento,
+                mensagem: 'Escolha um horário livre para continuar.'
+            };
+        }
+    } else if (campoDataAgendamento.value &&
+        campoDataAgendamento.value < hojeAgendamento()) {
+        return {
+            campo: campoDataAgendamento,
+            mensagem: 'Esta data já passou. Escolha uma data a partir de hoje, ou deixe a data em branco para combinar com a loja.'
+        };
+    }
+    const autorizacao =
+        document.querySelector('#autorizacao-agendamento');
+    if (autorizacao && !autorizacao.checked) {
+        return {
+            campo: autorizacao,
+            mensagem: 'Confirme os dados marcando a caixinha acima para continuar.'
+        };
+    }
+    return null;
 }
 
 /* Revisar: valida login/pet antes do resumo nos serviços de agenda */
 formularioAgendamento.addEventListener('submit', async event => {
     event.preventDefault();
     mostrarErroAgendamento('');
+    mostrarErroValidacaoAgendamento('');
+
+    const problema = validarFormularioAgendamento();
+    if (problema) {
+        mostrarErroValidacaoAgendamento(
+            problema.mensagem, problema.campo);
+        return;
+    }
 
     // Consulta com veterinários ativos exige a escolha de quem
     // atende (o servidor também exige o veterinario_id).
@@ -4043,7 +4551,7 @@ if (botaoConcluirAgendamento) {
             nome.textContent = capitalizarNome(pet.nome);
             const detalhe = document.createElement('small');
             detalhe.textContent = detalhePet(pet);
-            texto.append(nome, detalhe);
+            texto.append(nome, document.createTextNode(' '), detalhe);
             cartao.appendChild(texto);
 
             const acoes = document.createElement('div');
@@ -4057,7 +4565,7 @@ if (botaoConcluirAgendamento) {
             arquivar.className = 'arquivar-meu-pet';
             arquivar.textContent = 'Arquivar';
             arquivar.addEventListener('click', () => arquivarPet(pet));
-            acoes.append(editar, arquivar);
+            acoes.append(editar, document.createTextNode(' '), arquivar);
             cartao.appendChild(acoes);
 
             lista.appendChild(cartao);
@@ -5306,12 +5814,12 @@ document.addEventListener('keydown', (evento) => {
 
 
 /* Consulta na tabela/painel pelo menor valor dos veterinários:
-   carrega a lista já na abertura (sem abrir o agendamento). */
-window.addEventListener('load', () => {
-    if (veterinariosApi === null && !veterinariosCarregando) {
-        carregarVeterinariosAgendamento();
-    }
-});
+   carrega a lista já na abertura (sem abrir o agendamento e
+   sem esperar as imagens da página), para o "a partir de"
+   nascer unificado com o modal. */
+if (veterinariosApi === null && !veterinariosCarregando) {
+    carregarVeterinariosAgendamento();
+}
 
 /* Voltar de outra página (ex.: privacidade/termos) nunca pode
    mostrar a sacola como fantasma sobre a página. */
