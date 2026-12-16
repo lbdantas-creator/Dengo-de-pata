@@ -30,8 +30,12 @@ class PoolFake {
         this.areasEntrega = [];
         this.servicos = [];
         // Linha única de configurações; null simula banco sem a linha
-        // (a API usa o padrão: retirada ativa e WhatsApp da dona).
+        // (a API usa o padrão: retirada ativa, WhatsApp da dona e
+        // frete R$ 8,00 + R$ 1,50/km do Shopping Barra).
         this.configuracaoLoja = null;
+        // true simula banco pré-migração 006: consultar as colunas de
+        // frete de store_settings falha com 42703, como no PostgreSQL.
+        this.semColunasFrete = false;
         this.bancoFora = false;
         this.proximosIds = {
             clientes: 1,
@@ -726,7 +730,8 @@ class PoolFake {
             const [customer_id, recebimento, pagamento, subtotal_centavos,
                 frete_centavos, total_centavos, endereco_cep, endereco_rua,
                 endereco_numero, endereco_complemento, endereco_bairro,
-                endereco_cidade, observacoes] = params;
+                endereco_cidade, observacoes, distancia_entrega_km] =
+                params;
 
             const pedido = {
                 id: this.novoId('pedidos'),
@@ -736,6 +741,11 @@ class PoolFake {
                 pagamento,
                 subtotal_centavos,
                 frete_centavos,
+                // Como o pg de verdade: NUMERIC volta como string.
+                distancia_entrega_km: distancia_entrega_km === null ||
+                    distancia_entrega_km === undefined
+                    ? null
+                    : Number(distancia_entrega_km).toFixed(2),
                 total_centavos,
                 endereco_cep,
                 endereco_rua,
@@ -1017,6 +1027,15 @@ class PoolFake {
         }
 
         if (consulta.includes('FROM store_settings')) {
+            if (this.semColunasFrete &&
+                consulta.includes('frete_base_centavos')) {
+                const erro = new Error(
+                    'column "frete_base_centavos" does not exist'
+                );
+                erro.code = '42703';
+                throw erro;
+            }
+
             return {
                 rows: this.configuracaoLoja
                     ? [{ ...this.configuracaoLoja }]
@@ -1025,12 +1044,17 @@ class PoolFake {
         }
 
         if (consulta.startsWith('INSERT INTO store_settings')) {
-            const [retirada_ativa, retirada_orientacao, whatsapp_loja] =
-                params;
+            const [retirada_ativa, retirada_orientacao, whatsapp_loja,
+                frete_base_centavos, frete_por_km_centavos,
+                loja_latitude, loja_longitude] = params;
             this.configuracaoLoja = {
                 retirada_ativa,
                 retirada_orientacao,
-                whatsapp_loja
+                whatsapp_loja,
+                frete_base_centavos,
+                frete_por_km_centavos,
+                loja_latitude,
+                loja_longitude
             };
             return { rows: [] };
         }

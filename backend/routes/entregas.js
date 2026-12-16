@@ -1,11 +1,15 @@
 // Rotas de entregas e retirada da loja.
 //
-// - Públicas: simular o frete por CEP e ler a configuração da loja
-//   (retirada ativa/orientação e WhatsApp da loja).
-// - Equipe: consultar as áreas de entrega e simular.
-// - Só o dono: cadastrar/editar/apagar áreas, mudar frete/prazo e
-//   alterar a retirada/WhatsApp. Frete é preço, e preço só o dono
-//   altera — funcionário tentando editar recebe 403.
+// - Públicas: simular o frete por quilômetro (base + valor por km a
+//   partir do Shopping Barra, só CEPs de Salvador) e ler a
+//   configuração da loja (retirada, WhatsApp e a regra do frete).
+// - Equipe: consultar a configuração completa e as áreas legadas.
+// - Só o dono: alterar base/valor por km/coordenadas, retirada e
+//   WhatsApp, e cadastrar/editar/apagar áreas legadas. Frete é preço,
+//   e preço só o dono altera — funcionário tentando editar recebe 403.
+//
+// As áreas de entrega por prefixo de CEP (delivery_zones) são legado:
+// continuam consultáveis, mas a cotação e o pedido não as usam mais.
 //
 // O WhatsApp da loja é o número que recebe os pedidos. Nesta fase o
 // envio é um link wa.me aberto pelo cliente depois de enviar o pedido,
@@ -25,10 +29,20 @@ const {
 const {
     cepValido,
     prefixoCepValido,
-    buscarAreaEntrega,
     obterConfiguracaoLoja,
+    salvarConfiguracaoLoja,
     whatsappLojaValido
 } = require('../utils/entrega');
+const { criarCotadorFrete } = require('../utils/frete-km');
+
+const MENSAGEM_FORA_DA_AREA =
+    'Ainda não entregamos neste CEP. Entregamos em Salvador ' +
+    '(CEPs de 40000 a 42599); você pode retirar na loja ou falar ' +
+    'com a gente pelo WhatsApp.';
+const MENSAGEM_COTACAO_INDISPONIVEL =
+    'Não foi possível calcular o frete agora. Confira o CEP e ' +
+    'tente de novo; se continuar, fale com a loja pelo WhatsApp ' +
+    'para confirmar a entrega.';
 
 const COLUNAS_AREA = `
     id, nome, prefixo_cep, frete_centavos, prazo_min, ativo,
@@ -100,9 +114,12 @@ function validarArea(corpo, { parcial = false } = {}) {
     return { dados };
 }
 
-// Rotas públicas, montadas em /api/entregas.
-function criarRotasEntregas({ pool }) {
+// Rotas públicas, montadas em /api/entregas. buscarJson é injetável
+// para os testes mockarem BrasilAPI/OSRM; cotarFrete permite ao app
+// compartilhar um único cotador (e o cache dele) com os pedidos.
+function criarRotasEntregas({ pool, buscarJson, cotarFrete }) {
     const router = express.Router();
+    const cotar = cotarFrete || criarCotadorFrete({ buscarJson });
 
     const limitarCotacao = rateLimit({
         windowMs: 15 * 60 * 1000,
@@ -115,15 +132,20 @@ function criarRotasEntregas({ pool }) {
         }
     });
 
-    // CONFIGURAÇÃO DA LOJA: retirada e WhatsApp, para o site mostrar
-    // as opções de recebimento e montar o link wa.me do pedido.
+    // CONFIGURAÇÃO DA LOJA: retirada, WhatsApp e a regra do frete
+    // (base e valor por km), para o site mostrar as opções de
+    // recebimento, a regra de entrega e montar o link wa.me.
     router.get('/config', async (req, res) => {
         try {
             const configuracao = await obterConfiguracaoLoja(pool);
 
             return res.status(200).json({
                 retirada: configuracao.retirada,
-                whatsapp_loja: configuracao.whatsapp_loja
+                whatsapp_loja: configuracao.whatsapp_loja,
+                frete: {
+                    base_centavos: configuracao.frete.base_centavos,
+                    por_km_centavos: configuracao.frete.por_km_centavos
+                }
             });
 
         } catch (erro) {
@@ -150,25 +172,32 @@ function criarRotasEntregas({ pool }) {
             }
 
             try {
-                const area = await buscarAreaEntrega(pool, cep);
+                const configuracao = await obterConfiguracaoLoja(pool);
+                const cotacao = await cotar(cep, configuracao.frete);
 
-                if (!area) {
+                if (!cotacao.atende && cotacao.erro) {
+                    // BrasilAPI/OSRM fora do ar ou CEP sem coordenadas:
+                    // nunca inventamos um frete.
+                    return res.status(503).json({
+                        atende: false,
+                        mensagem: MENSAGEM_COTACAO_INDISPONIVEL
+                    });
+                }
+
+                if (!cotacao.atende) {
                     return res.status(200).json({
                         atende: false,
-                        mensagem: 'Ainda não entregamos neste CEP. ' +
-                            'Você pode retirar na loja ou falar com a ' +
-                            'gente pelo WhatsApp.'
+                        mensagem: MENSAGEM_FORA_DA_AREA
                     });
                 }
 
                 return res.status(200).json({
                     atende: true,
-                    area: {
-                        id: area.id,
-                        nome: area.nome
-                    },
-                    frete_centavos: area.frete_centavos,
-                    prazo_min: area.prazo_min
+                    frete_centavos: cotacao.frete_centavos,
+                    prazo_min: cotacao.prazo_min,
+                    distancia_km: cotacao.distancia_km,
+                    frete: cotacao.frete,
+                    origem: cotacao.origem
                 });
 
             } catch (erro) {
@@ -192,7 +221,8 @@ function criarRotasAdminEntregas({ pool, exigirAutenticacao }) {
     const somenteEquipe = exigirPapel(...PAPEIS_EQUIPE);
     const somenteDono = exigirPapel('dono');
 
-    // LISTAR ÁREAS (equipe consulta; só o dono edita)
+    // LISTAR ÁREAS LEGADAS (equipe consulta; só o dono edita).
+    // Não entram mais na cotação nem no pedido (frete por km).
     router.get('/areas', somenteEquipe, async (req, res) => {
         try {
             const resultado = await pool.query(
@@ -212,7 +242,7 @@ function criarRotasAdminEntregas({ pool, exigirAutenticacao }) {
         }
     });
 
-    // CADASTRAR ÁREA (só dono)
+    // CADASTRAR ÁREA LEGADA (só dono)
     router.post(
         '/areas',
         verificarOrigem,
@@ -268,7 +298,7 @@ function criarRotasAdminEntregas({ pool, exigirAutenticacao }) {
         }
     );
 
-    // EDITAR ÁREA (só dono)
+    // EDITAR ÁREA LEGADA (só dono)
     router.patch(
         '/areas/:id',
         verificarOrigem,
@@ -343,8 +373,8 @@ function criarRotasAdminEntregas({ pool, exigirAutenticacao }) {
         }
     );
 
-    // APAGAR ÁREA (só dono). Pedidos antigos guardam o frete cobrado,
-    // então apagar a área não altera o histórico.
+    // APAGAR ÁREA LEGADA (só dono). Pedidos antigos guardam o frete
+    // cobrado, então apagar a área não altera o histórico.
     router.delete(
         '/areas/:id',
         verificarOrigem,
@@ -386,109 +416,178 @@ function criarRotasAdminEntregas({ pool, exigirAutenticacao }) {
         }
     );
 
-    // CONFIGURAÇÃO DA LOJA: retirada e WhatsApp (só dono).
-    // Aceita { ativa, orientacao, whatsapp_loja }, todos opcionais,
-    // mas pelo menos um precisa vir.
+    // CONFIGURAÇÃO COMPLETA DA LOJA (equipe consulta): retirada,
+    // WhatsApp e frete por quilômetro com as coordenadas da loja.
+    router.get('/config', somenteEquipe, async (req, res) => {
+        try {
+            const configuracao = await obterConfiguracaoLoja(pool);
+
+            return res.status(200).json({
+                retirada: configuracao.retirada,
+                whatsapp_loja: configuracao.whatsapp_loja,
+                frete: configuracao.frete
+            });
+
+        } catch (erro) {
+            console.error(
+                'Erro ao ler configuração da loja:', erro.message
+            );
+
+            return res.status(500).json({
+                mensagem: 'Não foi possível ler a configuração da loja.'
+            });
+        }
+    });
+
+    // ALTERAR A CONFIGURAÇÃO DA LOJA (só dono; frete é preço).
+    // Aceita parcial, pelo menos um campo:
+    // { ativa, orientacao, whatsapp_loja, frete_base_centavos,
+    //   frete_por_km_centavos, loja_latitude, loja_longitude }.
+    // PATCH /retirada é o endereço antigo e delega para cá.
+    async function alterarConfiguracao(req, res) {
+        if (!corpoValido(req.body)) {
+            return res.status(400).json({
+                mensagem: 'Os dados enviados são inválidos.'
+            });
+        }
+
+        const atual = await obterConfiguracaoLoja(pool).catch(() => null);
+
+        if (!atual) {
+            return res.status(500).json({
+                mensagem: 'Não foi possível ler a configuração da loja.'
+            });
+        }
+
+        const nova = {
+            retirada: { ...atual.retirada },
+            whatsapp_loja: atual.whatsapp_loja,
+            frete: { ...atual.frete }
+        };
+        let alterou = false;
+
+        if (req.body.ativa !== undefined) {
+            if (typeof req.body.ativa !== 'boolean') {
+                return res.status(400).json({
+                    mensagem: 'Informe se a retirada está ativa ' +
+                        '(true/false).'
+                });
+            }
+
+            nova.retirada.ativa = req.body.ativa;
+            alterou = true;
+        }
+
+        if (req.body.orientacao !== undefined) {
+            const texto = textoOpcional(req.body.orientacao, 500);
+
+            if (!texto.ok) {
+                return res.status(400).json({
+                    mensagem: 'A orientação de retirada é inválida.'
+                });
+            }
+
+            nova.retirada.orientacao = texto.valor;
+            alterou = true;
+        }
+
+        if (req.body.whatsapp_loja !== undefined) {
+            const whatsapp = whatsappLojaValido(req.body.whatsapp_loja);
+
+            if (!whatsapp) {
+                return res.status(400).json({
+                    mensagem: 'Informe o WhatsApp da loja com DDI, ' +
+                        'só dígitos (ex.: 5574981119595).'
+                });
+            }
+
+            nova.whatsapp_loja = whatsapp;
+            alterou = true;
+        }
+
+        for (const [campo, destino] of [
+            ['frete_base_centavos', 'base_centavos'],
+            ['frete_por_km_centavos', 'por_km_centavos']
+        ]) {
+            if (req.body[campo] !== undefined) {
+                const valor = req.body[campo];
+
+                if (!Number.isInteger(valor) ||
+                    valor < 0 || valor > 100000) {
+                    return res.status(400).json({
+                        mensagem: `Informe ${campo} em centavos, ` +
+                            'inteiro de 0 a 100000 (ex.: 800 para ' +
+                            'R$ 8,00).'
+                    });
+                }
+
+                nova.frete[destino] = valor;
+                alterou = true;
+            }
+        }
+
+        for (const [campo, min, max] of [
+            ['loja_latitude', -90, 90],
+            ['loja_longitude', -180, 180]
+        ]) {
+            if (req.body[campo] !== undefined) {
+                const valor = req.body[campo];
+
+                if (typeof valor !== 'number' ||
+                    !Number.isFinite(valor) ||
+                    valor < min || valor > max) {
+                    return res.status(400).json({
+                        mensagem: `Informe ${campo} como número ` +
+                            `entre ${min} e ${max}.`
+                    });
+                }
+
+                nova.frete[campo] = valor;
+                alterou = true;
+            }
+        }
+
+        if (!alterou) {
+            return res.status(400).json({
+                mensagem: 'Nenhum campo para atualizar.'
+            });
+        }
+
+        try {
+            await salvarConfiguracaoLoja(pool, nova);
+
+            return res.status(200).json({
+                mensagem: 'Configuração da loja atualizada!',
+                retirada: nova.retirada,
+                whatsapp_loja: nova.whatsapp_loja,
+                frete: nova.frete
+            });
+
+        } catch (erro) {
+            console.error(
+                'Erro ao salvar configuração da loja:', erro.message
+            );
+
+            return res.status(500).json({
+                mensagem: 'Não foi possível salvar a configuração.'
+            });
+        }
+    }
+
+    router.patch(
+        '/config',
+        verificarOrigem,
+        somenteDono,
+        alterarConfiguracao
+    );
+
+    // Endereço antigo da configuração (retirada/WhatsApp), mantido
+    // para o front atual; delega para o mesmo tratador de /config.
     router.patch(
         '/retirada',
         verificarOrigem,
         somenteDono,
-        async (req, res) => {
-            if (!corpoValido(req.body)) {
-                return res.status(400).json({
-                    mensagem: 'Os dados enviados são inválidos.'
-                });
-            }
-
-            const atual = await obterConfiguracaoLoja(pool).catch(() => null);
-
-            if (!atual) {
-                return res.status(500).json({
-                    mensagem: 'Não foi possível ler a configuração ' +
-                        'da loja.'
-                });
-            }
-
-            let ativa = atual.retirada.ativa;
-            let orientacao = atual.retirada.orientacao;
-            let whatsappLoja = atual.whatsapp_loja;
-            let alterou = false;
-
-            if (req.body.ativa !== undefined) {
-                if (typeof req.body.ativa !== 'boolean') {
-                    return res.status(400).json({
-                        mensagem: 'Informe se a retirada está ativa ' +
-                            '(true/false).'
-                    });
-                }
-
-                ativa = req.body.ativa;
-                alterou = true;
-            }
-
-            if (req.body.orientacao !== undefined) {
-                const texto = textoOpcional(req.body.orientacao, 500);
-
-                if (!texto.ok) {
-                    return res.status(400).json({
-                        mensagem: 'A orientação de retirada é inválida.'
-                    });
-                }
-
-                orientacao = texto.valor;
-                alterou = true;
-            }
-
-            if (req.body.whatsapp_loja !== undefined) {
-                const whatsapp = whatsappLojaValido(req.body.whatsapp_loja);
-
-                if (!whatsapp) {
-                    return res.status(400).json({
-                        mensagem: 'Informe o WhatsApp da loja com DDI, ' +
-                            'só dígitos (ex.: 5574981119595).'
-                    });
-                }
-
-                whatsappLoja = whatsapp;
-                alterou = true;
-            }
-
-            if (!alterou) {
-                return res.status(400).json({
-                    mensagem: 'Nenhum campo para atualizar.'
-                });
-            }
-
-            try {
-                await pool.query(
-                    `INSERT INTO store_settings
-                        (id, retirada_ativa, retirada_orientacao,
-                         whatsapp_loja)
-                     VALUES (1, $1, $2, $3)
-                     ON CONFLICT (id) DO UPDATE SET
-                        retirada_ativa = EXCLUDED.retirada_ativa,
-                        retirada_orientacao = EXCLUDED.retirada_orientacao,
-                        whatsapp_loja = EXCLUDED.whatsapp_loja,
-                        updated_at = NOW()`,
-                    [ativa, orientacao, whatsappLoja]
-                );
-
-                return res.status(200).json({
-                    mensagem: 'Configuração da loja atualizada!',
-                    retirada: { ativa, orientacao },
-                    whatsapp_loja: whatsappLoja
-                });
-
-            } catch (erro) {
-                console.error(
-                    'Erro ao salvar configuração da loja:', erro.message
-                );
-
-                return res.status(500).json({
-                    mensagem: 'Não foi possível salvar a configuração.'
-                });
-            }
-        }
+        alterarConfiguracao
     );
 
     return router;
@@ -496,5 +595,7 @@ function criarRotasAdminEntregas({ pool, exigirAutenticacao }) {
 
 module.exports = {
     criarRotasEntregas,
-    criarRotasAdminEntregas
+    criarRotasAdminEntregas,
+    MENSAGEM_FORA_DA_AREA,
+    MENSAGEM_COTACAO_INDISPONIVEL
 };

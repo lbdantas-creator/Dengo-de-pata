@@ -15,9 +15,11 @@
 -- ==========================================================
 -- Cada serviço precifica de um jeito só:
 -- - por porte: preco_pequeno/medio/grande_centavos (banho, tosa...);
--- - fixo: preco_fixo_centavos (consulta, adestramento);
+-- - fixo: preco_fixo_centavos (adestramento, R$ 100 a sessão
+--   para todos os portes);
 -- - "a partir de": preco_fixo_centavos com a_partir_de = TRUE
---   (vacinação, cujo valor final depende da vacina).
+--   (consulta veterinária, a partir de R$ 100; vacinação, cujo
+--   valor final depende da vacina).
 -- cobrado_por diz a que o preço se refere: 'atendimento' (avulso),
 -- 'diaria' (creche) ou 'sessao' (adestramento). especie diz para quem
 -- o serviço é: 'caes', 'gatos' ou 'caes_e_gatos'. Serviço inativo
@@ -88,7 +90,7 @@ VALUES
      'caes', 'atendimento', 5000, 6500, 8000, NULL, FALSE, 60, 5),
     ('Consulta veterinária',
      'Avaliação clínica com o veterinário.',
-     'caes_e_gatos', 'atendimento', NULL, NULL, NULL, 12000, FALSE,
+     'caes_e_gatos', 'atendimento', NULL, NULL, NULL, 10000, TRUE,
      40, 6),
     ('Vacinação',
      'Aplicação de vacinas conforme a carteirinha do pet.',

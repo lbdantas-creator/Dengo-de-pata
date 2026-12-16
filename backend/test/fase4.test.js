@@ -64,8 +64,8 @@ const SERVICOS_APROVADOS = [
         nome: 'Consulta veterinária', especie: 'caes_e_gatos',
         cobrado_por: 'atendimento',
         preco_pequeno_centavos: null, preco_medio_centavos: null,
-        preco_grande_centavos: null, preco_fixo_centavos: 12000,
-        a_partir_de: false, duracao_min: 40, ordem: 6
+        preco_grande_centavos: null, preco_fixo_centavos: 10000,
+        a_partir_de: true, duracao_min: 40, ordem: 6
     },
     {
         nome: 'Vacinação', especie: 'caes_e_gatos',

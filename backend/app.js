@@ -28,8 +28,12 @@ const {
     criarRotasServicos,
     criarRotasAdminServicos
 } = require('./routes/servicos');
+const { criarCotadorFrete } = require('./utils/frete-km');
 
-function criarApp({ pool, enviarEmail }) {
+// buscarJson é injetável para os testes mockarem as APIs externas do
+// frete por quilômetro (BrasilAPI/OSRM); em produção vale o fetch
+// global com timeout (utils/frete-km.js).
+function criarApp({ pool, enviarEmail, buscarJson }) {
     // Cria a aplicação
     const app = express();
 
@@ -113,9 +117,14 @@ function criarApp({ pool, enviarEmail }) {
         autenticacaoOpcional
     }));
 
-    // Pedidos do cliente e entregas (cotação pública e configuração)
-    app.use('/api/pedidos', criarRotasPedidos({ pool, exigirAutenticacao }));
-    app.use('/api/entregas', criarRotasEntregas({ pool }));
+    // Pedidos do cliente e entregas (cotação pública e configuração).
+    // Um único cotador de frete por km para os dois, compartilhando o
+    // cache de distâncias por CEP.
+    const cotarFrete = criarCotadorFrete({ buscarJson });
+    app.use('/api/pedidos', criarRotasPedidos({
+        pool, exigirAutenticacao, cotarFrete
+    }));
+    app.use('/api/entregas', criarRotasEntregas({ pool, cotarFrete }));
 
     // Serviços com preços por porte (vitrine pública)
     app.use('/api/servicos', criarRotasServicos({ pool }));
