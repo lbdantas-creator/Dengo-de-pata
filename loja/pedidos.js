@@ -7,7 +7,23 @@
 //   GET   /api/pedidos
 //   PATCH /api/pedidos/:id/cancelar
 //   POST  /api/entregas/cotar          { cep }
-//   GET   /api/entregas/config         { retirada, whatsapp_loja? }
+//     -> { atende, frete_centavos, prazo_min, distancia_km,
+//          frete: { base_centavos, por_km_centavos,
+//                   distancia_km, valor_distancia_centavos },
+//          origem } ou { atende: false, mensagem }
+//        (fora da área, ou 503 se a cotação estiver
+//        indisponível: nos dois casos mostramos a mensagem
+//        da API, que orienta conferir pelo WhatsApp)
+//   GET   /api/entregas/config         { retirada,
+//     whatsapp_loja, frete: { base_centavos,
+//     por_km_centavos } }
+//
+// Frete por quilômetro (regra aprovada): valor base +
+// valor por km de rota a partir do Shopping Barra, só
+// para Salvador. Os valores vigentes vêm da configuração
+// da API; se ela falhar, o texto da opção de entrega fica
+// genérico ("calculado pela distância") e quem decide o
+// valor é sempre a cotação pelo CEP.
 //
 // Pagamento é combinado com a loja (Pix após a confirmação
 // ou na retirada): nada é cobrado online aqui. Depois do
@@ -32,7 +48,7 @@
 
     let clienteAtual = null;
     let configEntregas = null;
-    let cotacaoAtual = null; // { cep, frete_centavos, area, prazo_min }
+    let cotacaoAtual = null; // { cep, frete_centavos, distancia_km, prazo_min, frete, origem }
     let retornoAposLogin = null; // 'checkout' ou 'meus-pedidos'
     let enviandoPedido = false;
 
@@ -53,6 +69,48 @@
         return (Number(centavos || 0) / 100).toLocaleString('pt-BR', {
             style: 'currency', currency: 'BRL'
         });
+    }
+
+    // Distância com vírgula decimal e 1 casa, ex.: "7,2 km".
+    function formatarKm(km) {
+        const numero = Number(km);
+        if (!Number.isFinite(numero)) return null;
+        return numero.toLocaleString('pt-BR', {
+            minimumFractionDigits: 1, maximumFractionDigits: 1
+        }) + ' km';
+    }
+
+    function origemTexto(origem) {
+        return !origem || origem === 'Shopping Barra, Salvador'
+            ? 'do Shopping Barra' : 'de ' + origem;
+    }
+
+    // Composição clara do frete, ex.: "Entrega: R$ 18,80 —
+    // R$ 8,00 de base + 7,2 km × R$ 1,50, a partir do
+    // Shopping Barra. Prazo estimado de 60 min."
+    function textoComposicaoFrete(resultado) {
+        const frete = resultado.frete || {};
+        const distancia = resultado.distancia_km !== undefined &&
+            resultado.distancia_km !== null
+            ? resultado.distancia_km : frete.distancia_km;
+        const km = formatarKm(distancia);
+        let texto = 'Entrega: ' +
+            formatarCentavos(resultado.frete_centavos);
+        if (frete.base_centavos !== undefined && frete.base_centavos !== null &&
+            frete.por_km_centavos !== undefined && frete.por_km_centavos !== null && km) {
+            texto += ' — ' + formatarCentavos(frete.base_centavos) +
+                ' de base + ' + km + ' × ' +
+                formatarCentavos(frete.por_km_centavos) +
+                ', a partir ' + origemTexto(resultado.origem);
+        } else if (km) {
+            texto += ' — calculado pela distância de ' + km +
+                ' a partir ' + origemTexto(resultado.origem);
+        }
+        texto += '.';
+        if (resultado.prazo_min) {
+            texto += ' Prazo estimado de ' + resultado.prazo_min + ' min.';
+        }
+        return texto;
     }
 
     async function chamarApi(caminho, opcoes) {
@@ -154,7 +212,10 @@
             const endereco = enderecoTexto(pedido.endereco);
             if (endereco) linhas.push('*Endereço:* ' + endereco);
             if (pedido.frete_centavos !== undefined && pedido.frete_centavos !== null) {
-                linhas.push('*Frete:* ' + formatarCentavos(pedido.frete_centavos));
+                const kmPedido = formatarKm(pedido.distancia_entrega_km);
+                linhas.push('*Frete:* ' + formatarCentavos(pedido.frete_centavos) +
+                    (kmPedido
+                        ? ' (' + kmPedido + ' a partir do Shopping Barra)' : ''));
             }
         } else {
             linhas.push('*Recebimento:* Retirada na loja');
@@ -179,10 +240,13 @@
                 atualizarWhatsappLoja(configEntregas.whatsapp_loja);
             }
             aplicarConfigRetirada();
+            aplicarConfigEntrega();
         } catch (erro) {
             // Sem configuração, o checkout mantém retirada como
-            // opção e a cotação de entrega decide pelo CEP.
+            // opção, o texto da entrega fica genérico e a
+            // cotação pelo CEP decide o valor.
             configEntregas = null;
+            aplicarConfigEntrega();
         }
         return configEntregas;
     }
@@ -207,6 +271,27 @@
             radioRetirada.disabled = false;
             info.textContent = (retirada && retirada.orientacao) ||
                 'Grátis, após a confirmação da loja.';
+        }
+    }
+
+    // Texto da opção de entrega com a regra base + por km.
+    // Valores vigentes vêm de GET /api/entregas/config; sem
+    // eles, texto genérico, sem prometer valor fixo.
+    function aplicarConfigEntrega() {
+        const info = document.getElementById('checkout-entrega-info');
+        if (!info) return;
+        const frete = configEntregas && configEntregas.frete;
+        if (frete && frete.base_centavos !== undefined &&
+            frete.base_centavos !== null &&
+            frete.por_km_centavos !== undefined &&
+            frete.por_km_centavos !== null) {
+            info.textContent = 'Somente em Salvador: ' +
+                formatarCentavos(frete.base_centavos) + ' de base + ' +
+                formatarCentavos(frete.por_km_centavos) +
+                ' por km a partir do Shopping Barra, calculado pelo CEP.';
+        } else {
+            info.textContent = 'Somente em Salvador: frete calculado ' +
+                'pela distância a partir do Shopping Barra, pelo CEP.';
         }
     }
 
@@ -313,6 +398,16 @@
         document.getElementById('subtotal-checkout').textContent = formatarCentavos(subtotal);
         document.getElementById('frete-checkout').textContent =
             frete === null ? 'Calcular pelo CEP' : (frete === 0 ? 'Grátis' : formatarCentavos(frete));
+        const linhaDistancia = document.getElementById('linha-distancia-checkout');
+        if (linhaDistancia) {
+            const kmResumo = recebimentoSelecionado() === 'entrega' && cotacaoAtual
+                ? formatarKm(cotacaoAtual.distancia_km) : null;
+            linhaDistancia.hidden = !kmResumo;
+            if (kmResumo) {
+                document.getElementById('distancia-checkout').textContent =
+                    kmResumo + ' do Shopping Barra';
+            }
+        }
         document.getElementById('total-checkout').textContent =
             frete === null ? formatarCentavos(subtotal) + ' + frete' : formatarCentavos(subtotal + frete);
         document.getElementById('enviar-pedido').disabled = !itens.length || enviandoPedido;
@@ -365,6 +460,7 @@
                 body: JSON.stringify({ cep })
             });
             if (!resultado.atende) {
+                // Fora da área: mensagem da API, como veio.
                 cotacaoAtual = null;
                 resultadoFrete.textContent = resultado.mensagem ||
                     'Ainda não entregamos nesse CEP. Você pode retirar na loja.';
@@ -372,24 +468,24 @@
                 cotacaoAtual = {
                     cep,
                     frete_centavos: Number(resultado.frete_centavos || 0),
-                    area: resultado.area || null,
-                    prazo_min: resultado.prazo_min || null
+                    distancia_km: resultado.distancia_km !== undefined &&
+                        resultado.distancia_km !== null
+                        ? Number(resultado.distancia_km)
+                        : (resultado.frete &&
+                            resultado.frete.distancia_km !== undefined &&
+                            resultado.frete.distancia_km !== null
+                            ? Number(resultado.frete.distancia_km) : null),
+                    prazo_min: resultado.prazo_min || null,
+                    frete: resultado.frete || null,
+                    origem: resultado.origem || null
                 };
-                const partes = [
-                    resultado.area && resultado.area.nome
-                        ? 'Área ' + resultado.area.nome : 'Entrega disponível',
-                    cotacaoAtual.frete_centavos === 0
-                        ? 'frete grátis'
-                        : 'frete de ' + formatarCentavos(cotacaoAtual.frete_centavos)
-                ];
-                if (resultado.prazo_min) {
-                    partes.push('prazo estimado de ' + resultado.prazo_min + ' min');
-                }
-                resultadoFrete.textContent = partes.join(' · ') + '.';
+                resultadoFrete.textContent = textoComposicaoFrete(resultado);
             }
         } catch (erro) {
+            // Inclui o 503 de cotação indisponível: a mensagem
+            // da API orienta conferir o frete pelo WhatsApp.
             cotacaoAtual = null;
-            resultadoFrete.textContent = 'Não foi possível calcular o frete: ' + erro.message;
+            resultadoFrete.textContent = erro.message;
         }
         atualizarResumoCheckout();
     });
@@ -521,10 +617,17 @@
                 document.getElementById('formulario-checkout').hidden = true;
                 const sucesso = document.getElementById('sucesso-pedido');
                 sucesso.hidden = false;
+                const kmSucesso = formatarKm(pedido.distancia_entrega_km);
                 document.getElementById('sucesso-pedido-detalhe').textContent =
                     'Pedido #' + pedido.id + ' criado e aguardando confirmação da loja' +
                     (pedido.total_centavos !== undefined && pedido.total_centavos !== null
                         ? ', total de ' + formatarCentavos(pedido.total_centavos) : '') +
+                    (pedidoCompleto.recebimento === 'entrega' &&
+                        pedido.frete_centavos !== undefined &&
+                        pedido.frete_centavos !== null
+                        ? ' (frete de ' + formatarCentavos(pedido.frete_centavos) +
+                            (kmSucesso ? ', ' + kmSucesso + ' do Shopping Barra' : '') + ')'
+                        : '') +
                     '. A loja confirma a disponibilidade e combina o pagamento com você.';
                 document.getElementById('enviar-pedido-whatsapp').href =
                     linkWhatsappPedido(pedidoCompleto, itensPedido, clienteAtual);
@@ -587,9 +690,14 @@
                 : 'Retirada na loja'));
         cartao.appendChild(criar('p', null,
             'Pagamento: ' + (ROTULOS_PAGAMENTO[pedido.pagamento] || pedido.pagamento || 'A combinar')));
-        if (pedido.frete_centavos) {
+        if (pedido.recebimento === 'entrega' &&
+            pedido.frete_centavos !== undefined && pedido.frete_centavos !== null) {
+            const kmMeuPedido = formatarKm(pedido.distancia_entrega_km);
             cartao.appendChild(criar('p', null,
-                'Frete: ' + formatarCentavos(pedido.frete_centavos)));
+                'Frete: ' + (pedido.frete_centavos === 0
+                    ? 'grátis' : formatarCentavos(pedido.frete_centavos)) +
+                (kmMeuPedido
+                    ? ' · ' + kmMeuPedido + ' a partir do Shopping Barra' : '')));
         }
         if (pedido.total_centavos !== undefined && pedido.total_centavos !== null) {
             const total = criar('p');

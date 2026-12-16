@@ -359,49 +359,38 @@
                         <p class="estado" id="resultado-simulacao-cep" aria-live="polite"></p>
                     </div>
                     <div class="cartao">
-                        <div class="titulo-linha">
-                            <div>
-                                <h3>Áreas de entrega</h3>
-                                <p>Faixas por prefixo de CEP, com tarifa e prazo.</p>
-                            </div>
-                            <button type="button" class="botao" id="botao-nova-area"><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 5v14"/><path d="M5 12h14"/></svg> Nova área</button>
-                        </div>
-                        <form id="formulario-area-entrega" class="grade-form caixa-form" hidden>
-                            <h4 class="inteiro" id="titulo-formulario-area">Nova área</h4>
-                            <input type="hidden" id="area-id">
-                            <label for="area-nome">Nome da área *
-                                <input id="area-nome" maxlength="80" placeholder="Ex.: Centro" required>
+                        <h3>Frete por quilômetro</h3>
+                        <p>Atendimento somente em Salvador. O frete é o valor base mais o valor por quilômetro de rota a partir do Shopping Barra, calculado pelo CEP do cliente no checkout.</p>
+                        <form id="formulario-frete-km" class="grade-form caixa-form">
+                            <label for="frete-base">Valor base (R$) *
+                                <input id="frete-base" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Ex.: 8,00" required>
                             </label>
-                            <label for="area-prefixo">Prefixo do CEP *
-                                <input id="area-prefixo" inputmode="numeric" maxlength="8" placeholder="Ex.: 40000" required>
+                            <label for="frete-por-km">Valor por km (R$) *
+                                <input id="frete-por-km" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Ex.: 1,50" required>
                             </label>
-                            <label for="area-tipo-frete">Tipo de frete
-                                <select id="area-tipo-frete">
-                                    <option value="fixo">Valor fixo</option>
-                                    <option value="gratis">Grátis</option>
-                                </select>
+                            <label class="inteiro" for="whatsapp-loja-entregas">WhatsApp da loja
+                                <input id="whatsapp-loja-entregas" type="tel" inputmode="tel" maxlength="24" placeholder="DDD + número">
                             </label>
-                            <label for="area-valor-frete">Valor do frete (R$)
-                                <input id="area-valor-frete" type="number" min="0" step="0.01" placeholder="Ex.: 12,00">
-                            </label>
-                            <label for="area-prazo">Prazo estimado (min) *
-                                <input id="area-prazo" type="number" min="1" step="1" value="60" required>
-                            </label>
-                            <label class="campo-check" for="area-ativa">
-                                <input type="checkbox" id="area-ativa" checked>
-                                Área ativa
-                            </label>
+                            <details class="inteiro avancado-entregas">
+                                <summary>Opções avançadas: ponto de partida da loja</summary>
+                                <p class="ajuda">Latitude e longitude do Shopping Barra, de onde a distância de rota é medida. Só altere se o ponto de partida da loja mudar.</p>
+                                <div class="grade-form">
+                                    <label for="loja-latitude">Latitude da loja
+                                        <input id="loja-latitude" type="number" step="any" min="-90" max="90" inputmode="decimal" placeholder="Ex.: -13,0100">
+                                    </label>
+                                    <label for="loja-longitude">Longitude da loja
+                                        <input id="loja-longitude" type="number" step="any" min="-180" max="180" inputmode="decimal" placeholder="Ex.: -38,5100">
+                                    </label>
+                                </div>
+                            </details>
                             <div class="inteiro acoes-form">
-                                <button type="submit" class="botao" id="botao-salvar-area">Salvar área</button>
-                                <button type="button" class="botao secundario" id="botao-cancelar-area">Cancelar</button>
+                                <button type="submit" class="botao" id="botao-salvar-frete-km">Salvar frete</button>
                             </div>
                         </form>
-                        <div class="lista" id="lista-areas-entrega" aria-live="polite">
-                            <p class="estado">Carregando áreas de entrega…</p>
-                        </div>
+                        <p class="estado" id="config-entregas-estado" aria-live="polite">Carregando configuração de entregas…</p>
                     </div>
                 </div>
-                <p class="nota">Essas regras valem no checkout: o cliente só fecha entrega para CEP atendido, com o frete calculado aqui.</p>
+                <p class="nota">Essas regras valem no checkout: o cliente só fecha entrega para CEP de Salvador, com o frete calculado pela distância de rota a partir do Shopping Barra.</p>
             </section>
             <!-- 06 · Clientes e Clube -->
             <section data-secao="clientes" hidden>

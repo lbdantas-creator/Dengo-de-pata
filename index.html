@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -174,7 +173,7 @@
                             </label>
                             <label class="opcao-checkout">
                                 <input type="radio" name="recebimento" value="entrega">
-                                <span><strong>Entrega</strong><small>Frete calculado pelo CEP.</small></span>
+                                <span><strong>Entrega</strong><small id="checkout-entrega-info">Somente em Salvador: frete calculado pela distância a partir do Shopping Barra, pelo CEP.</small></span>
                             </label>
 
                             <div id="campos-entrega" hidden>
@@ -228,6 +227,7 @@
                         <dl>
                             <div><dt>Produtos</dt><dd id="subtotal-checkout">R$ 0,00</dd></div>
                             <div><dt>Frete</dt><dd id="frete-checkout">Grátis</dd></div>
+                            <div id="linha-distancia-checkout" hidden><dt>Distância</dt><dd id="distancia-checkout"></dd></div>
                             <div class="total-resumo-checkout"><dt>Total</dt><dd id="total-checkout">R$ 0,00</dd></div>
                         </dl>
                         <button type="submit" class="botao-enviar-pedido" id="enviar-pedido">Enviar pedido</button>

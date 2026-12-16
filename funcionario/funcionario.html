@@ -287,14 +287,36 @@
                         <p class="estado" id="resultado-simulacao-cep" aria-live="polite"></p>
                     </div>
                     <div class="cartao">
-                        <h3>Áreas de entrega</h3>
-                        <p>Consulta das faixas por prefixo de CEP, em modo leitura. Somente o proprietário pode alterar áreas, frete e retirada.</p>
-                        <div class="lista" id="lista-areas-entrega" aria-live="polite">
-                            <p class="estado">Carregando áreas de entrega…</p>
-                        </div>
+                        <h3>Frete por quilômetro</h3>
+                        <p>Atendimento somente em Salvador. O frete é o valor base mais o valor por quilômetro de rota a partir do Shopping Barra, calculado pelo CEP do cliente no checkout.</p>
+                        <form id="formulario-frete-km" class="grade-form caixa-form">
+                            <label for="frete-base">Valor base (R$)
+                                <input id="frete-base" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Ex.: 8,00" disabled>
+                            </label>
+                            <label for="frete-por-km">Valor por km (R$)
+                                <input id="frete-por-km" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Ex.: 1,50" disabled>
+                            </label>
+                            <label class="inteiro" for="whatsapp-loja-entregas">WhatsApp da loja
+                                <input id="whatsapp-loja-entregas" type="tel" inputmode="tel" maxlength="24" placeholder="DDD + número" disabled>
+                            </label>
+                            <details class="inteiro avancado-entregas">
+                                <summary>Opções avançadas: ponto de partida da loja</summary>
+                                <p class="ajuda">Latitude e longitude do Shopping Barra, de onde a distância de rota é medida.</p>
+                                <div class="grade-form">
+                                    <label for="loja-latitude">Latitude da loja
+                                        <input id="loja-latitude" type="number" step="any" min="-90" max="90" inputmode="decimal" disabled>
+                                    </label>
+                                    <label for="loja-longitude">Longitude da loja
+                                        <input id="loja-longitude" type="number" step="any" min="-180" max="180" inputmode="decimal" disabled>
+                                    </label>
+                                </div>
+                            </details>
+                        </form>
+                        <p class="ajuda">Frete em modo leitura. Somente o proprietário pode alterar.</p>
+                        <p class="estado" id="config-entregas-estado" aria-live="polite">Carregando configuração de entregas…</p>
                     </div>
                 </div>
-                <p class="nota">Você pode consultar e simular o frete para atender o cliente. Somente o proprietário pode alterar as regras de entrega e retirada.</p>
+                <p class="nota">Você pode consultar os valores e simular o frete para atender o cliente. Somente o proprietário pode alterar as regras de entrega e retirada.</p>
             </section>
             </div>
         </main>

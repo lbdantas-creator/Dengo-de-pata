@@ -31,10 +31,19 @@
 //   GET    /api/admin/pedidos?status=
 //   PATCH  /api/admin/pedidos/:id/status { status }
 //   POST   /api/entregas/cotar      { cep }
-//   GET    /api/entregas/config     { retirada, whatsapp_loja? }
-//   GET    /api/admin/entregas/areas
-//   POST/PATCH/DELETE /api/admin/entregas/areas[/:id] (dono)
-//   PATCH  /api/admin/entregas/retirada               (dono)
+//     -> { atende, frete_centavos, prazo_min, distancia_km,
+//          frete: { base_centavos, por_km_centavos,
+//                   distancia_km, valor_distancia_centavos },
+//          origem } ou { atende: false, mensagem }
+//   GET    /api/admin/entregas/config (equipe)
+//     -> { retirada, whatsapp_loja, frete: { base_centavos,
+//          por_km_centavos, loja_latitude, loja_longitude } }
+//   PATCH  /api/admin/entregas/config (só dono, parcial)
+//     { ativa, orientacao, whatsapp_loja,
+//       frete_base_centavos, frete_por_km_centavos,
+//       loja_latitude, loja_longitude }
+//   Frete por quilômetro: base + por km de rota a partir
+//   do Shopping Barra, atendimento somente em Salvador.
 //   GET    /api/admin/servicos      (dono + funcionário)
 //   POST   /api/admin/servicos      (só dono; funcionário 403)
 //   PATCH  /api/admin/servicos/:id  (só dono; funcionário 403)
@@ -932,6 +941,15 @@
         });
     }
 
+    // Distância com vírgula decimal e 1 casa, ex.: "7,2 km".
+    function formatarKmEquipe(km) {
+        const numero = Number(km);
+        if (km === null || km === undefined || !Number.isFinite(numero)) return null;
+        return numero.toLocaleString('pt-BR', {
+            minimumFractionDigits: 1, maximumFractionDigits: 1
+        }) + ' km';
+    }
+
     function enderecoPedidoTexto(endereco) {
         if (!endereco) return '';
         if (typeof endereco === 'string') return endereco;
@@ -1039,8 +1057,10 @@
             valores.push('Produtos ' + formatarCentavosEquipe(pedido.subtotal_centavos));
         }
         if (pedido.frete_centavos !== undefined && pedido.frete_centavos !== null) {
+            const kmPedido = formatarKmEquipe(pedido.distancia_entrega_km);
             valores.push('Frete ' + (pedido.frete_centavos === 0
-                ? 'grátis' : formatarCentavosEquipe(pedido.frete_centavos)));
+                ? 'grátis' : formatarCentavosEquipe(pedido.frete_centavos)) +
+                (kmPedido ? ' (' + kmPedido + ')' : ''));
         }
         if (pedido.total_centavos !== undefined && pedido.total_centavos !== null) {
             valores.push('Total ' + formatarCentavosEquipe(pedido.total_centavos));
@@ -1139,23 +1159,62 @@
     const botaoFiltrarPedidos = document.getElementById('botao-filtrar-pedidos');
     if (botaoFiltrarPedidos) botaoFiltrarPedidos.addEventListener('click', carregarPedidosAdmin);
 
-    // ---------- Entregas: retirada, áreas e simulação ----------
+    // ---------- Entregas: retirada, frete por km e simulação ----------
 
-    let areasEntregaCache = [];
-
-    function areaAtiva(area) {
-        return area.ativo !== false && area.ativa !== false;
+    // Composição clara do frete, ex.: "Entrega: R$ 18,80 —
+    // R$ 8,00 de base + 7,2 km × R$ 1,50, a partir do
+    // Shopping Barra. Prazo estimado de 60 min."
+    function textoComposicaoFreteEquipe(resultado) {
+        const frete = resultado.frete || {};
+        const distancia = resultado.distancia_km !== undefined &&
+            resultado.distancia_km !== null
+            ? resultado.distancia_km : frete.distancia_km;
+        const km = formatarKmEquipe(distancia);
+        const origem = !resultado.origem ||
+            resultado.origem === 'Shopping Barra, Salvador'
+            ? 'do Shopping Barra' : 'de ' + resultado.origem;
+        let texto = 'Entrega: ' +
+            formatarCentavosEquipe(resultado.frete_centavos);
+        if (frete.base_centavos !== undefined && frete.base_centavos !== null &&
+            frete.por_km_centavos !== undefined && frete.por_km_centavos !== null && km) {
+            texto += ' — ' + formatarCentavosEquipe(frete.base_centavos) +
+                ' de base + ' + km + ' × ' +
+                formatarCentavosEquipe(frete.por_km_centavos) +
+                ', a partir ' + origem;
+        } else if (km) {
+            texto += ' — calculado pela distância de ' + km +
+                ' a partir ' + origem;
+        }
+        texto += '.';
+        if (resultado.prazo_min) {
+            texto += ' Prazo estimado de ' + resultado.prazo_min + ' min.';
+        }
+        return texto;
     }
 
-    function prefixoArea(area) {
-        return area.prefixo_cep || area.prefixo || '';
+    function centavosParaCampo(centavos) {
+        return centavos === null || centavos === undefined
+            ? '' : (Number(centavos) / 100).toFixed(2);
     }
 
-    async function carregarConfigRetirada() {
+    // Aceita "8", "8,00" e "8.00"; devolve centavos ou null.
+    function campoParaCentavos(valor) {
+        const texto = String(valor || '').trim().replace(',', '.');
+        if (!texto) return null;
+        const numero = Number(texto);
+        if (!Number.isFinite(numero) || numero < 0) return null;
+        return Math.round(numero * 100);
+    }
+
+    async function carregarConfigEntregas() {
         const consulta = document.getElementById('retirada-consulta');
+        const estado = document.getElementById('config-entregas-estado');
         try {
-            const resultado = await chamarApi('/api/entregas/config', { method: 'GET' });
+            const resultado = await chamarApi(
+                '/api/admin/entregas/config', { method: 'GET' });
             const retirada = resultado.retirada || {};
+            const frete = resultado.frete || {};
+
             const campoAtiva = document.getElementById('retirada-ativa');
             const campoOrientacao = document.getElementById('retirada-orientacao');
             if (campoAtiva) campoAtiva.value = retirada.ativa === false ? 'false' : 'true';
@@ -1170,9 +1229,37 @@
                         retirada.orientacao || 'Aguardar a confirmação da loja para retirar.')
                 );
             }
+
+            const campos = {
+                'frete-base': centavosParaCampo(frete.base_centavos),
+                'frete-por-km': centavosParaCampo(frete.por_km_centavos),
+                'whatsapp-loja-entregas': resultado.whatsapp_loja || '',
+                'loja-latitude': frete.loja_latitude === null ||
+                    frete.loja_latitude === undefined ? '' : frete.loja_latitude,
+                'loja-longitude': frete.loja_longitude === null ||
+                    frete.loja_longitude === undefined ? '' : frete.loja_longitude
+            };
+            Object.entries(campos).forEach(([id, valor]) => {
+                const campo = document.getElementById(id);
+                if (campo) campo.value = valor;
+            });
+
+            // Funcionário só consulta: campos desabilitados,
+            // mesmo que o HTML da página mude um dia.
+            if (areaEsperada !== 'dono') {
+                Object.keys(campos).forEach(id => {
+                    const campo = document.getElementById(id);
+                    if (campo) campo.disabled = true;
+                });
+            }
+            if (estado) estado.textContent = '';
         } catch (erro) {
             if (consulta) {
                 estadoVazio(consulta, 'Não foi possível carregar a retirada: ' + erro.message);
+            }
+            if (estado) {
+                estado.textContent =
+                    'Não foi possível carregar a configuração de entregas: ' + erro.message;
             }
         }
     }
@@ -1182,7 +1269,7 @@
         formularioRetirada.addEventListener('submit', async evento => {
             evento.preventDefault();
             try {
-                await chamarApi('/api/admin/entregas/retirada', {
+                await chamarApi('/api/admin/entregas/config', {
                     method: 'PATCH',
                     body: JSON.stringify({
                         ativa: document.getElementById('retirada-ativa').value === 'true',
@@ -1190,155 +1277,77 @@
                     })
                 });
                 mostrarMensagem('Retirada atualizada.', 'sucesso');
-                await carregarConfigRetirada();
+                await carregarConfigEntregas();
             } catch (erro) {
                 mostrarMensagem(erro.message, 'erro');
             }
         });
     }
 
-    function montarCartaoArea(area) {
-        const cartao = criarElemento('article', 'item');
-        cartao.appendChild(criarElemento('h4', null, area.nome || 'Área de entrega'));
-        cartao.appendChild(criarElemento('p', null,
-            'CEP começando com ' + prefixoArea(area) +
-            ' · ' + (Number(area.frete_centavos || 0) === 0
-                ? 'frete grátis'
-                : 'frete de ' + formatarCentavosEquipe(area.frete_centavos)) +
-            (area.prazo_min ? ' · prazo de ' + area.prazo_min + ' min' : '') +
-            (areaAtiva(area) ? ' · Ativa' : ' · Desativada')));
-
-        // Funcionário só consulta: sem botões de edição.
-        if (areaEsperada !== 'dono') return cartao;
-
-        const acoes = criarElemento('div', 'acoes');
-        const botaoEditar = criarElemento('button', 'botao secundario', 'Editar');
-        botaoEditar.type = 'button';
-        botaoEditar.addEventListener('click', () => preencherFormularioArea(area));
-        acoes.appendChild(botaoEditar);
-
-        if (areaAtiva(area)) {
-            const botaoDesativar = criarElemento('button', 'botao perigo', 'Desativar');
-            botaoDesativar.type = 'button';
-            botaoDesativar.addEventListener('click', async () => {
-                if (!window.confirm('Desativar a área "' + (area.nome || '') + '"?')) return;
-                try {
-                    await chamarApi('/api/admin/entregas/areas/' + encodeURIComponent(area.id), {
-                        method: 'DELETE'
-                    });
-                    mostrarMensagem('Área desativada.', 'sucesso');
-                    await carregarAreasEntrega();
-                } catch (erro) {
-                    mostrarMensagem(erro.message, 'erro');
-                }
-            });
-            acoes.appendChild(botaoDesativar);
-        }
-        cartao.appendChild(acoes);
-        return cartao;
-    }
-
-    async function carregarAreasEntrega() {
-        const lista = document.getElementById('lista-areas-entrega');
-        if (!lista) return;
-        estadoVazio(lista, 'Carregando áreas de entrega…');
-        try {
-            const resultado = await chamarApi('/api/admin/entregas/areas', { method: 'GET' });
-            areasEntregaCache = resultado.areas || resultado || [];
-            if (!areasEntregaCache.length) {
-                estadoVazio(lista, 'Nenhuma área de entrega cadastrada ainda.');
+    const formularioFreteKm = document.getElementById('formulario-frete-km');
+    if (formularioFreteKm && areaEsperada === 'dono') {
+        formularioFreteKm.addEventListener('submit', async evento => {
+            evento.preventDefault();
+            const baseCentavos = campoParaCentavos(
+                document.getElementById('frete-base').value);
+            const porKmCentavos = campoParaCentavos(
+                document.getElementById('frete-por-km').value);
+            if (baseCentavos === null || porKmCentavos === null) {
+                mostrarMensagem(
+                    'Informe o valor base e o valor por km do frete.', 'erro');
                 return;
             }
-            lista.replaceChildren(...areasEntregaCache.map(montarCartaoArea));
-        } catch (erro) {
-            estadoVazio(lista, 'Não foi possível carregar as áreas: ' + erro.message);
-        }
-    }
 
-    function limparFormularioArea() {
-        const formulario = document.getElementById('formulario-area-entrega');
-        if (!formulario) return;
-        formulario.reset();
-        formulario.hidden = true;
-        document.getElementById('area-id').value = '';
-        document.getElementById('titulo-formulario-area').textContent = 'Nova área';
-        document.getElementById('botao-salvar-area').textContent = 'Salvar área';
-        document.getElementById('area-prazo').value = 60;
-        document.getElementById('area-ativa').checked = true;
-    }
+            const dados = {
+                frete_base_centavos: baseCentavos,
+                frete_por_km_centavos: porKmCentavos
+            };
 
-    function preencherFormularioArea(area) {
-        const formulario = document.getElementById('formulario-area-entrega');
-        if (!formulario) return;
-        formulario.hidden = false;
-        document.getElementById('titulo-formulario-area').textContent = 'Editar área';
-        document.getElementById('area-id').value = area.id;
-        document.getElementById('area-nome').value = area.nome || '';
-        document.getElementById('area-prefixo').value = prefixoArea(area);
-        document.getElementById('area-tipo-frete').value =
-            Number(area.frete_centavos || 0) === 0 ? 'gratis' : 'fixo';
-        document.getElementById('area-valor-frete').value =
-            area.frete_centavos === null || area.frete_centavos === undefined
-                ? '' : (area.frete_centavos / 100).toFixed(2);
-        document.getElementById('area-prazo').value = area.prazo_min || 60;
-        document.getElementById('area-ativa').checked = areaAtiva(area);
-        document.getElementById('botao-salvar-area').textContent = 'Salvar alterações';
-        formulario.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        document.getElementById('area-nome').focus();
-    }
-
-    const formularioArea = document.getElementById('formulario-area-entrega');
-    if (formularioArea) {
-        document.getElementById('botao-nova-area').addEventListener('click', () => {
-            limparFormularioArea();
-            formularioArea.hidden = false;
-            document.getElementById('area-nome').focus();
-        });
-        document.getElementById('botao-cancelar-area')
-            .addEventListener('click', limparFormularioArea);
-
-        formularioArea.addEventListener('submit', async evento => {
-            evento.preventDefault();
-            const id = document.getElementById('area-id').value;
-            const nome = document.getElementById('area-nome').value.trim();
-            const prefixo = document.getElementById('area-prefixo').value.replace(/\D/g, '');
-            const tipoFrete = document.getElementById('area-tipo-frete').value;
-            const prazo = Number(document.getElementById('area-prazo').value);
-            let freteCentavos = 0;
-            if (tipoFrete === 'fixo') {
-                const valor = Number(
-                    document.getElementById('area-valor-frete').value.replace(',', '.'));
-                if (!Number.isFinite(valor) || valor < 0) {
-                    mostrarMensagem('Informe um valor de frete válido.', 'erro');
+            const whatsapp = document.getElementById('whatsapp-loja-entregas')
+                .value.trim();
+            if (whatsapp) {
+                const digitos = whatsapp.replace(/\D/g, '');
+                if (digitos.length < 10 || digitos.length > 15) {
+                    mostrarMensagem(
+                        'Informe o WhatsApp da loja com DDD, ou deixe em branco.', 'erro');
                     return;
                 }
-                freteCentavos = Math.round(valor * 100);
+                dados.whatsapp_loja = digitos;
             }
-            if (!nome || prefixo.length < 2 || prefixo.length > 8 ||
-                !Number.isInteger(prazo) || prazo <= 0) {
-                mostrarMensagem(
-                    'Informe nome, prefixo do CEP (2 a 8 dígitos) e prazo válido.', 'erro');
-                return;
+
+            // Latitude/longitude: só vão no PATCH se preenchidas.
+            const latitudeTexto = document.getElementById('loja-latitude')
+                .value.trim().replace(',', '.');
+            const longitudeTexto = document.getElementById('loja-longitude')
+                .value.trim().replace(',', '.');
+            if (latitudeTexto || longitudeTexto) {
+                const latitude = Number(latitudeTexto);
+                const longitude = Number(longitudeTexto);
+                if (!latitudeTexto || !longitudeTexto ||
+                    !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+                    !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+                    mostrarMensagem(
+                        'Informe latitude (-90 a 90) e longitude (-180 a 180) válidas, ou deixe as duas em branco.',
+                        'erro');
+                    return;
+                }
+                dados.loja_latitude = latitude;
+                dados.loja_longitude = longitude;
             }
+
+            const botao = document.getElementById('botao-salvar-frete-km');
+            if (botao) botao.disabled = true;
             try {
-                await chamarApi(
-                    id ? '/api/admin/entregas/areas/' + encodeURIComponent(id)
-                       : '/api/admin/entregas/areas',
-                    {
-                        method: id ? 'PATCH' : 'POST',
-                        body: JSON.stringify({
-                            nome,
-                            prefixo_cep: prefixo,
-                            frete_centavos: freteCentavos,
-                            prazo_min: prazo,
-                            ativo: document.getElementById('area-ativa').checked
-                        })
-                    });
-                mostrarMensagem(id ? 'Área atualizada.' : 'Área cadastrada.', 'sucesso');
-                limparFormularioArea();
-                await carregarAreasEntrega();
+                await chamarApi('/api/admin/entregas/config', {
+                    method: 'PATCH',
+                    body: JSON.stringify(dados)
+                });
+                mostrarMensagem('Frete por quilômetro atualizado.', 'sucesso');
+                await carregarConfigEntregas();
             } catch (erro) {
                 mostrarMensagem(erro.message, 'erro');
+            } finally {
+                if (botao) botao.disabled = false;
             }
         });
     }
@@ -1367,16 +1376,12 @@
                     body: JSON.stringify({ cep })
                 });
                 caixa.textContent = resultado.atende
-                    ? 'Atende' + (resultado.area && resultado.area.nome
-                        ? ' (' + resultado.area.nome + ')' : '') + ': ' +
-                        (Number(resultado.frete_centavos || 0) === 0
-                            ? 'frete grátis'
-                            : 'frete de ' + formatarCentavosEquipe(resultado.frete_centavos)) +
-                        (resultado.prazo_min
-                            ? ', prazo estimado de ' + resultado.prazo_min + ' min' : '') + '.'
+                    ? textoComposicaoFreteEquipe(resultado)
                     : (resultado.mensagem || 'Ainda não entregamos nesse CEP.');
             } catch (erro) {
-                caixa.textContent = 'Não foi possível calcular o frete: ' + erro.message;
+                // Inclui o 503 de cotação indisponível: mostra
+                // a mensagem da API (conferir pelo WhatsApp).
+                caixa.textContent = erro.message;
             }
         });
     }
@@ -1818,8 +1823,7 @@
         carregarProdutos();
         carregarPedidosAdmin();
         carregarPedidosAguardando();
-        carregarConfigRetirada();
-        carregarAreasEntrega();
+        carregarConfigEntregas();
         carregarServicosAdmin();
         carregarAgendamentosHoje();
         if (areaEsperada === 'dono') {
