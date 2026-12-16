@@ -813,6 +813,19 @@ if (addPetButton) {
     addPetButton.addEventListener("click", openPetForm);
 }
 
+// Botão fixo da seção "Minha família de quatro patas": fica fora da
+// prévia (#homePets), que é refeita a cada renderização, para continuar
+// visível com ou sem pet cadastrado.
+document.getElementById("addPetHomeButton")?.addEventListener("click", () => {
+
+    navigateToSection("pets");
+
+    requestAnimationFrame(() => {
+        openPetForm();
+    });
+
+});
+
 
 // Evento do botão responsável por cancelar o cadastro.
 if (cancelPetButton) {
@@ -975,25 +988,9 @@ function renderPets() {
 
             message.textContent = "Cadastre seu primeiro pet!";
 
-            // Cria o botão de cadastro.
-            const button = document.createElement("button");
-
-            button.type = "button";
-            button.textContent = "Cadastrar pet";
-
-            // Abre a aba Pets e mostra o formulário.
-            button.addEventListener("click", () => {
-
-                navigateToSection("pets");
-
-                requestAnimationFrame(() => {
-                    openPetForm();
-                });
-
-            });
-
-            // Organiza os elementos.
-            emptyMessage.append(icon, message, button);
+            // O botão de cadastro é fixo, logo abaixo da prévia,
+            // então não é recriado aqui.
+            emptyMessage.append(icon, message);
 
             homePets.appendChild(emptyMessage);
 

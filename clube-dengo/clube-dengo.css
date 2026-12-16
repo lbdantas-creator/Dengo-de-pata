@@ -686,6 +686,25 @@ button:disabled {
     background: #354a3a;
 }
 
+/* Botão fixo de cadastrar pet na seção da família de quatro patas */
+.add-pet-home-button {
+    gap: 8px;
+    min-height: 48px;
+    margin-top: 16px;
+}
+
+.add-pet-home-button svg {
+    width: 18px;
+    height: 18px;
+    flex: none;
+}
+
+@media (max-width: 560px) {
+    .add-pet-home-button {
+        width: 100%;
+    }
+}
+
 .secondary-button {
     border: 1px solid var(--sage);
     background: transparent;
