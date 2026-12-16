@@ -13,6 +13,9 @@ const { origensPermitidas } = require('./config');
 const { criarRotasAuth } = require('./routes/auth');
 const { criarRotasNewsletter } = require('./routes/newsletter');
 const { criarRotasPets } = require('./routes/pets');
+const {
+    criarRotasPreferenciasComunicacao
+} = require('./routes/preferencias-comunicacao');
 const { criarRotasAgendamentos } = require('./routes/agendamentos');
 const { criarRotasProdutos } = require('./routes/produtos');
 const { criarRotasAdmin } = require('./routes/admin');
@@ -113,6 +116,13 @@ function criarApp({ pool, enviarEmail, buscarJson }) {
 
     // Pets e agendamentos do cliente (Clube Dengo)
     app.use('/api/pets', criarRotasPets({ pool, exigirAutenticacao }));
+
+    // Preferências de comunicação do cliente (ofertas por e-mail e
+    // WhatsApp; opt-in, desligadas por padrão — migração 011)
+    app.use(
+        '/api/preferencias-comunicacao',
+        criarRotasPreferenciasComunicacao({ pool, exigirAutenticacao })
+    );
     app.use(
         '/api/agendamentos',
         criarRotasAgendamentos({ pool, exigirAutenticacao })

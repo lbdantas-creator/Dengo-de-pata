@@ -62,7 +62,12 @@ adiciona `modalidade`/`horarios` em `veterinarians` e
 `modalidade_consulta` em `appointments`, e troca o índice único de
 horário: consulta com veterinário passa a ser única por
 veterinário+horário (dois veterinários podem atender ao mesmo tempo)
-e os demais agendamentos continuam únicos por serviço+horário:
+e os demais agendamentos continuam únicos por serviço+horário. A
+`010-servico-foto.sql` adiciona `imagem_url` em `services`. A
+`011-preferencias-comunicacao.sql` adiciona `ofertas_email` e
+`ofertas_whatsapp` em `customers` — **desligadas por padrão
+(opt-in, LGPD)**: ninguém recebe oferta sem ligar o interruptor
+no Clube — mais o carimbo da última mexida do cliente:
 
 ```bash
 psql "$DATABASE_URL" -f db/migrations/002-papeis-pets-agendamentos-produtos.sql
@@ -74,6 +79,7 @@ psql "$DATABASE_URL" -f db/migrations/007-veterinarios.sql
 psql "$DATABASE_URL" -f db/migrations/008-servico-novo-agendavel.sql
 psql "$DATABASE_URL" -f db/migrations/009-veterinarios-modalidade-horarios.sql
 psql "$DATABASE_URL" -f db/migrations/010-servico-foto.sql
+psql "$DATABASE_URL" -f db/migrations/011-preferencias-comunicacao.sql
 ```
 
 ### Colocando a fase 2 em produção (passo a passo)
@@ -345,6 +351,8 @@ a mensagem genérica sem enviar e-mail.
 | `GET /api/pedidos` | Meus pedidos, mais recentes primeiro |
 | `GET /api/pedidos/:id` | Um pedido meu (de outra pessoa responde `404`) |
 | `PATCH /api/pedidos/:id/cancelar` | Cancela só antes de a loja confirmar; depois, `409` orientando falar com a loja |
+| `GET /api/preferencias-comunicacao` | Minhas preferências de ofertas: `{ preferencias: { ofertas_email, ofertas_whatsapp, atualizado_em } }`. **Opt-in (LGPD): as duas nascem `false`** e `atualizado_em` é `null` até o cliente mexer (migração `011`) |
+| `PATCH /api/preferencias-comunicacao` | Salva as minhas preferências: corpo `{ ofertas_email?: boolean, ofertas_whatsapp?: boolean }` (pelo menos um, booleano de verdade; outro campo — inclusive `id`/`customer_id` — responde `400`). Altera sempre a conta da sessão e devolve `{ mensagem, preferencias }` como no GET. Só papel `cliente` (dono/funcionário `403`, deslogado `401`) |
 
 Regras de agendamento: segunda a sábado, inícios de hora em hora das
 08:00 às 17:00 no fuso **America/Bahia** (horário sem fuso é lido como
@@ -571,6 +579,7 @@ backend/
 ├── routes/auth.js
 ├── routes/newsletter.js
 ├── routes/pets.js
+├── routes/preferencias-comunicacao.js # ofertas por e-mail/WhatsApp (opt-in)
 ├── routes/agendamentos.js
 ├── routes/produtos.js
 ├── routes/servicos.js # serviços com preços por porte (vitrine e dono)
