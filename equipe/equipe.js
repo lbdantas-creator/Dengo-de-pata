@@ -101,6 +101,21 @@
     }
 
     // Cria elemento já com texto seguro (sem innerHTML com dado da API).
+
+    // Nome de pessoa para exibição: primeira letra maiúscula em
+    // cada parte ("ellen dantas" -> "Ellen Dantas"), preposições
+    // minúsculas no meio. Só exibição; o dado guardado não muda.
+    function nomeExibicao(nome) {
+        const minusculas = ['de', 'da', 'do', 'das', 'dos', 'e'];
+        return String(nome || '').trim().split(/\s+/).filter(Boolean)
+            .map((parte, indice) => {
+                const baixa = parte.toLocaleLowerCase('pt-BR');
+                if (indice > 0 && minusculas.includes(baixa)) return baixa;
+                return baixa.charAt(0).toLocaleUpperCase('pt-BR') +
+                    baixa.slice(1);
+            }).join(' ');
+    }
+
     function criarElemento(tag, classe, texto) {
         const elemento = document.createElement(tag);
         if (classe) elemento.className = classe;
@@ -196,7 +211,7 @@
 
         // Nome e e-mail reais da sessão; sem nome na API, o
         // e-mail real identifica a conta (nada de nome fictício).
-        const nomeReal = usuario.full_name || usuario.nome || '';
+        const nomeReal = nomeExibicao(usuario.full_name || usuario.nome || '');
         document.getElementById('nome-usuario').textContent =
             nomeReal || usuario.email || '';
         const emailUsuario = document.getElementById('email-usuario');
@@ -505,7 +520,7 @@
         const detalhesPet = [pet.especie, pet.raca].filter(Boolean).join(' · ');
         if (detalhesPet) cartao.appendChild(criarElemento('p', null, 'Pet: ' + detalhesPet));
 
-        const contato = [cliente.full_name, cliente.whatsapp, cliente.email]
+        const contato = [nomeExibicao(cliente.full_name), cliente.whatsapp, cliente.email]
             .filter(Boolean).join(' · ');
         if (contato) cartao.appendChild(criarElemento('p', null, 'Tutor: ' + contato));
 
@@ -979,7 +994,7 @@
 
         cartao.appendChild(criarElemento('h4', null,
             'Pedido #' + pedido.id + ' — ' +
-            (cliente.full_name || cliente.nome || cliente.email || 'Cliente')));
+            (nomeExibicao(cliente.full_name || cliente.nome) || cliente.email || 'Cliente')));
 
         const linhaStatus = criarElemento('p');
         linhaStatus.append(
@@ -1103,7 +1118,7 @@
                 const textos = criarElemento('div');
                 textos.appendChild(criarElemento('strong', null,
                     'Pedido #' + pedido.id + ' — ' +
-                    (cliente.full_name || cliente.nome || 'Cliente')));
+                    (nomeExibicao(cliente.full_name || cliente.nome) || 'Cliente')));
                 textos.appendChild(criarElemento('p', null,
                     (pedido.recebimento === 'entrega' ? 'Entrega' : 'Retirada') +
                     (pedido.total_centavos !== undefined && pedido.total_centavos !== null
@@ -1672,7 +1687,7 @@
         }
         lista.replaceChildren(...filtrados.map(cliente => {
             const cartao = criarElemento('article', 'item');
-            cartao.appendChild(criarElemento('h4', null, cliente.full_name || 'Cliente'));
+            cartao.appendChild(criarElemento('h4', null, nomeExibicao(cliente.full_name) || 'Cliente'));
             const contato = [cliente.whatsapp, cliente.email].filter(Boolean).join(' · ');
             if (contato) cartao.appendChild(criarElemento('p', null, contato));
             const selo = criarElemento('span', 'chip', 'Plano: em breve');
@@ -1716,7 +1731,7 @@
             lista.replaceChildren(...funcionarios.map(funcionario => {
                 const cartao = criarElemento('article', 'item');
                 cartao.appendChild(criarElemento('h3', null,
-                    funcionario.full_name || funcionario.nome || 'Funcionário'));
+                    nomeExibicao(funcionario.full_name || funcionario.nome) || 'Funcionário'));
                 const contato = [funcionario.email, funcionario.whatsapp]
                     .filter(Boolean).join(' · ');
                 if (contato) cartao.appendChild(criarElemento('p', null, contato));

@@ -8,9 +8,9 @@
     <title>Dengo de Pata | Cuidado que abraça</title>
     <link rel="icon" type="image/png" href="img/favicon.png">
     <link rel="stylesheet" href="style.css">
-    <!-- Estilos da biblioteca de mapas Mapbox. -->
+    <!-- Estilos do Leaflet, mapa do OpenStreetMap sem chave de API. -->
     <link
-        href="https://api.mapbox.com/mapbox-gl-js/v3.16.0/mapbox-gl.css"
+        href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         rel="stylesheet"
     />
 </head>
@@ -1800,11 +1800,10 @@
         </svg>
     </a>
 
-        <!-- Biblioteca do Mapbox GL JS: permite exibir mapas interativos. -->
-    <script src="https://api.mapbox.com/mapbox-gl-js/v3.16.0/mapbox-gl.js"></script>
+        <!-- Leaflet: mapa interativo do OpenStreetMap, sem chave. -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
     <!-- Código principal do site. -->
-    <script src="config.js"></script>
     <script src="script.js"></script>
     <script src="loja/pedidos.js"></script>
 </body>
