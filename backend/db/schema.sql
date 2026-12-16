@@ -65,15 +65,6 @@ CREATE TABLE IF NOT EXISTS customers (
     role          VARCHAR(20) NOT NULL DEFAULT 'cliente'
         CHECK (role IN ('cliente', 'funcionario', 'dono')),
     ativo         BOOLEAN NOT NULL DEFAULT TRUE,
-    -- Preferências de comunicação (ofertas), migração 011.
-    -- Padrão LGPD (opt-in): DESLIGADAS por padrão; só ligam quando
-    -- o próprio cliente salva na tela de notificações do Clube
-    -- (PATCH /api/preferencias-comunicacao) e pode desligar quando
-    -- quiser. O carimbo guarda a última mexida (registro do
-    -- consentimento/revogação); NULL = nunca mexeu.
-    ofertas_email    BOOLEAN NOT NULL DEFAULT FALSE,
-    ofertas_whatsapp BOOLEAN NOT NULL DEFAULT FALSE,
-    preferencias_comunicacao_atualizadas_em TIMESTAMPTZ,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
     -- O nome desta constraint é usado pela API para distinguir, na resposta
