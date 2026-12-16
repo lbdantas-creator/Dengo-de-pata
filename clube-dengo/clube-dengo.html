@@ -1647,13 +1647,18 @@
                     <h2>Preferências de comunicação</h2>
 
                     <p>
-                        Escolha onde deseja receber novidades e ofertas.
+                        Escolha se quer receber novidades e ofertas
+                        quando houver campanhas. Sua preferência fica
+                        guardada na sua conta; por enquanto, ainda não
+                        enviamos ofertas por e-mail nem por WhatsApp.
                     </p>
 
                     <label>
                         <input
                             type="checkbox"
                             id="emailPromotions"
+                            aria-describedby="notificationPreferencesStatus"
+                            disabled
                         >
                         Receber ofertas por e-mail
                     </label>
@@ -1662,16 +1667,49 @@
                         <input
                             type="checkbox"
                             id="whatsappPromotions"
+                            aria-describedby="notificationPreferencesStatus"
+                            disabled
                         >
                         Receber ofertas por WhatsApp
                     </label>
 
-                    <button
-                        type="button"
-                        id="saveNotificationPreferences"
+                    <p
+                        class="notification-preferences-status"
+                        id="notificationPreferencesStatus"
+                        role="status"
+                        aria-live="polite"
                     >
-                        Salvar preferências
-                    </button>
+                        Carregando suas preferências...
+                    </p>
+
+                    <div class="notification-preferences-actions">
+
+                        <button
+                            type="button"
+                            id="saveNotificationPreferences"
+                            disabled
+                        >
+                            Salvar preferências
+                        </button>
+
+                        <button
+                            type="button"
+                            id="retryNotificationPreferences"
+                            hidden
+                        >
+                            Tentar carregar de novo
+                        </button>
+
+                        <a
+                            class="notification-preferences-login"
+                            id="notificationPreferencesLogin"
+                            href="../index.html"
+                            hidden
+                        >
+                            Entrar na minha conta
+                        </a>
+
+                    </div>
 
                 </section>
 

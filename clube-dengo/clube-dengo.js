@@ -370,6 +370,10 @@ function navigateToSection(sectionId) {
         carregarAgendaClube();
     }
 
+    if (sectionId === "notificacoes") {
+        carregarPreferenciasComunicacao();
+    }
+
     // Leva o cliente ao início da página depois da troca de seção.
     window.scrollTo({
         top: 0,
@@ -1574,30 +1578,305 @@ if (deleteAccountButton) {
 
 
 /* =========================================================
-   20. PREFERÊNCIAS DE NOTIFICAÇÃO
+   20. PREFERÊNCIAS DE COMUNICAÇÃO
 
-   O cliente poderá escolher como deseja receber notificações
-   de divulgação e ofertas.
+   O cliente escolhe se quer receber ofertas por e-mail
+   e/ou por WhatsApp quando houver campanhas. A escolha
+   fica guardada na conta dele (opt-in: o padrão é
+   desligado) e ainda não gera nenhum envio.
 
-   As comunicações importantes sobre compras, pagamentos e
-   agendamentos deverão ser tratadas separadamente das
-   mensagens promocionais.
+   Contrato com o backend:
+   - GET /api/preferencias-comunicacao
+     -> { preferencias: { ofertas_email, ofertas_whatsapp } }
+   - PATCH /api/preferencias-comunicacao
+     corpo { ofertas_email, ofertas_whatsapp }
+     -> mesma resposta
 
-   O botão abaixo ainda não salva as preferências no servidor.
+   Enquanto as preferências salvas não chegam, as caixas
+   ficam desativadas e indeterminadas: a tela não finge
+   um valor que ainda não conhece. Sem sessão (401), a
+   tela pede o login com o caminho para entrar.
 ========================================================= */
+
+const emailPromotions = document.getElementById("emailPromotions");
+
+const whatsappPromotions = document.getElementById(
+    "whatsappPromotions"
+);
 
 const saveNotificationPreferences = document.getElementById(
     "saveNotificationPreferences"
 );
 
+const retryNotificationPreferences = document.getElementById(
+    "retryNotificationPreferences"
+);
+
+const notificationPreferencesLogin = document.getElementById(
+    "notificationPreferencesLogin"
+);
+
+const notificationPreferencesStatus = document.getElementById(
+    "notificationPreferencesStatus"
+);
+
+let preferenciasComunicacaoCarregadas = false;
+let preferenciasComunicacaoCarregando = false;
+let preferenciasComunicacaoSalvando = false;
+
+function mostrarStatusPreferencias(mensagem, tipo) {
+
+    if (!notificationPreferencesStatus) {
+        return;
+    }
+
+    notificationPreferencesStatus.textContent = mensagem;
+    notificationPreferencesStatus.dataset.tipo = tipo || "info";
+}
+
+function definirControlesPreferencias(habilitados) {
+
+    [emailPromotions, whatsappPromotions].forEach(caixa => {
+
+        if (caixa) {
+            caixa.disabled = !habilitados;
+        }
+    });
+
+    if (saveNotificationPreferences) {
+        saveNotificationPreferences.disabled = !habilitados;
+    }
+}
+
+function mostrarAcoesPreferencias(mostrarLogin, mostrarTentarDeNovo) {
+
+    if (notificationPreferencesLogin) {
+        notificationPreferencesLogin.hidden = !mostrarLogin;
+    }
+
+    if (retryNotificationPreferences) {
+        retryNotificationPreferences.hidden = !mostrarTentarDeNovo;
+    }
+}
+
+/* Aplica na tela o que o servidor devolveu. Só aceita o
+   formato do contrato; qualquer outra coisa é erro, para
+   não mostrar uma preferência inventada. */
+function aplicarPreferenciasComunicacao(dados) {
+
+    const preferencias = dados && dados.preferencias;
+
+    if (
+        !preferencias ||
+        typeof preferencias.ofertas_email !== "boolean" ||
+        typeof preferencias.ofertas_whatsapp !== "boolean"
+    ) {
+        throw new Error("Resposta de preferências inesperada.");
+    }
+
+    if (emailPromotions) {
+        emailPromotions.checked = preferencias.ofertas_email;
+        emailPromotions.indeterminate = false;
+    }
+
+    if (whatsappPromotions) {
+        whatsappPromotions.checked = preferencias.ofertas_whatsapp;
+        whatsappPromotions.indeterminate = false;
+    }
+}
+
+function pedirLoginPreferencias() {
+
+    preferenciasComunicacaoCarregadas = false;
+    definirControlesPreferencias(false);
+    if (emailPromotions) {
+        emailPromotions.indeterminate = true;
+    }
+    if (whatsappPromotions) {
+        whatsappPromotions.indeterminate = true;
+    }
+    mostrarAcoesPreferencias(true, true);
+    mostrarStatusPreferencias(
+        "Entre na sua conta para ver e salvar suas " +
+        "preferências de comunicação.",
+        "erro"
+    );
+}
+
+async function carregarPreferenciasComunicacao() {
+
+    if (
+        preferenciasComunicacaoCarregadas ||
+        preferenciasComunicacaoCarregando ||
+        preferenciasComunicacaoSalvando ||
+        !emailPromotions ||
+        !whatsappPromotions
+    ) {
+        return;
+    }
+
+    preferenciasComunicacaoCarregando = true;
+    definirControlesPreferencias(false);
+    mostrarAcoesPreferencias(false, false);
+    emailPromotions.indeterminate = true;
+    whatsappPromotions.indeterminate = true;
+    mostrarStatusPreferencias(
+        "Carregando suas preferências...",
+        "info"
+    );
+
+    try {
+
+        const resposta = await fetch(
+            API_BASE_URL_CLUBE + "/api/preferencias-comunicacao",
+            {
+                method: "GET",
+                credentials: "include",
+                headers: { "Accept": "application/json" }
+            }
+        );
+
+        if (resposta.status === 401) {
+            pedirLoginPreferencias();
+            return;
+        }
+
+        if (!resposta.ok) {
+            throw new Error(
+                "Não foi possível carregar as preferências."
+            );
+        }
+
+        aplicarPreferenciasComunicacao(await resposta.json());
+
+        preferenciasComunicacaoCarregadas = true;
+        definirControlesPreferencias(true);
+        mostrarAcoesPreferencias(false, false);
+        mostrarStatusPreferencias(
+            "Estas são as preferências guardadas na sua conta.",
+            "info"
+        );
+
+    } catch (erro) {
+
+        console.error(
+            "Erro ao carregar preferências de comunicação:",
+            erro
+        );
+
+        preferenciasComunicacaoCarregadas = false;
+        definirControlesPreferencias(false);
+        mostrarAcoesPreferencias(false, true);
+        mostrarStatusPreferencias(
+            "Não foi possível carregar suas preferências agora. " +
+            "Nada foi alterado; tente de novo.",
+            "erro"
+        );
+
+    } finally {
+
+        preferenciasComunicacaoCarregando = false;
+    }
+}
+
+async function salvarPreferenciasComunicacao() {
+
+    if (
+        !preferenciasComunicacaoCarregadas ||
+        preferenciasComunicacaoSalvando ||
+        !emailPromotions ||
+        !whatsappPromotions ||
+        !saveNotificationPreferences
+    ) {
+        return;
+    }
+
+    preferenciasComunicacaoSalvando = true;
+    definirControlesPreferencias(false);
+    mostrarAcoesPreferencias(false, false);
+    saveNotificationPreferences.textContent = "Salvando...";
+    mostrarStatusPreferencias(
+        "Salvando suas preferências...",
+        "info"
+    );
+
+    try {
+
+        const resposta = await fetch(
+            API_BASE_URL_CLUBE + "/api/preferencias-comunicacao",
+            {
+                method: "PATCH",
+                credentials: "include",
+                headers: {
+                    "Accept": "application/json",
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    ofertas_email: emailPromotions.checked,
+                    ofertas_whatsapp: whatsappPromotions.checked
+                })
+            }
+        );
+
+        if (resposta.status === 401) {
+            pedirLoginPreferencias();
+            return;
+        }
+
+        if (!resposta.ok) {
+            throw new Error(
+                "Não foi possível salvar as preferências."
+            );
+        }
+
+        /* Mostra o que o servidor confirmou, não só o que
+           foi clicado. */
+        aplicarPreferenciasComunicacao(await resposta.json());
+
+        definirControlesPreferencias(true);
+        mostrarStatusPreferencias(
+            "Preferências salvas. Elas ficam guardadas para " +
+            "quando houver campanhas de ofertas.",
+            "sucesso"
+        );
+
+    } catch (erro) {
+
+        console.error(
+            "Erro ao salvar preferências de comunicação:",
+            erro
+        );
+
+        definirControlesPreferencias(true);
+        mostrarStatusPreferencias(
+            "Não foi possível salvar suas preferências agora. " +
+            "Suas preferências anteriores continuam valendo; " +
+            "tente de novo.",
+            "erro"
+        );
+
+    } finally {
+
+        preferenciasComunicacaoSalvando = false;
+        saveNotificationPreferences.textContent =
+            "Salvar preferências";
+    }
+}
 
 if (saveNotificationPreferences) {
 
-    saveNotificationPreferences.addEventListener("click", () => {
+    saveNotificationPreferences.addEventListener(
+        "click",
+        salvarPreferenciasComunicacao
+    );
+}
 
-        alert(
-            "As preferências de notificação ainda não foram salvas. Essa função será conectada ao backend."
-        );
+if (retryNotificationPreferences) {
+
+    retryNotificationPreferences.addEventListener("click", () => {
+
+        preferenciasComunicacaoCarregadas = false;
+        carregarPreferenciasComunicacao();
     });
 }
 
