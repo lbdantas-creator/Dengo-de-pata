@@ -1968,22 +1968,28 @@ function fotoPetValida(valor) {
         /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(valor);
 }
 
-/* Prévia: foto real > modelo da raça > patinha. */
-function atualizarPreviaPet() {
-    const previa = document.querySelector('#previa-pet');
+/* Prévia em qualquer elemento: foto real > modelo > patinha.
+   Reaproveitada pelo agendamento, por Meus pets e pela lista. */
+function preencherPreviaPet(previa, foto, modeloId) {
     if (!previa) return;
     previa.replaceChildren();
 
-    if (fotoPetValida(fotoPetAtual)) {
+    if (fotoPetValida(foto)) {
         const imagem = document.createElement('img');
-        imagem.src = fotoPetAtual;
+        imagem.src = foto;
         imagem.alt = 'Foto do pet';
         previa.appendChild(imagem);
-    } else if (modeloPetPorId(avatarModeloAtual)) {
-        previa.appendChild(svgModeloPet(modeloPetPorId(avatarModeloAtual)));
+    } else if (modeloPetPorId(modeloId)) {
+        previa.appendChild(svgModeloPet(modeloPetPorId(modeloId)));
     } else {
         previa.appendChild(svgPatinhaPet());
     }
+}
+
+function atualizarPreviaPet() {
+    const previa = document.querySelector('#previa-pet');
+    if (!previa) return;
+    preencherPreviaPet(previa, fotoPetAtual, avatarModeloAtual);
 
     const remover = document.querySelector('#remover-foto-pet');
     if (remover) remover.hidden = !fotoPetAtual;
@@ -2004,11 +2010,10 @@ function especieAtualAgendamento() {
     return campo ? campo.value : '';
 }
 
-/* Grade de modelos da espécie atual (Outro/sem espécie: todos). */
-function renderizarModelosPet() {
-    const grade = document.querySelector('#grade-modelos-pet');
+/* Grade de modelos de uma espécie (Outro/sem espécie: todos),
+   reaproveitada pelo agendamento e por Meus pets. */
+function renderizarGradeModelosPet(grade, especie, selecionado, aoEscolher) {
     if (!grade) return;
-    const especie = especieAtualAgendamento();
     const modelos = MODELOS_PET.filter(modelo =>
         !especie || especie === 'Outro' || modelo.especie === especie);
 
@@ -2017,15 +2022,25 @@ function renderizarModelosPet() {
         const botao = document.createElement('button');
         botao.type = 'button';
         botao.className = 'modelo-pet' +
-            (avatarModeloAtual === modelo.id ? ' selecionado' : '');
+            (selecionado === modelo.id ? ' selecionado' : '');
         botao.setAttribute('role', 'option');
         botao.setAttribute('aria-selected',
-            String(avatarModeloAtual === modelo.id));
+            String(selecionado === modelo.id));
         botao.appendChild(svgModeloPet(modelo));
         const rotulo = document.createElement('span');
         rotulo.textContent = modelo.raca;
         botao.appendChild(rotulo);
-        botao.addEventListener('click', () => {
+        botao.addEventListener('click', () => aoEscolher(modelo));
+        grade.appendChild(botao);
+    });
+}
+
+function renderizarModelosPet() {
+    renderizarGradeModelosPet(
+        document.querySelector('#grade-modelos-pet'),
+        especieAtualAgendamento(),
+        avatarModeloAtual,
+        modelo => {
             avatarModeloAtual = modelo.id;
             fotoOuModeloAlterado = true;
             // Sugere a raça correspondente (editável).
@@ -2038,8 +2053,6 @@ function renderizarModelosPet() {
             renderizarModelosPet();
             atualizarPreviaPet();
         });
-        grade.appendChild(botao);
-    });
 }
 
 /* Redimensiona/comprime a foto no navegador antes de enviar. */
@@ -2726,6 +2739,404 @@ if (botaoConcluirAgendamento) {
 
 
 
+
+/* ========================================
+   MEUS PETS (cliente logado)
+
+   Área própria fora do agendamento: lista os pets da conta
+   (GET /api/pets) e adiciona/edita com foto do pet ou modelo
+   ilustrado por raça, reaproveitando MODELOS_PET, os SVGs e a
+   compressão de foto do agendamento. Salva via POST/PATCH
+   /api/pets; arquivar usa DELETE /api/pets/:id.
+======================================== */
+
+(function ligarMeusPets() {
+    const fundo = document.querySelector('#fundo-meus-pets');
+    if (!fundo) return;
+
+    const lista = document.querySelector('#lista-meus-pets');
+    const vistaLista = document.querySelector('#vista-lista-meus-pets');
+    const formulario = document.querySelector('#formulario-meu-pet');
+    const mensagem = document.querySelector('#mensagem-meus-pets');
+    const tituloFormulario = document.querySelector('#titulo-formulario-pet');
+    const erroFormulario = document.querySelector('#erro-formulario-meu-pet');
+    const erroFoto = document.querySelector('#erro-foto-meu-pet');
+    const previa = document.querySelector('#previa-meu-pet');
+    const grade = document.querySelector('#grade-modelos-meu-pet');
+    const arquivo = document.querySelector('#arquivo-foto-meu-pet');
+    const botaoCarregar = document.querySelector('#carregar-foto-meu-pet');
+    const botaoRemoverFoto = document.querySelector('#remover-foto-meu-pet');
+    const botaoSemModelo = document.querySelector('#sem-modelo-meu-pet');
+    const botaoSalvar = document.querySelector('#salvar-meu-pet');
+    const campos = {
+        nome: document.querySelector('#nome-meu-pet'),
+        especie: document.querySelector('#especie-meu-pet'),
+        raca: document.querySelector('#raca-meu-pet'),
+        sexo: document.querySelector('#sexo-meu-pet'),
+        nascimento: document.querySelector('#nascimento-meu-pet'),
+        peso: document.querySelector('#peso-meu-pet'),
+        saude: document.querySelector('#saude-meu-pet')
+    };
+
+    let pets = [];
+    let petEditandoId = null;
+    let fotoAtual = null;
+    let modeloAtual = null;
+
+    function capitalizarNome(nome) {
+        const minusculas = ['de', 'da', 'do', 'das', 'dos', 'e'];
+        return String(nome || '').trim().split(/\s+/).filter(Boolean)
+            .map((parte, indice) => {
+                const baixa = parte.toLocaleLowerCase('pt-BR');
+                if (indice > 0 && minusculas.includes(baixa)) return baixa;
+                return baixa.charAt(0).toLocaleUpperCase('pt-BR') +
+                    baixa.slice(1);
+            }).join(' ');
+    }
+
+    function mostrarMensagem(texto, sucesso) {
+        mensagem.textContent = texto || '';
+        mensagem.hidden = !texto;
+        mensagem.classList.toggle('mensagem-sucesso', Boolean(sucesso));
+    }
+
+    function mostrarErroFormulario(texto) {
+        erroFormulario.textContent = texto || '';
+        erroFormulario.hidden = !texto;
+    }
+
+    function mostrarErroFoto(texto) {
+        erroFoto.textContent = texto || '';
+        erroFoto.hidden = !texto;
+    }
+
+    function atualizarImagem() {
+        preencherPreviaPet(previa, fotoAtual, modeloAtual);
+        botaoRemoverFoto.hidden = !fotoAtual;
+        botaoSemModelo.hidden = !modeloAtual;
+        botaoCarregar.textContent = fotoAtual
+            ? 'Trocar foto do pet' : 'Carregar foto do pet';
+        renderizarGradeModelosPet(
+            grade, campos.especie.value, modeloAtual, modelo => {
+                modeloAtual = modelo.id;
+                if (!campos.raca.value.trim()) {
+                    campos.raca.value = modelo.raca;
+                }
+                atualizarImagem();
+            });
+    }
+
+    function abrirJanela() {
+        fundo.classList.add('aberto');
+        fundo.setAttribute('aria-hidden', 'false');
+        document.body.classList.add('modal-aberto');
+    }
+
+    function fecharJanela() {
+        fundo.classList.remove('aberto');
+        fundo.setAttribute('aria-hidden', 'true');
+        document.body.classList.remove('modal-aberto');
+    }
+
+    function mostrarLista() {
+        formulario.hidden = true;
+        vistaLista.hidden = false;
+        mostrarErroFormulario('');
+    }
+
+    function detalhePet(pet) {
+        const partes = [pet.especie, pet.raca, pet.sexo].filter(Boolean);
+        if (pet.peso_kg !== null && pet.peso_kg !== undefined) {
+            partes.push(String(pet.peso_kg).replace('.', ',') + ' kg');
+        }
+        return partes.join(' · ');
+    }
+
+    function renderizarLista() {
+        lista.replaceChildren();
+        if (!pets.length) {
+            const vazio = document.createElement('p');
+            vazio.className = 'meus-pets-vazio';
+            vazio.textContent =
+                'Você ainda não cadastrou nenhum pet. ' +
+                'Toque em Adicionar pet e escolha a foto ou um ' +
+                'modelo pela raça.';
+            lista.appendChild(vazio);
+            return;
+        }
+
+        pets.forEach(pet => {
+            const cartao = document.createElement('article');
+            cartao.className = 'cartao-meu-pet';
+
+            const foto = document.createElement('div');
+            foto.className = 'previa-pet previa-meu-pet-lista';
+            preencherPreviaPet(foto, pet.foto_url, pet.avatar_modelo);
+            cartao.appendChild(foto);
+
+            const texto = document.createElement('div');
+            texto.className = 'texto-meu-pet';
+            const nome = document.createElement('strong');
+            nome.textContent = capitalizarNome(pet.nome);
+            const detalhe = document.createElement('small');
+            detalhe.textContent = detalhePet(pet);
+            texto.append(nome, detalhe);
+            cartao.appendChild(texto);
+
+            const acoes = document.createElement('div');
+            acoes.className = 'acoes-meu-pet';
+            const editar = document.createElement('button');
+            editar.type = 'button';
+            editar.textContent = 'Editar';
+            editar.addEventListener('click', () => abrirFormulario(pet));
+            const arquivar = document.createElement('button');
+            arquivar.type = 'button';
+            arquivar.className = 'arquivar-meu-pet';
+            arquivar.textContent = 'Arquivar';
+            arquivar.addEventListener('click', () => arquivarPet(pet));
+            acoes.append(editar, arquivar);
+            cartao.appendChild(acoes);
+
+            lista.appendChild(cartao);
+        });
+    }
+
+    async function carregarPets() {
+        lista.replaceChildren();
+        const carregando = document.createElement('p');
+        carregando.textContent = 'Carregando seus pets…';
+        lista.appendChild(carregando);
+
+        const resposta = await fetch(API_BASE_URL + '/api/pets', {
+            credentials: 'include'
+        });
+        if (resposta.status === 401) return false;
+        const corpo = await resposta.json().catch(() => ({}));
+        if (!resposta.ok) {
+            throw new Error(corpo.mensagem ||
+                'Não foi possível carregar seus pets agora.');
+        }
+        pets = Array.isArray(corpo.pets) ? corpo.pets : [];
+        renderizarLista();
+        return true;
+    }
+
+    /* Abre Meus pets: deslogado vai ao login e volta; conta da
+       loja não usa esta área como cliente. */
+    async function abrirMeusPets() {
+        mostrarMensagem('');
+        mostrarLista();
+        abrirJanela();
+        try {
+            const sessao = await fetch(API_BASE_URL + '/api/auth/me', {
+                credentials: 'include'
+            });
+            if (!sessao.ok) {
+                fecharJanela();
+                document.dispatchEvent(
+                    new CustomEvent('dengo:abrir-login-meus-pets'));
+                return;
+            }
+            const corpoSessao = await sessao.json().catch(() => ({}));
+            const papel = (corpoSessao.cliente || {}).role || 'cliente';
+            if (papel !== 'cliente') {
+                lista.replaceChildren();
+                const aviso = document.createElement('p');
+                aviso.className = 'meus-pets-vazio';
+                aviso.textContent =
+                    'Esta área é do cliente. Para ver os pets da ' +
+                    'loja, use o Painel da loja.';
+                lista.appendChild(aviso);
+                document.querySelector('#adicionar-pet').hidden = true;
+                return;
+            }
+            document.querySelector('#adicionar-pet').hidden = false;
+            const carregou = await carregarPets();
+            if (!carregou) {
+                fecharJanela();
+                document.dispatchEvent(
+                    new CustomEvent('dengo:abrir-login-meus-pets'));
+            }
+        } catch (erro) {
+            console.error('Erro ao abrir Meus pets:', erro);
+            mostrarMensagem(
+                'Não foi possível carregar seus pets agora. ' +
+                'Confira sua conexão e tente novamente.');
+            lista.replaceChildren();
+        }
+    }
+
+    function abrirFormulario(pet) {
+        petEditandoId = pet ? pet.id : null;
+        tituloFormulario.textContent = pet
+            ? 'Editar pet' : 'Adicionar pet';
+        campos.nome.value = pet ? (pet.nome || '') : '';
+        campos.especie.value = pet ? (pet.especie || '') : '';
+        campos.raca.value = pet ? (pet.raca || '') : '';
+        campos.sexo.value = pet ? (pet.sexo || '') : '';
+        campos.nascimento.value = pet ? (pet.data_nascimento || '') : '';
+        campos.peso.value = pet && pet.peso_kg !== null &&
+            pet.peso_kg !== undefined ? pet.peso_kg : '';
+        campos.saude.value = pet ? (pet.informacoes_saude || '') : '';
+        fotoAtual = pet && fotoPetValida(pet.foto_url) ? pet.foto_url : null;
+        modeloAtual = pet ? (pet.avatar_modelo || null) : null;
+        mostrarErroFormulario('');
+        mostrarErroFoto('');
+        mostrarMensagem('');
+        atualizarImagem();
+        vistaLista.hidden = true;
+        formulario.hidden = false;
+        campos.nome.focus();
+    }
+
+    async function arquivarPet(pet) {
+        const nome = capitalizarNome(pet.nome);
+        if (!window.confirm(
+            'Arquivar ' + nome + '? Ele sai da sua lista, ' +
+            'mas o histórico de agendamentos continua.')) return;
+        mostrarMensagem('');
+        try {
+            const resposta = await fetch(
+                API_BASE_URL + '/api/pets/' + encodeURIComponent(pet.id),
+                { method: 'DELETE', credentials: 'include' });
+            const corpo = await resposta.json().catch(() => ({}));
+            if (!resposta.ok) {
+                throw new Error(corpo.mensagem ||
+                    'Não foi possível arquivar o pet agora.');
+            }
+            pets = pets.filter(item => String(item.id) !== String(pet.id));
+            renderizarLista();
+            mostrarMensagem(nome + ' arquivado.', true);
+        } catch (erro) {
+            console.error('Erro ao arquivar pet:', erro);
+            mostrarMensagem(erro.message);
+        }
+    }
+
+    botaoCarregar.addEventListener('click', () => arquivo.click());
+    arquivo.addEventListener('change', async () => {
+        const escolhido = arquivo.files && arquivo.files[0];
+        arquivo.value = '';
+        if (!escolhido) return;
+        mostrarErroFoto('');
+        try {
+            fotoAtual = await comprimirFotoPet(escolhido);
+            atualizarImagem();
+        } catch (erro) {
+            console.error('Erro ao preparar foto do pet:', erro);
+            mostrarErroFoto(
+                'Não foi possível usar esta foto. Tente outra imagem ' +
+                'JPEG, PNG ou WebP — o restante continua preenchido.');
+        }
+    });
+    botaoRemoverFoto.addEventListener('click', () => {
+        fotoAtual = null;
+        atualizarImagem();
+    });
+    botaoSemModelo.addEventListener('click', () => {
+        modeloAtual = null;
+        atualizarImagem();
+    });
+    campos.especie.addEventListener('change', atualizarImagem);
+
+    document.querySelector('#adicionar-pet')
+        .addEventListener('click', () => abrirFormulario(null));
+    document.querySelector('#cancelar-meu-pet')
+        .addEventListener('click', mostrarLista);
+    document.querySelector('#fechar-meus-pets')
+        .addEventListener('click', fecharJanela);
+    fundo.addEventListener('click', evento => {
+        if (evento.target === fundo) fecharJanela();
+    });
+    document.addEventListener('keydown', evento => {
+        if (evento.key === 'Escape' && fundo.classList.contains('aberto')) {
+            fecharJanela();
+        }
+    });
+
+    const botaoClube = document.querySelector('#abrir-meus-pets-clube');
+    if (botaoClube) botaoClube.addEventListener('click', abrirMeusPets);
+    document.addEventListener('dengo:abrir-meus-pets', abrirMeusPets);
+
+    formulario.addEventListener('submit', async evento => {
+        evento.preventDefault();
+        mostrarErroFormulario('');
+
+        const nome = campos.nome.value.trim();
+        const especie = campos.especie.value;
+        if (!nome || !especie) {
+            mostrarErroFormulario(
+                'Informe o nome e a espécie do pet para salvar.');
+            (!nome ? campos.nome : campos.especie).focus();
+            return;
+        }
+
+        const dados = {
+            nome,
+            especie,
+            raca: campos.raca.value.trim() || null,
+            sexo: campos.sexo.value || null,
+            data_nascimento: campos.nascimento.value || null,
+            peso_kg: campos.peso.value === ''
+                ? null : Number(String(campos.peso.value).replace(',', '.')),
+            informacoes_saude: campos.saude.value.trim() || null,
+            foto_url: fotoAtual,
+            avatar_modelo: modeloAtual
+        };
+
+        botaoSalvar.disabled = true;
+        botaoSalvar.textContent = 'Salvando…';
+        try {
+            const editando = petEditandoId !== null;
+            const resposta = await fetch(
+                API_BASE_URL + '/api/pets' +
+                    (editando
+                        ? '/' + encodeURIComponent(petEditandoId) : ''),
+                {
+                    method: editando ? 'PATCH' : 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'include',
+                    body: JSON.stringify(dados)
+                });
+            const corpo = await resposta.json().catch(() => ({}));
+            if (resposta.status === 401) {
+                fecharJanela();
+                document.dispatchEvent(
+                    new CustomEvent('dengo:abrir-login-meus-pets'));
+                return;
+            }
+            if (!resposta.ok) {
+                // Erro da API sem apagar nada do que foi digitado.
+                mostrarErroFormulario(corpo.mensagem ||
+                    'Não foi possível salvar o pet agora. ' +
+                    'Confira os dados e tente novamente.');
+                return;
+            }
+
+            const salvo = corpo.pet;
+            if (salvo) {
+                const indice = pets.findIndex(
+                    item => String(item.id) === String(salvo.id));
+                if (indice >= 0) pets[indice] = salvo;
+                else pets.push(salvo);
+            }
+            mostrarLista();
+            renderizarLista();
+            mostrarMensagem(
+                capitalizarNome(nome) + ' salvo na sua conta.', true);
+        } catch (erro) {
+            console.error('Erro ao salvar pet:', erro);
+            mostrarErroFormulario(
+                'Não foi possível conectar ao servidor. ' +
+                'Seus dados continuam aqui — tente salvar de novo.');
+        } finally {
+            botaoSalvar.disabled = false;
+            botaoSalvar.textContent = 'Salvar pet';
+        }
+    });
+})();
+
+
 // ========================================
 // CLUBE DENGO - CADASTRO E LOGIN
 // ========================================
@@ -2781,6 +3192,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // redirecionar para a área do cliente.
     let retornoCheckout = false;
     let retornoAgendamento = false;
+    let retornoMeusPets = false;
 
     // Guarda o papel da conta: cliente, funcionario ou dono.
     // Backend sem papel é tratado como cliente, como antes.
@@ -3138,6 +3550,7 @@ document.addEventListener('DOMContentLoaded', () => {
         linkPainel.hidden = !daLoja;
         if (daLoja) linkPainel.href = paginaDaArea(papelCliente);
         document.getElementById('link-meus-pedidos-perfil').hidden = daLoja;
+        document.getElementById('link-meus-pets-perfil').hidden = daLoja;
 
         if (botaoEntrarHeader) botaoEntrarHeader.hidden = true;
         if (perfilHeader) perfilHeader.hidden = false;
@@ -3175,6 +3588,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 botaoPerfilHeader.focus();
             }
         });
+
+        document.getElementById('link-meus-pets-perfil')
+            .addEventListener('click', () => {
+                fecharMenuPerfil();
+                document.dispatchEvent(
+                    new CustomEvent('dengo:abrir-meus-pets'));
+            });
 
         document.getElementById('link-meus-pedidos-perfil')
             .addEventListener('click', () => {
@@ -3238,6 +3658,13 @@ document.addEventListener('DOMContentLoaded', () => {
     // agendamento com as escolhas preservadas.
     document.addEventListener('dengo:abrir-login-agendamento', () => {
         retornoAgendamento = true;
+        abrirModalClube();
+        mostrarLogin();
+    });
+
+    // Meus pets pede login e volta para a área de pets.
+    document.addEventListener('dengo:abrir-login-meus-pets', () => {
+        retornoMeusPets = true;
         abrirModalClube();
         mostrarLogin();
     });
@@ -3500,6 +3927,16 @@ document.addEventListener('DOMContentLoaded', () => {
                     new CustomEvent('dengo:login-agendamento-concluido'));
                 return;
             }
+
+            if (retornoMeusPets && papelCliente === 'cliente') {
+                retornoMeusPets = false;
+                fecharModalClube();
+                verificarSessaoCliente();
+                document.dispatchEvent(
+                    new CustomEvent('dengo:abrir-meus-pets'));
+                return;
+            }
+            retornoMeusPets = false;
 
             if (retornoCheckout && papelCliente === 'cliente') {
                 retornoCheckout = false;

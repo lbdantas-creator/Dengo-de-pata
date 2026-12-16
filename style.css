@@ -6495,3 +6495,116 @@ main section[id],
     margin-top: 4px;
     cursor: pointer;
 }
+
+/* ---------- Meus pets (cliente logado) ---------- */
+.conteudo-meus-pets { max-width: 760px; }
+.botao-meus-pets-clube {
+    margin-top: 18px;
+    padding: 12px 20px;
+    border: 1px solid var(--color-green);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--color-green);
+    cursor: pointer;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 14px;
+    font-weight: 600;
+}
+.botao-meus-pets-clube:hover { background: var(--color-beige); }
+.lista-meus-pets { display: grid; gap: 12px; }
+.meus-pets-vazio { color: var(--color-brown); font-size: 15px; line-height: 1.5; }
+.cartao-meu-pet {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 14px 16px;
+    border: 1px solid var(--color-border);
+    border-radius: 14px;
+    background: var(--color-white);
+}
+.previa-meu-pet-lista { width: 64px; height: 64px; }
+.texto-meu-pet { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.texto-meu-pet strong {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 24px;
+    font-weight: 600;
+    color: var(--color-dark-green);
+    overflow-wrap: anywhere;
+}
+.texto-meu-pet small { color: var(--color-brown); font-size: 13px; }
+.acoes-meu-pet { display: flex; flex-wrap: wrap; gap: 8px; }
+.acoes-meu-pet button {
+    min-height: 44px;
+    padding: 9px 16px;
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--color-green);
+    cursor: pointer;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+}
+.acoes-meu-pet button:hover { background: var(--color-beige); }
+.acoes-meu-pet .arquivar-meu-pet { color: #8f5743; }
+.botao-adicionar-pet {
+    margin-top: 18px;
+    min-height: 48px;
+    padding: 12px 24px;
+    border: none;
+    border-radius: 999px;
+    background: var(--color-green);
+    color: var(--color-white);
+    cursor: pointer;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 15px;
+    font-weight: 600;
+}
+.botao-adicionar-pet:hover { background: var(--color-dark-green); }
+.titulo-formulario-pet {
+    margin: 0 0 6px;
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 32px;
+    font-weight: 600;
+    color: var(--color-dark-green);
+}
+.foto-meu-pet { margin-top: 10px; }
+.grade-meu-pet { margin-top: 18px; }
+.erro-formulario-pet { margin-top: 14px; font-size: 14px; }
+.acoes-formulario-pet { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+.botao-salvar-pet {
+    min-height: 48px;
+    padding: 12px 26px;
+    border: none;
+    border-radius: 999px;
+    background: var(--color-green);
+    color: var(--color-white);
+    cursor: pointer;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 15px;
+    font-weight: 600;
+}
+.botao-salvar-pet:hover { background: var(--color-dark-green); }
+.botao-salvar-pet:disabled { opacity: .65; cursor: wait; }
+.botao-cancelar-pet {
+    min-height: 48px;
+    padding: 12px 22px;
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--color-green);
+    cursor: pointer;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 15px;
+    font-weight: 600;
+}
+.botao-cancelar-pet:hover { background: var(--color-beige); }
+.mensagem-checkout.mensagem-sucesso { color: var(--color-green); font-weight: 600; }
+
+@media (max-width: 560px) {
+    .cartao-meu-pet { flex-wrap: wrap; }
+    .acoes-meu-pet { width: 100%; }
+    .acoes-meu-pet button { flex: 1; }
+    .botao-adicionar-pet, .botao-salvar-pet, .botao-cancelar-pet { width: 100%; }
+    .foto-meu-pet { flex-direction: column; }
+}
