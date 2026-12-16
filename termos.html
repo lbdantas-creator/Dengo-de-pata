@@ -44,6 +44,15 @@
             color: var(--color-dark-green);
         }
 
+        /* Link já visitado mantém a cor da loja. */
+        a:visited {
+            color: var(--color-green);
+        }
+
+        .rodape-pagina a:visited {
+            color: var(--color-cream);
+        }
+
         .topo-pagina {
             padding: 28px max(6%, calc((100vw - 860px) / 2));
             display: flex;
@@ -249,11 +258,30 @@
             white-space: nowrap;
         }
 
+        /* Condição sem preço por porte (hospedagem, táxi pet):
+           texto corrido, sem estourar a largura no celular. */
+        .tabela-precos td.celula-condicao {
+            text-align: left;
+            white-space: normal;
+        }
+
         @media (max-width: 640px) {
             .tabela-precos th,
             .tabela-precos td {
                 padding: 9px 10px;
                 font-size: 13px;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .tabela-precos th,
+            .tabela-precos td {
+                padding: 8px 6px;
+                font-size: 12px;
+            }
+
+            .tabela-precos caption {
+                padding: 12px 10px 4px;
             }
         }
 
@@ -353,13 +381,44 @@
                 <tr><td>Tosa higiênica</td><td>R$ 35</td><td>R$ 45</td><td>R$ 55</td></tr>
                 <tr><td>Hidratação e estética</td><td>R$ 50</td><td>R$ 65</td><td>R$ 80</td></tr>
                 <tr><td>Creche (diária)</td><td>R$ 60</td><td>R$ 70</td><td>R$ 80</td></tr>
+                <tr><td>Passeio (diária)</td><td>R$ 60</td><td>R$ 75</td><td>R$ 90</td></tr>
+                <tr>
+                    <td>Hospedagem</td>
+                    <td class="celula-condicao" colspan="3">
+                        Valor combinado com a loja pelo WhatsApp,
+                        conforme as datas e a rotina do pet
+                    </td>
+                </tr>
+                <tr>
+                    <td>Táxi Pet (por trajeto)</td>
+                    <td class="celula-condicao" colspan="3">
+                        R$ 7 inicial + R$ 3 por quilômetro,
+                        com valor mínimo de R$ 15
+                    </td>
+                </tr>
             </tbody>
         </table>
 
         <ul>
-            <li>Consulta veterinária: a partir de R$ 100.</li>
+            <li>
+                Consulta veterinária: vale o valor do veterinário
+                escolhido, mostrado no site ao agendar. Hoje, as
+                consultas começam a partir de R$ 120, que é o menor
+                valor entre os veterinários ativos da loja.
+            </li>
             <li>Vacinação: a partir de R$ 80, conforme a vacina aplicada.</li>
             <li>Adestramento: R$ 100 por sessão, mesmo valor para todos os portes.</li>
+            <li>
+                Hospedagem e creche pedem a vacinação do pet
+                atualizada. A hospedagem é combinada direto com a
+                loja pelo WhatsApp, sem reserva de horário pelo site.
+            </li>
+            <li>
+                No Táxi Pet, você informa a origem e o destino no
+                site, vê a rota e o valor do trajeto e envia o resumo
+                para a loja pelo WhatsApp; a confirmação do
+                transporte é feita pela loja por lá.
+            </li>
         </ul>
         <p>
             Se durante o atendimento a equipe perceber que o porte ou
@@ -369,7 +428,21 @@
 
         <h2>Agendamento e cancelamento</h2>
         <ul>
-            <li>Os agendamentos acontecem de segunda a sábado, das 8h às 18h, nos horários livres mostrados no site.</li>
+            <li>
+                Os serviços são agendados de segunda a sábado, com
+                inícios das 8h às 17h, nos horários livres mostrados
+                no site.
+            </li>
+            <li>
+                A consulta veterinária segue os dias e os horários
+                da grade do veterinário escolhido, mostrados no site
+                ao agendar.
+            </li>
+            <li>
+                A loja funciona de segunda a sábado, das 8h às 18h,
+                sábado incluído. Os inícios de atendimento são das
+                8h às 17h, dentro desse funcionamento.
+            </li>
             <li>Ao agendar, o pedido de horário fica aguardando a confirmação da loja, que avisa você pelo WhatsApp.</li>
             <li>Você pode cancelar ou remarcar sem custo até 2 horas antes do horário marcado, pelo site ou pelo WhatsApp da loja.</li>
             <li>Cancelamentos com menos de 2 horas de antecedência e faltas sem aviso podem limitar novos agendamentos, porque o horário fica reservado para o seu pet.</li>

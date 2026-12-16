@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="pt-BR">
 
@@ -370,7 +369,7 @@
 
                     <h2>Cadastrar novo pet</h2>
 
-                    <form id="petForm">
+                    <form id="petForm" novalidate>
 
                         <!-- Imagem do pet: foto própria ou modelo
                              ilustrado por raça, como na página
@@ -599,6 +598,7 @@
                 <form
                     class="schedule-service-form"
                     id="scheduleServiceForm"
+                    novalidate
                     hidden
                 >
                     <h2>Agendar um serviço</h2>
@@ -813,7 +813,7 @@
 
                     <h2>Agendar consulta</h2>
 
-                    <form id="consultationForm">
+                    <form id="consultationForm" novalidate>
 
                         <label for="consultationVeterinarian">
                             Veterinário da consulta
@@ -886,6 +886,13 @@
                             <p id="consultationDiscount"></p>
 
                             <p id="consultationSummary"></p>
+
+                            <p>
+                                O valor é o do veterinário escolhido.
+                                Sem escolha, mostramos a partir do
+                                menor valor entre os veterinários
+                                ativos da loja.
+                            </p>
 
                             <p>
                                 A loja confirma o agendamento depois
@@ -1187,7 +1194,7 @@
 
                 <h1>Meus dados</h1>
 
-                <form id="personalDataForm">
+                <form id="personalDataForm" novalidate>
 
                     <label for="customerFullName">Nome completo</label>
                     <input
@@ -1508,7 +1515,7 @@
 
                     <h2>Envie sua solicitação</h2>
 
-                    <form id="supportForm">
+                    <form id="supportForm" novalidate>
 
                         <label for="supportSubject">
                             Assunto
@@ -1624,10 +1631,11 @@
 
                     </div>
 
-                    <form id="supportReplyForm">
+                    <form id="supportReplyForm" novalidate>
 
                         <textarea
                             id="supportReply"
+                            aria-label="Sua mensagem"
                             placeholder="Digite sua mensagem..."
                             required
                         ></textarea>
