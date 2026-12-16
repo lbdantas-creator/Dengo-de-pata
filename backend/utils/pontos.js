@@ -1,49 +1,175 @@
 // Pontos do Clube Dengo.
 //
-// Regra anunciada na tela de Pontos do Clube: 1 ponto a cada
-// R$ 1 elegível gasto e 100 pontos equivalem a R$ 10 de desconto.
-// O crédito só nasce quando a loja confirma a compra (transição
-// do pedido para "confirmado"); compra pendente mostra os pontos
-// previstos, mas não soma no saldo. Cancelar uma compra já
-// aprovada estorna exatamente os pontos creditados.
+// Regra da dona: 1 ponto a cada R$ 1 elegível gasto
+// (arredondando para baixo; R$ 377,44 = 377 pontos) e 100
+// pontos equivalem a R$ 10 de desconto — mas o ponto só soma
+// no SALDO quando o atendimento/compra está CONCLUÍDO.
+// Enquanto está confirmado ou em andamento, a pontuação fica
+// PENDENTE: visível em GET /api/pontos (pendentes e
+// pendentes_detalhe), sem somar no saldo. Vale para compra,
+// consulta veterinária e qualquer outro serviço agendado
+// (migração 014).
 //
-// A conta é sobre o total do pedido (o valor gasto, em centavos),
-// arredondando para baixo: R$ 377,44 gera 377 pontos; os centavos
-// abaixo de R$ 1 não geram ponto.
+// Valores:
+// - compra: total do pedido (total_centavos);
+// - consulta veterinária: valor guardado no agendamento
+//   (valor_consulta_centavos, foto do valor do veterinário na
+//   hora de agendar). Consulta sem valor guardado (marcada sem
+//   veterinário ativo) não tem valor calculável e não gera
+//   ponto, nem pendente nem creditado;
+// - demais serviços: o agendamento NÃO guarda valor, então o
+//   preço vem da tabela services na hora de calcular (pendente
+//   e conclusão usam a mesma conta): preco_fixo_centavos
+//   quando existe (inclusive "a partir de", pelo valor
+//   tabelado), senão o preço do porte do pet. Porte pelo peso,
+//   como o site já anuncia: pequeno até 10 kg, médio até 25 kg,
+//   grande acima de 25 kg. Pet sem peso em serviço precificado
+//   por porte (ou porte sem preço na tabela) não tem valor
+//   calculável e não gera ponto. Como o preço é o da tabela no
+//   momento do cálculo, editar o preço de um serviço muda os
+//   pendentes dele e o crédito de quem concluir depois da
+//   edição; crédito já lançado nunca muda.
 //
-// Idempotência: a tabela pontos_movimentos tem índice único
-// parcial (order_id, tipo) para movimentos de pedido, e os
-// INSERTs usam ON CONFLICT DO NOTHING. Repetir a confirmação,
-// avançar o status ou cancelar de novo nunca credita/estorna
-// duas vezes o mesmo pedido. Tudo roda na mesma transação da
-// mudança de status do pedido (routes/pedidos.js): ou o status
-// e os pontos mudam juntos, ou nada muda.
+// Cancelar/recusar antes de concluir não gera movimento: nada
+// foi creditado, o pendente só some. "Concluido" é status
+// final de pedido e de agendamento (não dá para cancelar
+// depois), então não há estorno no fluxo atual; os estornos
+// abaixo espelham um crédito existente se um cancelamento um
+// dia for permitido após o crédito (e cobrem crédito legado da
+// regra antiga, anterior à migração 014).
+//
+// Idempotência: pontos_movimentos tem índices únicos parciais
+// (order_id, tipo) e (appointment_id, tipo), e os INSERTs usam
+// ON CONFLICT DO NOTHING. Repetir a conclusão nunca credita
+// duas vezes. Tudo roda na mesma transação da mudança de
+// status (routes/pedidos.js e routes/admin.js): ou o status e
+// os pontos mudam juntos, ou nada muda.
 
 const PONTOS_POR_REAL = 1;
 const PONTOS_PARA_DESCONTO = 100;
 const DESCONTO_CENTAVOS = 1000; // R$ 10,00
 
-// Status em que a compra já foi aprovada pela loja e os pontos
-// já foram creditados (concluído também, é o fim do fluxo).
-const STATUS_COMPRA_APROVADA = [
+// Pedido ainda não concluído (nem recusado/cancelado): os
+// pontos dele estão pendentes, visíveis sem somar no saldo.
+const STATUS_COMPRA_PONTOS_PENDENTES = [
+    'aguardando_confirmacao',
     'confirmado',
     'preparando',
     'pronto_retirada',
-    'saiu_entrega',
-    'concluido'
+    'saiu_entrega'
 ];
 
-function calcularPontosCompra(totalCentavos) {
-    const total = Number(totalCentavos);
-    if (!Number.isFinite(total) || total <= 0) {
+// Agendamento ainda não concluído (nem cancelado): idem.
+const STATUS_AGENDAMENTO_PONTOS_PENDENTES = [
+    'aguardando_confirmacao',
+    'confirmado'
+];
+
+// Nome canônico da consulta (o mesmo de utils/agendamento.js;
+// o alias antigo já é normalizado para ele ao agendar).
+const SERVICO_CONSULTA_VETERINARIA = 'Consulta veterinária';
+
+function calcularPontosValor(valorCentavos) {
+    const valor = Number(valorCentavos);
+    if (!Number.isFinite(valor) || valor <= 0) {
         return 0;
     }
-    return Math.floor(total / 100) * PONTOS_POR_REAL;
+    return Math.floor(valor / 100) * PONTOS_POR_REAL;
 }
 
-// Credita os pontos da compra aprovada. `client` é a conexão da
-// transação do pedido. Devolve o movimento criado, ou null se o
-// pedido não gera ponto ou o crédito já existia.
+const calcularPontosCompra = calcularPontosValor;
+const calcularPontosConsulta = calcularPontosValor;
+
+// Porte pelo peso do pet, como anunciado no site. Sem peso
+// válido, null (valor por porte não calculável).
+function porteDoPeso(pesoKg) {
+    const peso = Number(pesoKg);
+    if (!Number.isFinite(peso) || peso <= 0) {
+        return null;
+    }
+    if (peso <= 10) {
+        return 'pequeno';
+    }
+    if (peso <= 25) {
+        return 'medio';
+    }
+    return 'grande';
+}
+
+// Valor em centavos de um agendamento, a partir da linha com
+// servico, valor_consulta_centavos, peso_kg do pet e os preços
+// da tabela services (preco_*_centavos, null quando o serviço
+// não está na tabela). Devolve null quando não é calculável.
+function valorAgendamentoCentavos(linha) {
+    if (!linha) {
+        return null;
+    }
+
+    if (linha.servico === SERVICO_CONSULTA_VETERINARIA) {
+        const valor = Number(linha.valor_consulta_centavos);
+        return Number.isFinite(valor) && valor > 0 ? valor : null;
+    }
+
+    if (linha.preco_fixo_centavos !== null &&
+        linha.preco_fixo_centavos !== undefined) {
+        const fixo = Number(linha.preco_fixo_centavos);
+        return Number.isFinite(fixo) && fixo > 0 ? fixo : null;
+    }
+
+    const porte = porteDoPeso(linha.peso_kg);
+    if (!porte) {
+        return null;
+    }
+
+    const preco = Number(linha[`preco_${porte}_centavos`]);
+    return Number.isFinite(preco) && preco > 0 ? preco : null;
+}
+
+// Origem do pendente/crédito de um agendamento, para o
+// contrato de GET /api/pontos.
+function origemAgendamento(servico) {
+    return servico === SERVICO_CONSULTA_VETERINARIA
+        ? 'consulta'
+        : 'servico';
+}
+
+// Descrição do crédito de um serviço concluído: a consulta
+// leva o nome do veterinário quando conhecido; os demais são
+// "<Serviço> concluído".
+function descricaoCreditoServico(servico, veterinarioNome) {
+    if (servico === SERVICO_CONSULTA_VETERINARIA) {
+        return veterinarioNome
+            ? `Consulta veterinária concluída — ${veterinarioNome}`
+            : 'Consulta veterinária concluída';
+    }
+    return `${servico} concluído`;
+}
+
+// Linha de valor de um agendamento (preços da tabela + peso do
+// pet), para creditar na conclusão dentro da transação.
+async function buscarValorAgendamento(client, agendamentoId) {
+    const resultado = await client.query(
+        `SELECT appointments.id, appointments.customer_id,
+                appointments.servico,
+                appointments.valor_consulta_centavos,
+                pets.peso_kg,
+                services.preco_pequeno_centavos,
+                services.preco_medio_centavos,
+                services.preco_grande_centavos,
+                services.preco_fixo_centavos
+         FROM appointments
+         INNER JOIN pets ON pets.id = appointments.pet_id
+         LEFT JOIN services
+            ON services.nome = appointments.servico
+         WHERE appointments.id = $1`,
+        [agendamentoId]
+    );
+    return resultado.rows[0] || null;
+}
+
+// Credita os pontos da compra CONCLUÍDA. `client` é a conexão
+// da transação do pedido. Devolve o movimento criado, ou null
+// se o pedido não gera ponto ou o crédito já existia.
 async function creditarPontosCompra(client, pedido) {
     const pontos = calcularPontosCompra(pedido.total_centavos);
     if (pontos <= 0) {
@@ -61,17 +187,19 @@ async function creditarPontosCompra(client, pedido) {
             pedido.customer_id,
             pedido.id,
             pontos,
-            `Compra aprovada — pedido nº ${pedido.id}`
+            `Compra concluída — pedido nº ${pedido.id}`
         ]
     );
 
     return resultado.rows[0] || null;
 }
 
-// Estorna os pontos de uma compra aprovada que foi cancelada.
-// Só estorna o que foi creditado de verdade (compra aprovada
-// antes da migração 013 sem crédito não gera estorno negativo);
-// o valor é o espelho do crédito, nunca recalculado do total.
+// Estorna os pontos de uma compra creditada que foi cancelada.
+// Só estorna o que foi creditado de verdade; o valor é o
+// espelho do crédito, nunca recalculado do total. No fluxo
+// atual o cancelamento acontece antes da conclusão (sem
+// crédito, nada nasce); a função cobre crédito legado e um
+// eventual cancelar após concluir.
 async function estornarPontosCompra(client, pedido) {
     const resultado = await client.query(
         `INSERT INTO pontos_movimentos
@@ -92,12 +220,87 @@ async function estornarPontosCompra(client, pedido) {
     return resultado.rows[0] || null;
 }
 
+// Credita os pontos de um agendamento CONCLUÍDO pela loja
+// (consulta ou qualquer serviço). `client` é a conexão da
+// transação do agendamento (routes/admin.js). Sem valor
+// calculável, ou gerando menos de 1 ponto, devolve null sem
+// gravar movimento. Devolve o movimento criado, ou null se o
+// crédito já existia.
+async function creditarPontosAgendamento(
+    client, agendamento, veterinarioNome
+) {
+    const linha = await buscarValorAgendamento(client, agendamento.id);
+    const valorCentavos = valorAgendamentoCentavos(linha);
+    const pontos = calcularPontosValor(valorCentavos);
+    if (pontos <= 0) {
+        return null;
+    }
+
+    const resultado = await client.query(
+        `INSERT INTO pontos_movimentos
+            (customer_id, appointment_id, tipo, pontos, descricao)
+         VALUES ($1, $2, 'credito_servico', $3, $4)
+         ON CONFLICT (appointment_id, tipo)
+             WHERE appointment_id IS NOT NULL
+         DO NOTHING
+         RETURNING id, tipo, pontos, descricao, appointment_id,
+                   created_at`,
+        [
+            agendamento.customer_id,
+            agendamento.id,
+            pontos,
+            descricaoCreditoServico(
+                agendamento.servico, veterinarioNome
+            )
+        ]
+    );
+
+    return resultado.rows[0] || null;
+}
+
+// Estorna os pontos de um agendamento creditado, espelhando o
+// crédito. Hoje nenhuma rota chama esta função: "concluido" é
+// status final e não existe cancelar após concluir. Ela fica
+// pronta, junto do tipo 'estorno_servico' da migração 014,
+// para o dia em que essa transição existir.
+async function estornarPontosAgendamento(client, agendamento) {
+    const resultado = await client.query(
+        `INSERT INTO pontos_movimentos
+            (customer_id, appointment_id, tipo, pontos, descricao)
+         SELECT customer_id, appointment_id, 'estorno_servico',
+                -pontos, $2
+         FROM pontos_movimentos
+         WHERE appointment_id = $1 AND tipo = 'credito_servico'
+         ON CONFLICT (appointment_id, tipo)
+             WHERE appointment_id IS NOT NULL
+         DO NOTHING
+         RETURNING id, tipo, pontos, descricao, appointment_id,
+                   created_at`,
+        [
+            agendamento.id,
+            `Estorno do serviço — agendamento nº ${agendamento.id}`
+        ]
+    );
+
+    return resultado.rows[0] || null;
+}
+
 module.exports = {
     PONTOS_POR_REAL,
     PONTOS_PARA_DESCONTO,
     DESCONTO_CENTAVOS,
-    STATUS_COMPRA_APROVADA,
+    STATUS_COMPRA_PONTOS_PENDENTES,
+    STATUS_AGENDAMENTO_PONTOS_PENDENTES,
+    SERVICO_CONSULTA_VETERINARIA,
+    calcularPontosValor,
     calcularPontosCompra,
+    calcularPontosConsulta,
+    porteDoPeso,
+    valorAgendamentoCentavos,
+    origemAgendamento,
+    descricaoCreditoServico,
     creditarPontosCompra,
-    estornarPontosCompra
+    estornarPontosCompra,
+    creditarPontosAgendamento,
+    estornarPontosAgendamento
 };

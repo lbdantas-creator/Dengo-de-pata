@@ -72,7 +72,15 @@ no Clube — mais o carimbo da última mexida do cliente. A
 compra aprovada e estorno de cancelamento, um de cada por
 pedido) e credita as compras já aprovadas antes dela; o número
 012 ficou para as notificações do cliente, e a 013 é
-independente dela:
+independente dela. A `014-pontos-conclusao.sql` (depois da
+013, imediatamente antes de subir o backend novo) muda a
+regra: ponto só soma no saldo ao CONCLUIR — compra, consulta
+e qualquer serviço; antes disso fica pendente visível. Ela
+adiciona `appointment_id` e os tipos de serviço a
+`pontos_movimentos`, reverte o crédito de compras ainda não
+concluídas que a 013 tinha creditado na confirmação (voltam
+a pendentes; compra já concluída não é tocada) e preenche o
+crédito de compras e agendamentos já concluídos:
 
 ```bash
 psql "$DATABASE_URL" -f db/migrations/002-papeis-pets-agendamentos-produtos.sql
@@ -86,6 +94,7 @@ psql "$DATABASE_URL" -f db/migrations/009-veterinarios-modalidade-horarios.sql
 psql "$DATABASE_URL" -f db/migrations/010-servico-foto.sql
 psql "$DATABASE_URL" -f db/migrations/011-preferencias-comunicacao.sql
 psql "$DATABASE_URL" -f db/migrations/013-pontos-clube.sql
+psql "$DATABASE_URL" -f db/migrations/014-pontos-conclusao.sql
 ```
 
 A `012-notificacoes.sql` cria a tabela `notifications`
@@ -376,7 +385,7 @@ a mensagem genérica sem enviar e-mail.
 | `PATCH /api/notificacoes/marcar-todas-lidas` | Marca todas as minhas como lidas: `{ ok: true, nao_lidas: 0 }` |
 | `POST /api/pedidos` | Cria pedido da loja (ver fluxo abaixo); nasce `aguardando_confirmacao` |
 | `GET /api/pedidos` | Meus pedidos, mais recentes primeiro |
-| `GET /api/pontos` | Meus pontos do Clube: `{ pontos: { saldo, pendentes, regra, historico } }`. Regra anunciada no Clube: **1 ponto por R$ 1 do total** da compra aprovada (arredondando para baixo; R$ 377,44 = 377 pontos) e 100 pontos = R$ 10 de desconto. Compra `aguardando_confirmacao` entra só em `pendentes` (não soma); o crédito nasce na confirmação pela equipe, uma única vez por pedido, e cancelar compra aprovada estorna (migração `013`). Só papel `cliente` (dono/funcionário `403`, deslogado `401`) |
+| `GET /api/pontos` | Meus pontos do Clube: `{ pontos: { saldo, pendentes, pendentes_detalhe, regra, historico } }`. Regra da dona: **1 ponto por R$ 1** (arredondando para baixo; R$ 377,44 = 377 pontos) e 100 pontos = R$ 10 de desconto, mas o ponto **só soma no `saldo` quando concluído** — compra concluída (sobre o total), consulta concluída (sobre o valor guardado) e qualquer outro serviço concluído (preço da tabela/porte do pet), uma única vez por pedido/agendamento (migrações `013`/`014`). Antes de concluir, fica em `pendentes`/`pendentes_detalhe` (origem `compra`/`consulta`/`servico`, descrição, pontos e status), sem somar. O histórico traz `pedido_id`/`agendamento_id` conforme a origem. Só papel `cliente` (dono/funcionário `403`, deslogado `401`) |
 | `GET /api/pedidos/:id` | Um pedido meu (de outra pessoa responde `404`) |
 | `PATCH /api/pedidos/:id/cancelar` | Cancela só antes de a loja confirmar; depois, `409` orientando falar com a loja |
 | `GET /api/preferencias-comunicacao` | Minhas preferências de ofertas: `{ preferencias: { ofertas_email, ofertas_whatsapp, atualizado_em } }`. **Opt-in (LGPD): as duas nascem `false`** e `atualizado_em` é `null` até o cliente mexer (migração `011`) |
@@ -439,7 +448,7 @@ automático pelo servidor.
 | Método e rota | Quem | Descrição |
 | --- | --- | --- |
 | `GET /api/admin/agendamentos?status=&data=` | dono e funcionário | Agenda com pet, contato do tutor e veterinário/valor/modalidade da consulta (`veterinario_id`, `veterinario_nome`, `valor_consulta_centavos`, `modalidade_consulta`); `data` é `AAAA-MM-DD` em Salvador |
-| `PATCH /api/admin/agendamentos/:id/status` | dono e funcionário | Muda o status pelas transições válidas (aguardando → confirmado/cancelado; confirmado → concluído/cancelado; concluído/cancelado são finais, tentativa responde `409`) |
+| `PATCH /api/admin/agendamentos/:id/status` | dono e funcionário | Muda o status pelas transições válidas (aguardando → confirmado/cancelado; confirmado → concluído/cancelado; concluído/cancelado são finais, tentativa responde `409`). Concluir qualquer serviço (consulta ou outro) credita os pontos do Clube na mesma transação (migração `014`); antes de concluir, os pontos ficam só pendentes |
 | `POST /api/produtos` | dono e funcionário | Cadastra produto/variação (ver modelo abaixo) |
 | `PATCH /api/produtos/:id` | dono e funcionário | Edita produto/variação |
 | `GET /api/admin/funcionarios` | só dono | Lista funcionários (ativos e inativos) |

@@ -10,9 +10,13 @@
 //   é baixado e o pedido continua aguardando;
 // - recusar não mexe no estoque. Cancelar um pedido já confirmado (ou
 //   além) devolve o estoque, também uma única vez;
-// - pontos do Clube: confirmar credita 1 ponto por R$ 1 do total
-//   (utils/pontos.js, migração 013) na mesma transação; compra
-//   pendente não soma, e cancelar compra aprovada estorna;
+// - pontos do Clube: só a compra CONCLUÍDA soma no saldo
+//   (1 ponto por R$ 1 do total, creditado na mesma transação da
+//   conclusão — utils/pontos.js, migrações 013/014). Antes
+//   disso (aguardando, confirmado, preparando, pronto, saiu
+//   para entrega) os pontos ficam pendentes visíveis, sem
+//   somar; recusar/cancelar antes de concluir não gera
+//   movimento;
 // - pagamento nesta fase é combinado: Pix após a loja confirmar ou
 //   pagar na retirada. Não há cobrança online nem Pix automático.
 //
@@ -28,7 +32,7 @@ const { rateLimit } = require('express-rate-limit');
 const { verificarOrigem } = require('../middleware/origem');
 const { exigirPapel, PAPEIS_EQUIPE } = require('../middleware/papel');
 const {
-    STATUS_COMPRA_APROVADA,
+    STATUS_COMPRA_PONTOS_PENDENTES,
     calcularPontosCompra,
     creditarPontosCompra,
     estornarPontosCompra
@@ -93,6 +97,19 @@ const COLUNAS_ITEM = `
     preco_unitario_centavos, quantidade
 `;
 
+function estadoPontosPedido(linha) {
+    if (calcularPontosCompra(linha.total_centavos) <= 0) {
+        return 'sem_pontos';
+    }
+    if (linha.status === 'concluido') {
+        return 'creditado';
+    }
+    if (STATUS_COMPRA_PONTOS_PENDENTES.includes(linha.status)) {
+        return 'pendente';
+    }
+    return 'sem_pontos';
+}
+
 // Monta o pedido no formato da API, a partir da linha do banco e dos
 // itens (snapshot do momento da compra).
 function montarPedido(linha, itens) {
@@ -112,11 +129,14 @@ function montarPedido(linha, itens) {
                 : Number(linha.distancia_entrega_km),
         total_centavos: linha.total_centavos,
         // Pontos do Clube desta compra (1 por R$ 1 do total,
-        // arredondando para baixo): previstos enquanto aguarda
-        // confirmação, creditados de verdade a partir de
-        // "confirmado" e estornados se a compra aprovada for
-        // cancelada. O saldo real vem de GET /api/pontos.
+        // arredondando para baixo). pontos_estado diz onde eles
+        // estão: "pendente" enquanto o pedido não conclui
+        // (visível, sem somar no saldo), "creditado" com o
+        // pedido concluído e "sem_pontos" em recusado/cancelado
+        // ou total que não gera ponto. O saldo real vem de
+        // GET /api/pontos.
         pontos_previstos: calcularPontosCompra(linha.total_centavos),
+        pontos_estado: estadoPontosPedido(linha),
         endereco: linha.recebimento === 'entrega'
             ? {
                 cep: linha.endereco_cep,
@@ -983,15 +1003,16 @@ function criarRotasAdminPedidos({ pool, exigirAutenticacao }) {
                     });
                 }
 
-                // Pontos do Clube, na mesma transação: confirmar
-                // credita uma única vez (índice único por pedido);
-                // cancelar compra já aprovada estorna o crédito.
-                // Recusar ou cancelar compra ainda pendente não
-                // mexe em pontos, porque nada foi creditado.
-                if (novoStatus === 'confirmado') {
+                // Pontos do Clube, na mesma transação: só a
+                // conclusão credita, uma única vez (índice único
+                // por pedido). Confirmar e avançar o pedido só
+                // mantêm os pontos pendentes. Cancelar antes de
+                // concluir não tem o que estornar (o estorno só
+                // espelha um crédito existente, ex.: legado da
+                // regra antiga); recusar não mexe em pontos.
+                if (novoStatus === 'concluido') {
                     await creditarPontosCompra(client, pedido);
-                } else if (novoStatus === 'cancelado' &&
-                    STATUS_COMPRA_APROVADA.includes(statusAtual)) {
+                } else if (novoStatus === 'cancelado') {
                     await estornarPontosCompra(client, pedido);
                 }
 

@@ -611,6 +611,63 @@ class PoolFake {
         }
 
         // ---------- agendamentos ----------
+        // Valor do agendamento para os pontos (migração 014):
+        // preços da tabela services + peso do pet + nome do
+        // veterinário. Serve para o crédito na conclusão (por
+        // id) e para os pendentes de GET /api/pontos (por
+        // cliente e status ainda não concluídos).
+        if (consulta.includes('LEFT JOIN services')) {
+            const montarLinha = item => {
+                const pet = this.pets.find(
+                    p => mesmoId(p.id, item.pet_id));
+                const servico = this.servicos.find(
+                    sv => sv.nome === item.servico);
+                const veterinario = this.veterinarios.find(
+                    v => mesmoId(v.id, item.veterinario_id));
+                return {
+                    id: item.id,
+                    customer_id: item.customer_id,
+                    servico: item.servico,
+                    status: item.status,
+                    valor_consulta_centavos:
+                        item.valor_consulta_centavos ?? null,
+                    veterinario_nome: veterinario
+                        ? veterinario.nome : null,
+                    peso_kg: pet ? pet.peso_kg ?? null : null,
+                    preco_pequeno_centavos: servico
+                        ? servico.preco_pequeno_centavos ?? null
+                        : null,
+                    preco_medio_centavos: servico
+                        ? servico.preco_medio_centavos ?? null
+                        : null,
+                    preco_grande_centavos: servico
+                        ? servico.preco_grande_centavos ?? null
+                        : null,
+                    preco_fixo_centavos: servico
+                        ? servico.preco_fixo_centavos ?? null
+                        : null
+                };
+            };
+
+            if (consulta.includes('appointments.customer_id = $1')) {
+                const [customer_id, statusPendentes] = params;
+                const rows = this.agendamentos
+                    .filter(item =>
+                        mesmoId(item.customer_id, customer_id) &&
+                        statusPendentes.includes(item.status))
+                    .sort((a, b) =>
+                        new Date(a.data_hora) - new Date(b.data_hora) ||
+                        Number(a.id) - Number(b.id))
+                    .map(montarLinha);
+                return { rows };
+            }
+
+            const [id] = params;
+            const item = this.agendamentos.find(
+                agendamento => mesmoId(agendamento.id, id));
+            return { rows: item ? [montarLinha(item)] : [] };
+        }
+
         // Disponibilidade pública do dia (só horários ocupados):
         // por veterinário, quando ele foi escolhido na consulta;
         // senão, por serviço, como sempre.
@@ -931,6 +988,7 @@ class PoolFake {
                 id: this.novoId('pontosMovimentos'),
                 customer_id,
                 order_id,
+                appointment_id: null,
                 tipo: 'credito_compra',
                 pontos,
                 descricao,
@@ -958,7 +1016,65 @@ class PoolFake {
                 id: this.novoId('pontosMovimentos'),
                 customer_id: credito.customer_id,
                 order_id: credito.order_id,
+                appointment_id: null,
                 tipo: 'estorno_cancelamento',
+                pontos: -credito.pontos,
+                descricao,
+                created_at: new Date()
+            };
+            this.pontosMovimentos.push(movimento);
+            return { rows: [{ ...movimento }] };
+        }
+
+        // Crédito do serviço concluído (migração
+        // 014): ON CONFLICT DO NOTHING imita o índice único
+        // (appointment_id, tipo) — concluir de novo não duplica.
+        if (consulta.startsWith('INSERT INTO pontos_movimentos') &&
+            consulta.includes("VALUES ($1, $2, 'credito_servico'")) {
+            const [customer_id, appointment_id, pontos, descricao] =
+                params;
+            const existente = this.pontosMovimentos.find(movimento =>
+                mesmoId(movimento.appointment_id, appointment_id) &&
+                movimento.tipo === 'credito_servico');
+            if (existente) {
+                return { rows: [] };
+            }
+            const movimento = {
+                id: this.novoId('pontosMovimentos'),
+                customer_id,
+                order_id: null,
+                appointment_id,
+                tipo: 'credito_servico',
+                pontos,
+                descricao,
+                created_at: new Date()
+            };
+            this.pontosMovimentos.push(movimento);
+            return { rows: [{ ...movimento }] };
+        }
+
+        // Estorno de serviço: INSERT ... SELECT espelha o
+        // crédito do agendamento; sem crédito (ou com estorno já
+        // feito), nada nasce. Nenhuma rota chama hoje (concluído
+        // é status final); o falso acompanha utils/pontos.js.
+        if (consulta.startsWith('INSERT INTO pontos_movimentos') &&
+            consulta.includes("'estorno_servico'")) {
+            const [appointment_id, descricao] = params;
+            const credito = this.pontosMovimentos.find(movimento =>
+                mesmoId(movimento.appointment_id, appointment_id) &&
+                movimento.tipo === 'credito_servico');
+            const jaEstornado = this.pontosMovimentos.some(movimento =>
+                mesmoId(movimento.appointment_id, appointment_id) &&
+                movimento.tipo === 'estorno_servico');
+            if (!credito || jaEstornado) {
+                return { rows: [] };
+            }
+            const movimento = {
+                id: this.novoId('pontosMovimentos'),
+                customer_id: credito.customer_id,
+                order_id: null,
+                appointment_id: credito.appointment_id,
+                tipo: 'estorno_servico',
                 pontos: -credito.pontos,
                 descricao,
                 created_at: new Date()
@@ -990,14 +1106,18 @@ class PoolFake {
             return { rows };
         }
 
-        // Compras pendentes para os pontos previstos (não somam).
-        if (consulta.startsWith('SELECT total_centavos FROM orders')) {
-            const [customer_id] = params;
+        // Compras não concluídas: pontos pendentes (não somam
+        // no saldo até concluir — migração 014).
+        if (consulta.startsWith(
+            'SELECT id, status, total_centavos FROM orders')) {
+            const [customer_id, statusPendentes] = params;
             const rows = this.pedidos
                 .filter(pedido =>
                     mesmoId(pedido.customer_id, customer_id) &&
-                    pedido.status === 'aguardando_confirmacao')
+                    statusPendentes.includes(pedido.status))
                 .map(pedido => ({
+                    id: pedido.id,
+                    status: pedido.status,
                     total_centavos: pedido.total_centavos
                 }));
             return { rows };
