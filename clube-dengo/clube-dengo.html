@@ -388,6 +388,74 @@
 
                     <form id="petForm">
 
+                        <!-- Imagem do pet: foto própria ou modelo
+                             ilustrado por raça, como na página
+                             principal (Meus pets). -->
+                        <div class="foto-pet-clube">
+                            <div
+                                class="previa-pet-clube"
+                                id="petPhotoPreview"
+                                aria-hidden="true"
+                            ></div>
+                            <div class="acoes-foto-pet-clube">
+                                <p class="titulo-foto-pet-clube">Imagem do pet</p>
+                                <p class="ajuda-foto-pet-clube">
+                                    Carregue a foto do seu pet ou escolha um
+                                    modelo ilustrado pela raça. A foto real
+                                    aparece no lugar do modelo.
+                                </p>
+                                <div class="botoes-foto-pet-clube">
+                                    <button
+                                        type="button"
+                                        id="uploadPetPhotoButton"
+                                    >
+                                        Carregar foto do pet
+                                    </button>
+                                    <button
+                                        type="button"
+                                        id="removePetPhotoButton"
+                                        hidden
+                                    >
+                                        Remover foto
+                                    </button>
+                                    <button
+                                        type="button"
+                                        id="removePetModelButton"
+                                        hidden
+                                    >
+                                        Sem modelo
+                                    </button>
+                                </div>
+                                <input
+                                    type="file"
+                                    id="petPhotoFile"
+                                    accept="image/jpeg,image/png,image/webp"
+                                    hidden
+                                >
+                                <p
+                                    class="erro-foto-pet-clube"
+                                    id="petPhotoError"
+                                    role="alert"
+                                    hidden
+                                ></p>
+                            </div>
+                        </div>
+
+                        <div class="modelos-pet-clube">
+                            <span
+                                class="rotulo-modelos-pet-clube"
+                                id="petModelsLabel"
+                            >
+                                Ou escolha um modelo por raça
+                            </span>
+                            <div
+                                class="grade-modelos-pet-clube"
+                                id="petModelGrid"
+                                role="listbox"
+                                aria-labelledby="petModelsLabel"
+                            ></div>
+                        </div>
+
                         <label for="petName">Nome do pet</label>
                         <input
                             type="text"

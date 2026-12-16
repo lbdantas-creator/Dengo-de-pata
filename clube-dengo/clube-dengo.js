@@ -725,6 +725,208 @@ function svgModeloPet(modelo) {
 }
 
 
+/* Patinha exibida quando não há foto nem modelo, igual à
+   página principal. */
+function svgPatinhaPet() {
+    const svg = elementoSvg('svg', {
+        viewBox: '0 0 100 100', role: 'img', 'aria-label': 'Sem foto'
+    });
+    svg.appendChild(elementoSvg('rect', {
+        width: 100, height: 100, fill: '#eeeade'
+    }));
+    const cor = '#465f4e';
+    svg.append(
+        elementoSvg('ellipse', { cx: 50, cy: 64, rx: 17, ry: 13, fill: cor }),
+        elementoSvg('circle', { cx: 28, cy: 46, r: 7, fill: cor }),
+        elementoSvg('circle', { cx: 42, cy: 36, r: 7.5, fill: cor }),
+        elementoSvg('circle', { cx: 58, cy: 36, r: 7.5, fill: cor }),
+        elementoSvg('circle', { cx: 72, cy: 46, r: 7, fill: cor })
+    );
+    return svg;
+}
+
+function fotoPetValida(valor) {
+    return typeof valor === 'string' &&
+        /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(valor);
+}
+
+/* Redimensiona/comprime a foto no navegador antes de enviar,
+   igual à página principal: lado maior ~512px, JPEG, até
+   caber no limite que o backend aceita (~400KB). */
+async function comprimirFotoPet(arquivo) {
+    const bitmap = await createImageBitmap(arquivo);
+    let lado = 512;
+    let qualidade = 0.82;
+    let dataUrl = '';
+
+    for (let tentativa = 0; tentativa < 6; tentativa++) {
+        const escala = Math.min(1, lado / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(bitmap.width * escala));
+        canvas.height = Math.max(1, Math.round(bitmap.height * escala));
+        canvas.getContext('2d').drawImage(
+            bitmap, 0, 0, canvas.width, canvas.height);
+        dataUrl = canvas.toDataURL('image/jpeg', qualidade);
+        if (dataUrl.length <= 380 * 1024) break;
+        lado = Math.round(lado * 0.75);
+        qualidade = Math.max(0.5, qualidade - 0.12);
+    }
+    if (bitmap.close) bitmap.close();
+    if (dataUrl.length > 400 * 1024) {
+        throw new Error('foto grande demais');
+    }
+    return dataUrl;
+}
+
+/* Imagem escolhida no formulário de cadastro do clube:
+   foto real (data URL comprimida) e/ou modelo por raça.
+   A foto tem prioridade na prévia, como na página principal. */
+let fotoPetClube = null;
+let modeloPetClube = null;
+let racaSugeridaPetClube = null;
+
+function mostrarErroFotoPetClube(mensagem) {
+    const erro = document.getElementById('petPhotoError');
+    if (!erro) return;
+    erro.textContent = mensagem || '';
+    erro.hidden = !mensagem;
+}
+
+function atualizarImagemPetClube() {
+    const previa = document.getElementById('petPhotoPreview');
+    if (previa) {
+        previa.replaceChildren();
+        if (fotoPetValida(fotoPetClube)) {
+            const imagem = document.createElement('img');
+            imagem.src = fotoPetClube;
+            imagem.alt = 'Foto do pet';
+            previa.appendChild(imagem);
+        } else if (modeloPetPorId(modeloPetClube)) {
+            previa.appendChild(
+                svgModeloPet(modeloPetPorId(modeloPetClube)));
+        } else {
+            previa.appendChild(svgPatinhaPet());
+        }
+    }
+
+    const removerFoto = document.getElementById('removePetPhotoButton');
+    if (removerFoto) removerFoto.hidden = !fotoPetClube;
+    const semModelo = document.getElementById('removePetModelButton');
+    if (semModelo) semModelo.hidden = !modeloPetClube;
+    const carregar = document.getElementById('uploadPetPhotoButton');
+    if (carregar) {
+        carregar.textContent = fotoPetClube
+            ? 'Trocar foto do pet' : 'Carregar foto do pet';
+    }
+
+    /* Grade filtrada pela espécie escolhida (Outro ou sem
+       espécie: todos os 24 modelos), como na página principal. */
+    const grade = document.getElementById('petModelGrid');
+    if (!grade) return;
+    const especie = document.getElementById('petSpecies')?.value || '';
+    const modelos = MODELOS_PET.filter(modelo =>
+        !especie || especie === 'Outro' || modelo.especie === especie);
+
+    grade.replaceChildren();
+    modelos.forEach(modelo => {
+        const botao = document.createElement('button');
+        botao.type = 'button';
+        botao.className = 'modelo-pet-clube' +
+            (modeloPetClube === modelo.id ? ' selecionado' : '');
+        botao.dataset.modeloId = modelo.id;
+        botao.setAttribute('role', 'option');
+        botao.setAttribute('aria-selected',
+            String(modeloPetClube === modelo.id));
+        botao.appendChild(svgModeloPet(modelo));
+        const rotulo = document.createElement('span');
+        rotulo.textContent = modelo.raca;
+        botao.appendChild(rotulo);
+        botao.addEventListener('click', () => {
+            modeloPetClube = modelo.id;
+            /* Sugere a raça do modelo (editável): preenche se
+               estiver vazia ou se ainda for a sugestão anterior,
+               sem apagar raça digitada à mão. */
+            const campoRaca = document.getElementById('petBreed');
+            if (campoRaca &&
+                (!campoRaca.value.trim() ||
+                 campoRaca.value.trim() === racaSugeridaPetClube)) {
+                campoRaca.value = modelo.raca;
+                racaSugeridaPetClube = modelo.raca;
+            }
+            atualizarImagemPetClube();
+        });
+        grade.appendChild(botao);
+    });
+}
+
+function limparImagemPetClube() {
+    fotoPetClube = null;
+    modeloPetClube = null;
+    racaSugeridaPetClube = null;
+    mostrarErroFotoPetClube('');
+    atualizarImagemPetClube();
+}
+
+(function ligarControlesFotoPetClube() {
+    const arquivo = document.getElementById('petPhotoFile');
+    const carregar = document.getElementById('uploadPetPhotoButton');
+    const removerFoto = document.getElementById('removePetPhotoButton');
+    const semModelo = document.getElementById('removePetModelButton');
+    const especie = document.getElementById('petSpecies');
+
+    if (carregar && arquivo) {
+        carregar.addEventListener('click', () => arquivo.click());
+        arquivo.addEventListener('change', async () => {
+            const escolhido = arquivo.files && arquivo.files[0];
+            arquivo.value = '';
+            if (!escolhido) return;
+            mostrarErroFotoPetClube('');
+            try {
+                fotoPetClube = await comprimirFotoPet(escolhido);
+                atualizarImagemPetClube();
+            } catch (erro) {
+                console.error('Erro ao preparar foto do pet:', erro);
+                mostrarErroFotoPetClube(
+                    'Não foi possível usar esta foto. Tente outra ' +
+                    'imagem JPEG, PNG ou WebP — o restante do ' +
+                    'formulário continua preenchido.');
+            }
+        });
+    }
+    if (removerFoto) {
+        removerFoto.addEventListener('click', () => {
+            fotoPetClube = null;
+            atualizarImagemPetClube();
+        });
+    }
+    if (semModelo) {
+        semModelo.addEventListener('click', () => {
+            modeloPetClube = null;
+            atualizarImagemPetClube();
+        });
+    }
+    if (especie) {
+        especie.addEventListener('change', () => {
+            /* Modelo de outra espécie não vale para a nova. */
+            const modelo = modeloPetPorId(modeloPetClube);
+            if (modelo && especie.value &&
+                especie.value !== 'Outro' &&
+                modelo.especie !== especie.value) {
+                modeloPetClube = null;
+                const campoRaca = document.getElementById('petBreed');
+                if (campoRaca &&
+                    campoRaca.value.trim() === racaSugeridaPetClube) {
+                    campoRaca.value = '';
+                    racaSugeridaPetClube = null;
+                }
+            }
+            atualizarImagemPetClube();
+        });
+    }
+    atualizarImagemPetClube();
+})();
+
+
 function nomeExibicaoClube(nome) {
     return String(nome || '').trim().toLocaleLowerCase('pt-BR')
         .split(/\s+/).filter(Boolean).map((parte, i) =>
@@ -774,6 +976,9 @@ function openPetForm() {
     // Torna o formulário visível.
     petFormContainer.hidden = false;
 
+    // Prévia e grade de modelos sempre atualizadas ao abrir.
+    atualizarImagemPetClube();
+
     // Rola a página até o formulário para facilitar o preenchimento.
     petFormContainer.scrollIntoView({
         behavior: "smooth",
@@ -809,6 +1014,7 @@ function closePetForm() {
     if (petForm) {
         petForm.reset();
     }
+    limparImagemPetClube();
 }
 
 
@@ -1112,7 +1318,10 @@ if (petForm) {
             sexo: String(formData.get("petSex") || "") || null,
             data_nascimento: String(formData.get("petBirth") || "") || null,
             peso_kg: formData.get("petWeight") ? Number(formData.get("petWeight")) : null,
-            informacoes_saude: String(formData.get("petHealth") || "").trim() || null
+            informacoes_saude: String(formData.get("petHealth") || "").trim() || null,
+            foto_url: fotoPetValida(fotoPetClube) ? fotoPetClube : null,
+            avatar_modelo: modeloPetPorId(modeloPetClube)
+                ? modeloPetClube : null
         };
         if (!corpo.nome || !corpo.especie) { alert("Preencha o nome e a espécie do pet."); return; }
         try {
