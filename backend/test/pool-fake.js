@@ -335,6 +335,19 @@ class PoolFake {
         }
 
         // ---------- agendamentos ----------
+        // Disponibilidade pública do dia (só horários ocupados).
+        if (consulta.startsWith('SELECT data_hora FROM appointments')) {
+            const [servico, inicio, fim] = params;
+            const rows = this.agendamentos
+                .filter(item =>
+                    item.servico === servico &&
+                    item.status !== 'cancelado' &&
+                    new Date(item.data_hora) >= new Date(inicio) &&
+                    new Date(item.data_hora) < new Date(fim))
+                .map(item => ({ data_hora: item.data_hora }));
+            return { rows };
+        }
+
         if (consulta.startsWith('SELECT id FROM appointments')) {
             const [servico, data_hora] = params;
             const conflito = this.agendamentos.find(item =>

@@ -148,6 +148,7 @@ erro lista apenas os nomes das variáveis faltantes.
 | `GET /api/pets/:id` | Um pet meu (de outra pessoa responde `404`) |
 | `PATCH /api/pets/:id` | Edita um pet meu |
 | `DELETE /api/pets/:id` | Arquiva o pet (não apaga o histórico) |
+| `GET /api/agendamentos/disponibilidade?servico=&data=AAAA-MM-DD` | Público: inícios 08:00–17:00 (seg–sáb, America/Bahia) com `ocupado` por serviço; domingo devolve lista vazia com aviso; sem dados de clientes/pets |
 | `POST /api/agendamentos` | Agenda (`pet_id`, `servico`, `data_hora` ISO, `observacoes`); nasce `aguardando_confirmacao` |
 | `GET /api/agendamentos` | Meus agendamentos (filtro opcional `?status=`) |
 | `PATCH /api/agendamentos/:id/cancelar` | Cancela até 2 horas antes |

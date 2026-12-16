@@ -567,3 +567,142 @@ test('Banho e Tosa são agendáveis, mantendo os demais e o alias', async (t) =>
     assert.equal(resposta.status, 201);
     assert.equal((await resposta.json()).agendamento.servico, 'Banho');
 });
+
+// ---------- disponibilidade de horários ----------
+
+// Próxima data (AAAA-MM-DD em Salvador) com o dia da semana pedido
+// (0 = domingo), pelo menos 3 dias à frente.
+function proximaDataSemana(diaSemana) {
+    for (let dias = 3; dias < 30; dias++) {
+        const candidato = new Date(Date.now() + dias * 86400000);
+        const partes = Object.fromEntries(
+            new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'America/Bahia',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                weekday: 'short'
+            }).formatToParts(candidato)
+                .map(parte => [parte.type, parte.value])
+        );
+        const numero = {
+            Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6
+        }[partes.weekday];
+
+        if (numero === diaSemana) {
+            return `${partes.year}-${partes.month}-${partes.day}`;
+        }
+    }
+
+    throw new Error('data não encontrada');
+}
+
+async function consultarDisponibilidade(base, servico, data) {
+    const resposta = await get(base,
+        '/api/agendamentos/disponibilidade' +
+        `?servico=${encodeURIComponent(servico)}&data=${data}`);
+    return { status: resposta.status, corpo: await resposta.json() };
+}
+
+test('disponibilidade pública mostra horários livres e ocupados por serviço', async (t) => {
+    const pool = new PoolFake();
+    semearConta(pool, { nome: 'Ana', email: 'ana@exemplo.com' });
+    semearConta(pool, { nome: 'Bia', email: 'bia@exemplo.com' });
+    const { base } = await iniciarApi(t, pool);
+    const cookieAna = await login(base, 'ana@exemplo.com');
+    const cookieBia = await login(base, 'bia@exemplo.com');
+    const data = proximaDataSemana(1);
+
+    async function criarPet(cookie, nome) {
+        const resposta = await post(base, '/api/pets', {
+            nome, especie: 'Cachorro'
+        }, cookie);
+        assert.equal(resposta.status, 201);
+        return (await resposta.json()).pet;
+    }
+
+    // Sem login e sem agendamentos: 08:00–17:00, tudo livre.
+    const livre = await consultarDisponibilidade(base, 'Banho e tosa', data);
+    assert.equal(livre.status, 200);
+    assert.equal(livre.corpo.horarios.length, 10);
+    assert.equal(livre.corpo.horarios[0].horario, '08:00');
+    assert.equal(livre.corpo.horarios[9].horario, '17:00');
+    assert.ok(livre.corpo.horarios.every(item => item.ocupado === false));
+
+    // Ana agenda Banho e tosa às 10:00; o horário passa a ocupado.
+    const petAna = await criarPet(cookieAna, 'Thor');
+    const criado = await post(base, '/api/agendamentos', {
+        pet_id: petAna.id,
+        servico: 'Banho e tosa',
+        data_hora: `${data}T10:00:00`
+    }, cookieAna);
+    assert.equal(criado.status, 201);
+    const agendamento = (await criado.json()).agendamento;
+
+    const ocupado = await consultarDisponibilidade(
+        base, 'Banho e tosa', data
+    );
+    const dez = ocupado.corpo.horarios.find(i => i.horario === '10:00');
+    const onze = ocupado.corpo.horarios.find(i => i.horario === '11:00');
+    assert.equal(dez.ocupado, true);
+    assert.equal(onze.ocupado, false);
+    // Nenhum dado de cliente/pet vaza na resposta pública.
+    assert.equal(JSON.stringify(ocupado.corpo).includes('Thor'), false);
+    assert.equal(JSON.stringify(ocupado.corpo).includes('ana@'), false);
+
+    // Outro serviço no mesmo horário continua livre.
+    const outro = await consultarDisponibilidade(base, 'Vacinação', data);
+    assert.equal(
+        outro.corpo.horarios.find(i => i.horario === '10:00').ocupado,
+        false
+    );
+
+    // Bia agenda Vacinação às 10:00 sem choque com o Banho e tosa.
+    const petBia = await criarPet(cookieBia, 'Mel');
+    const criadoBia = await post(base, '/api/agendamentos', {
+        pet_id: petBia.id,
+        servico: 'Vacinação',
+        data_hora: `${data}T10:00:00`
+    }, cookieBia);
+    assert.equal(criadoBia.status, 201);
+
+    // Cancelar libera o horário de novo.
+    const cancelar = await patch(
+        base, `/api/agendamentos/${agendamento.id}/cancelar`, {}, cookieAna
+    );
+    assert.equal(cancelar.status, 200);
+
+    const liberado = await consultarDisponibilidade(
+        base, 'Banho e tosa', data
+    );
+    assert.equal(
+        liberado.corpo.horarios.find(i => i.horario === '10:00').ocupado,
+        false
+    );
+});
+
+test('disponibilidade: domingo sem horários e validações', async (t) => {
+    const { base } = await iniciarApi(t, new PoolFake());
+
+    const domingo = await consultarDisponibilidade(
+        base, 'Banho', proximaDataSemana(0)
+    );
+    assert.equal(domingo.status, 200);
+    assert.deepEqual(domingo.corpo.horarios, []);
+    assert.match(domingo.corpo.aviso, /domingos/);
+
+    const servicoInvalido = await consultarDisponibilidade(
+        base, 'Táxi pet', proximaDataSemana(1)
+    );
+    assert.equal(servicoInvalido.status, 400);
+
+    const dataInvalida = await consultarDisponibilidade(
+        base, 'Banho', '2026-02-31'
+    );
+    assert.equal(dataInvalida.status, 400);
+
+    const semData = await get(
+        base, '/api/agendamentos/disponibilidade?servico=Banho'
+    );
+    assert.equal(semData.status, 400);
+});

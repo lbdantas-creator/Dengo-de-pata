@@ -21,7 +21,9 @@ const {
     STATUS_AGENDAMENTO,
     PRAZO_CANCELAMENTO_MS,
     normalizarServico,
-    validarHorarioAgendamento
+    validarHorarioAgendamento,
+    limitesDoDia,
+    horariosDoDia
 } = require('../utils/agendamento');
 
 const COLUNAS_AGENDAMENTO = `
@@ -37,6 +39,90 @@ const COLUNAS_AGENDAMENTO = `
 
 function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
     const router = express.Router();
+
+    const limitarDisponibilidade = rateLimit({
+        windowMs: 15 * 60 * 1000,
+        limit: 120,
+        standardHeaders: 'draft-8',
+        legacyHeaders: false,
+        message: {
+            mensagem: 'Muitas consultas de horários. Aguarde um pouco.'
+        }
+    });
+
+    // DISPONIBILIDADE DO DIA (público, sem dados de clientes/pets)
+    //
+    // Mostra os inícios de hora em hora de segunda a sábado, marcando
+    // como ocupado o horário que já tem agendamento ativo do mesmo
+    // serviço — assim o cliente vê o horário ocupado antes de tentar,
+    // e não só recebe o erro ao confirmar. Horário que já passou
+    // também vem ocupado. Domingo devolve lista vazia com aviso.
+    router.get('/disponibilidade', limitarDisponibilidade,
+        async (req, res) => {
+            const servico = normalizarServico(req.query.servico);
+            const data = typeof req.query.data === 'string'
+                ? req.query.data.trim()
+                : '';
+            const limites = limitesDoDia(data);
+            const horarios = horariosDoDia(data);
+
+            if (!servico) {
+                return res.status(400).json({
+                    mensagem: 'Escolha um serviço válido.'
+                });
+            }
+
+            if (!limites || !horarios) {
+                return res.status(400).json({
+                    mensagem: 'Informe uma data válida (AAAA-MM-DD).'
+                });
+            }
+
+            if (horarios.length === 0) {
+                return res.status(200).json({
+                    servico,
+                    data,
+                    horarios: [],
+                    aviso: 'Não atendemos aos domingos. ' +
+                        'Escolha de segunda a sábado.'
+                });
+            }
+
+            try {
+                const resultado = await pool.query(
+                    `SELECT data_hora FROM appointments
+                     WHERE servico = $1
+                       AND data_hora >= $2
+                       AND data_hora < $3
+                       AND status <> 'cancelado'`,
+                    [servico, limites.inicio, limites.fim]
+                );
+
+                const ocupados = new Set(resultado.rows.map(linha =>
+                    new Date(linha.data_hora).getTime()
+                ));
+                const agora = Date.now();
+
+                return res.status(200).json({
+                    servico,
+                    data,
+                    horarios: horarios.map(item => ({
+                        horario: item.horario,
+                        ocupado: ocupados.has(item.instante.getTime()) ||
+                            item.instante.getTime() <= agora
+                    }))
+                });
+
+            } catch (erro) {
+                console.error(
+                    'Erro ao consultar disponibilidade:', erro.message
+                );
+
+                return res.status(500).json({
+                    mensagem: 'Não foi possível consultar os horários.'
+                });
+            }
+        });
 
     // Só clientes agendam por aqui. A equipe gerencia pela área dela.
     router.use(exigirAutenticacao, exigirPapel('cliente'));
