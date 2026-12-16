@@ -188,7 +188,7 @@ if (listaServicos && destaqueServico) {
                         href="#contato"
                         aria-label="Consultar ${servico.nome}"
                         title="Consultar serviço"
-                    >↗</a>
+                    ><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg></a>
                 </footer>
             </div>
         `;
@@ -212,7 +212,7 @@ if (listaServicos && destaqueServico) {
 
             <span>${servico.nome}</span>
 
-            <span class="seta-servico" aria-hidden="true">↗</span>
+            <span class="seta-servico" aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg></span>
         `;
 
         botao.addEventListener('click', () => {
@@ -2501,9 +2501,9 @@ function mostrarResumoAgendamento() {
     preencherLinhasResumo(informacoesResumo, obterDadosAgendamento());
 
     const direto = servicoDiretoAgendamento();
-    botaoConfirmarAgendamento.textContent = direto
-        ? 'Enviar para a loja no WhatsApp →'
-        : 'Confirmar agendamento →';
+    botaoConfirmarAgendamento.innerHTML = direto
+        ? 'Enviar para a loja no WhatsApp <svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12h15"/><path d="M13 6l6 6-6 6"/></svg>'
+        : 'Confirmar agendamento <svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12h15"/><path d="M13 6l6 6-6 6"/></svg>';
     const avisoResumo =
         document.querySelector('#aviso-resumo-agendamento');
     if (avisoResumo) {
@@ -2938,7 +2938,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             <button type="submit" class="botao-cadastro-clube">
                 Entrar na minha conta
-                <span aria-hidden="true">↗</span>
+                <span aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg></span>
             </button>
         `;
 

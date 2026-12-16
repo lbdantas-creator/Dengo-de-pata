@@ -865,3 +865,27 @@ body[data-area="funcionario"] .selo-perfil {
 
     .avatar-pet { width: 44px; height: 44px; }
 }
+
+/* Ícones de interface em SVG próprio: não viram emoji no celular. */
+.icone-svg {
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    flex: none;
+    vertical-align: -0.12em;
+}
+.seta-servico .icone-svg,
+.botao-redondo .icone-svg {
+    width: 1.05em;
+    height: 1.05em;
+}
+.benefit-icon .icone-svg,
+.premium-modal-icon .icone-svg {
+    width: 1.15em;
+    height: 1.15em;
+}
+.estrelas .icone-svg {
+    width: 1em;
+    height: 1em;
+    margin-right: 0.12em;
+}
