@@ -2,8 +2,8 @@
 
 API em Node.js + Express + PostgreSQL que atende o site da Dengo de Pata:
 cadastro e login (cliente, funcionário e dono), pets e agendamentos do
-Clube Dengo, produtos da loja, áreas do dono/funcionário ("Central do
-lojista") e cadastro na newsletter.
+Clube Dengo, produtos, pedidos e entregas da loja, áreas do
+dono/funcionário ("Central do lojista") e cadastro na newsletter.
 
 ## Como rodar localmente
 
@@ -38,13 +38,16 @@ psql "$DATABASE_URL" -f db/schema.sql
 
 O script é idempotente (pode rodar mais de uma vez), mas atenção:
 `CREATE TABLE IF NOT EXISTS` **não altera tabelas já existentes**. Para um
-banco que já está no ar, aplique a migração da fase em
-[`db/migrations/`](db/migrations/) — a
+banco que já está no ar, aplique as migrações da fase em
+[`db/migrations/`](db/migrations/), na ordem e sem apagar dados: a
 `002-papeis-pets-agendamentos-produtos.sql` adiciona papéis, pets,
-agendamentos e produtos sem apagar dados:
+agendamentos e produtos, e a `003-pedidos-entregas.sql` adiciona
+pedidos, itens, áreas de entrega e as configurações da loja (retirada
+e WhatsApp):
 
 ```bash
 psql "$DATABASE_URL" -f db/migrations/002-papeis-pets-agendamentos-produtos.sql
+psql "$DATABASE_URL" -f db/migrations/003-pedidos-entregas.sql
 ```
 
 ### Colocando a fase 2 em produção (passo a passo)
@@ -69,6 +72,18 @@ Nada disto é automático; faça nesta ordem, revisando cada passo:
    A partir daí ela entra pelo login normal, cai na área do dono e cria
    os funcionários por lá. Ninguém vira funcionário ou dono pelo
    cadastro público.
+
+### Colocando pedidos e entregas em produção (fase 3)
+
+1. **Aplique a migração 003 no Neon, depois da 002** (comandos acima).
+   Ela só cria tabelas/índices novos e a linha única de configurações
+   da loja, já com o WhatsApp informado pela dona (`5574981119595`) e a
+   retirada ativa.
+2. **Suba o backend novo no Render** e confira `GET /health` e
+   `GET /api/entregas/config`.
+3. **Cadastre as áreas de entrega** na área do dono (prefixo de CEP,
+   frete e prazo). Sem nenhuma área, pedido de entrega responde que o
+   CEP ainda não é atendido; a retirada já funciona.
 
 ## Variáveis de ambiente
 
@@ -103,6 +118,8 @@ erro lista apenas os nomes das variáveis faltantes.
 | `GET /api/auth/me` | Conta logada: `{ cliente: { id, full_name, email, whatsapp, role } }` |
 | `POST /api/auth/logout` | Encerra a sessão |
 | `GET /api/produtos` | Vitrine: só produtos publicados com preço (inclui indisponível, para mostrar esgotado). Equipe logada vê todos |
+| `GET /api/entregas/config` | Configuração da loja: `{ retirada: { ativa, orientacao }, whatsapp_loja }` |
+| `POST /api/entregas/cotar` | Simula o frete por CEP (`{ cep }`): `{ atende, area, frete_centavos, prazo_min }` ou `{ atende: false, mensagem }` |
 
 ### Cliente (Clube Dengo)
 
@@ -116,6 +133,10 @@ erro lista apenas os nomes das variáveis faltantes.
 | `POST /api/agendamentos` | Agenda (`pet_id`, `servico`, `data_hora` ISO, `observacoes`); nasce `aguardando_confirmacao` |
 | `GET /api/agendamentos` | Meus agendamentos (filtro opcional `?status=`) |
 | `PATCH /api/agendamentos/:id/cancelar` | Cancela até 2 horas antes |
+| `POST /api/pedidos` | Cria pedido da loja (ver fluxo abaixo); nasce `aguardando_confirmacao` |
+| `GET /api/pedidos` | Meus pedidos, mais recentes primeiro |
+| `GET /api/pedidos/:id` | Um pedido meu (de outra pessoa responde `404`) |
+| `PATCH /api/pedidos/:id/cancelar` | Cancela só antes de a loja confirmar; depois, `409` orientando falar com a loja |
 
 Regras de agendamento: segunda a sábado, inícios de hora em hora das
 08:00 às 17:00 no fuso **America/Bahia** (horário sem fuso é lido como
@@ -125,6 +146,43 @@ banco). Serviços: Banho e tosa, Tosa higiênica, Hidratação e estética,
 Consulta veterinária (aceita o nome antigo "Atendimento veterinário"),
 Vacinação, Creche/Day Care e Adestramento. Táxi Pet e Hospedagem ficam
 para depois.
+
+**Fluxo do pedido.** O cliente envia
+`{ itens: [{ produto_id, quantidade }], recebimento, endereco, pagamento, observacoes }`,
+com `recebimento` `retirada` ou `entrega`, `endereco`
+(`cep`, `rua`, `numero`, `complemento`, `bairro`, `cidade`) obrigatório
+só na entrega e `pagamento` `pix_apos_confirmacao` ou
+`pagar_na_retirada` (este último só na retirada). O servidor **ignora
+preços enviados pelo navegador**: busca os produtos publicados no
+banco, confere `disponivel`/estoque e calcula `subtotal_centavos`,
+`frete_centavos` e `total_centavos`. Retirada é grátis (se estiver
+ativa; desativada responde `409`); entrega usa a área ativa de prefixo
+de CEP **mais longo** que casa com o CEP, e CEP sem área responde
+`422`. Os itens guardam uma foto do produto (nome, marca,
+tamanho/volume e preço unitário). Máximo de 50 itens distintos e 99
+unidades por produto.
+
+**Status e estoque.** O pedido nasce `aguardando_confirmacao` **sem
+reservar estoque**. A equipe move por
+`confirmado → preparando → pronto_retirada` (retirada) ou
+`saiu_entrega` (entrega) `→ concluido`, ou `recusado`/`cancelado` nos
+pontos permitidos; transição inválida responde `409`. **Confirmar
+baixa o estoque uma única vez**, em transação com trava nas linhas:
+se faltar estoque de qualquer item, responde `409`, nada é baixado e o
+pedido continua aguardando. Recusar não mexe no estoque; cancelar
+depois da confirmação **devolve** o estoque, também uma única vez (a
+coluna `estoque_baixado` é a trava). O campo `disponivel` do produto é
+a escolha manual da equipe e não é alterado pela baixa/devolução:
+comprar exige `disponivel = true` **e** estoque suficiente, então
+estoque zerado bloqueia novos pedidos sem apagar o "tem/não tem"
+cadastrado.
+
+**Pagamento e WhatsApp.** Não há cobrança online nesta fase: o
+pagamento é Pix após a loja confirmar ou pagar na retirada. O pedido
+chega ao WhatsApp da loja (`whatsapp_loja`, padrão `5574981119595`) por
+um **link `wa.me` aberto pelo cliente** depois de enviar o pedido, com
+o resumo da compra — sem API oficial do WhatsApp e sem envio
+automático pelo servidor.
 
 ### Equipe — Central do lojista (dono e funcionário)
 
@@ -139,6 +197,13 @@ para depois.
 | `PATCH /api/admin/funcionarios/:id` | só dono | `{ ativo: true/false }`; desativar apaga as sessões e impede login enquanto inativo. Não desativa a si mesmo nem contas que não são de funcionário |
 | `GET /api/admin/clientes` | só dono | Clientes com quantidade de pets ativos |
 | `GET /api/admin/pets` | só dono | Pets com o tutor de cada um |
+| `GET /api/admin/pedidos?status=` | dono e funcionário | Pedidos da loja, com cliente, itens, endereço e totais |
+| `PATCH /api/admin/pedidos/:id/status` | dono e funcionário | Muda o status pelas transições válidas, com baixa/devolução de estoque (ver fluxo acima) |
+| `GET /api/admin/entregas/areas` | dono e funcionário | Áreas de entrega cadastradas |
+| `POST /api/admin/entregas/areas` | só dono | Cadastra área (`nome`, `prefixo_cep` de 1 a 8 dígitos, `frete_centavos`, `prazo_min`, `ativo`) |
+| `PATCH /api/admin/entregas/areas/:id` | só dono | Edita área (frete é preço: funcionário recebe `403`) |
+| `DELETE /api/admin/entregas/areas/:id` | só dono | Apaga a área (pedidos antigos guardam o frete cobrado) |
+| `PATCH /api/admin/entregas/retirada` | só dono | Configuração da loja: `{ ativa, orientacao, whatsapp_loja }` (WhatsApp só dígitos, com DDI, 12–13 números) |
 | `GET /api/admin/resumo` | só dono | Números do negócio (formato abaixo) |
 
 **Papéis e permissões.** O login é único e o front redireciona pelo
@@ -178,16 +243,33 @@ fica para uma fase futura.
       "publicados": 0,
       "indisponiveis": 0,
       "aguardando_preco": 0
+    },
+    "pedidos": {
+      "pendentes": 0,
+      "total": 0,
+      "por_status": {
+        "aguardando_confirmacao": 0,
+        "confirmado": 0,
+        "preparando": 0,
+        "pronto_retirada": 0,
+        "saiu_entrega": 0,
+        "concluido": 0,
+        "recusado": 0,
+        "cancelado": 0
+      }
     }
   }
 }
 ```
 
 `agendamentos_hoje` conta os de hoje em Salvador, sem os cancelados.
+`produtos.indisponiveis` conta os publicados desligados pela equipe ou
+com estoque zerado. `pedidos.pendentes` é o que aguarda confirmação da
+loja.
 
 As rotas que alteram dados só aceitam requisições vindas das origens do
 site (ver `config.js`), têm limite de tentativas e respondem sempre em
-JSON, inclusive nos erros (400/401/403/404/409/413/500/503). Sem sessão
+JSON, inclusive nos erros (400/401/403/404/409/413/422/500/503). Sem sessão
 responde `401`; papel insuficiente, `403`; recurso de outra pessoa,
 `404` (sem vazar que ele existe).
 
@@ -221,13 +303,16 @@ backend/
 ├── middleware/papel.js   # exige papel (cliente/funcionario/dono)
 ├── utils/validacao.js # e-mail, CPF, WhatsApp e campos de texto
 ├── utils/agendamento.js  # serviços, horários e fuso de Salvador
+├── utils/entrega.js   # CEP, áreas de entrega, retirada e WhatsApp
 ├── routes/auth.js
 ├── routes/newsletter.js
 ├── routes/pets.js
 ├── routes/agendamentos.js
 ├── routes/produtos.js
+├── routes/pedidos.js  # pedidos do cliente e da equipe, com estoque
+├── routes/entregas.js # cotação, áreas, retirada e WhatsApp da loja
 ├── routes/admin.js    # agenda da equipe, funcionários e resumo
-└── test/              # app.test.js, fase2.test.js e o banco falso
+└── test/              # app/fase2/fase3.test.js e o banco falso
 ```
 
 ## Próximos passos (fases seguintes)
@@ -235,13 +320,14 @@ backend/
 Seguindo o protótipo "Central do lojista", ainda **não** entraram nesta
 fase e ficam para as próximas, nesta ordem sugerida:
 
-- **Pedidos** (loja): carrinho/checkout, pedidos da equipe e baixa de
-  estoque por variação ao confirmar/entregar.
+- **Pagamento online**: Pix automático/cobrança no checkout (hoje é
+  Pix após a confirmação ou pagar na retirada) e **WhatsApp
+  automático** pela API oficial (hoje o cliente abre o link `wa.me`).
 - **Serviços** editáveis pelo dono, com preço por espécie/porte (hoje a
   lista de serviços agendáveis é fixa no código e no banco).
-- **Entregas** por CEP: áreas atendidas, prazos e taxas.
 - **Clientes e Clube/planos**: pontos, plano Premium e benefícios.
-- **Configurações da loja**: horários, dados da loja e preferências.
+- **Configurações da loja**: horários e demais dados da loja (retirada
+  e WhatsApp já entraram com os pedidos).
 - **Upload de imagens** de produtos (hoje a foto é `imagem_url`).
 - **Táxi Pet e Hospedagem** no agendamento (endereços e período).
 - **Recuperação de senha e verificação de e-mail**: precisam de um

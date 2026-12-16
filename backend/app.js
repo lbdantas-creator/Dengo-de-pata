@@ -16,6 +16,14 @@ const { criarRotasPets } = require('./routes/pets');
 const { criarRotasAgendamentos } = require('./routes/agendamentos');
 const { criarRotasProdutos } = require('./routes/produtos');
 const { criarRotasAdmin } = require('./routes/admin');
+const {
+    criarRotasPedidos,
+    criarRotasAdminPedidos
+} = require('./routes/pedidos');
+const {
+    criarRotasEntregas,
+    criarRotasAdminEntregas
+} = require('./routes/entregas');
 
 function criarApp({ pool }) {
     // Cria a aplicação
@@ -91,7 +99,20 @@ function criarApp({ pool }) {
         autenticacaoOpcional
     }));
 
-    // Áreas do dono e do funcionário (agenda, equipe e resumo)
+    // Pedidos do cliente e entregas (cotação pública e configuração)
+    app.use('/api/pedidos', criarRotasPedidos({ pool, exigirAutenticacao }));
+    app.use('/api/entregas', criarRotasEntregas({ pool }));
+
+    // Áreas do dono e do funcionário (agenda, equipe e resumo), mais os
+    // pedidos e as entregas da Central do lojista
+    app.use(
+        '/api/admin/pedidos',
+        criarRotasAdminPedidos({ pool, exigirAutenticacao })
+    );
+    app.use(
+        '/api/admin/entregas',
+        criarRotasAdminEntregas({ pool, exigirAutenticacao })
+    );
     app.use('/api/admin', criarRotasAdmin({ pool, exigirAutenticacao }));
 
     // Qualquer endereço não previsto responde 404 em JSON

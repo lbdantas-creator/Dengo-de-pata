@@ -15,12 +15,21 @@ class PoolFake {
         this.pets = [];
         this.agendamentos = [];
         this.produtos = [];
+        this.pedidos = [];
+        this.itensPedido = [];
+        this.areasEntrega = [];
+        // Linha única de configurações; null simula banco sem a linha
+        // (a API usa o padrão: retirada ativa e WhatsApp da dona).
+        this.configuracaoLoja = null;
         this.bancoFora = false;
         this.proximosIds = {
             clientes: 1,
             pets: 1,
             agendamentos: 1,
-            produtos: 1
+            produtos: 1,
+            pedidos: 1,
+            itensPedido: 1,
+            areasEntrega: 1
         };
     }
 
@@ -506,7 +515,10 @@ class PoolFake {
             return { rows: [{ ...produto }] };
         }
 
-        if (consulta.startsWith('UPDATE products')) {
+        // Edição de produto (a baixa/devolução de estoque tem regra
+        // própria, mais abaixo).
+        if (consulta.startsWith('UPDATE products') &&
+            !consulta.includes('estoque = estoque')) {
             const [id] = params;
             const produto = this.produtos.find(item => item.id === id);
 
@@ -524,7 +536,8 @@ class PoolFake {
                     publicados: this.produtos
                         .filter(produto => produto.publicado).length,
                     indisponiveis: this.produtos.filter(produto =>
-                        produto.publicado && !produto.disponivel
+                        produto.publicado &&
+                        (!produto.disponivel || produto.estoque === 0)
                     ).length,
                     aguardando_preco: this.produtos
                         .filter(produto => produto.preco_centavos === null)
@@ -556,6 +569,337 @@ class PoolFake {
                 .sort((a, b) => b.created_at - a.created_at)
                 .map(produto => ({ ...produto }));
             return { rows };
+        }
+
+
+        // ---------- pedidos ----------
+        if (consulta.startsWith('INSERT INTO orders')) {
+            const [customer_id, recebimento, pagamento, subtotal_centavos,
+                frete_centavos, total_centavos, endereco_cep, endereco_rua,
+                endereco_numero, endereco_complemento, endereco_bairro,
+                endereco_cidade, observacoes] = params;
+
+            const pedido = {
+                id: this.novoId('pedidos'),
+                customer_id,
+                status: 'aguardando_confirmacao',
+                recebimento,
+                pagamento,
+                subtotal_centavos,
+                frete_centavos,
+                total_centavos,
+                endereco_cep,
+                endereco_rua,
+                endereco_numero,
+                endereco_complemento,
+                endereco_bairro,
+                endereco_cidade,
+                observacoes,
+                estoque_baixado: false,
+                created_at: new Date(),
+                updated_at: new Date()
+            };
+            this.pedidos.push(pedido);
+
+            return { rows: [{ ...pedido }] };
+        }
+
+        if (consulta.startsWith('INSERT INTO order_items')) {
+            const [order_id, product_id, nome, marca, tamanho_volume,
+                preco_unitario_centavos, quantidade] = params;
+
+            const item = {
+                id: this.novoId('itensPedido'),
+                order_id,
+                product_id,
+                nome,
+                marca,
+                tamanho_volume,
+                preco_unitario_centavos,
+                quantidade
+            };
+            this.itensPedido.push(item);
+
+            return { rows: [{ ...item }] };
+        }
+
+        if (consulta.includes('FROM order_items') &&
+            consulta.includes('ANY')) {
+            const [ids] = params;
+            const rows = this.itensPedido
+                .filter(item => ids.includes(item.order_id))
+                .sort((a, b) => a.id - b.id)
+                .map(item => ({ ...item }));
+            return { rows };
+        }
+
+        if (consulta.includes('FROM order_items') &&
+            consulta.includes('WHERE order_id = $1')) {
+            const [order_id] = params;
+            const rows = this.itensPedido
+                .filter(item => item.order_id === order_id)
+                .sort((a, b) =>
+                    (a.product_id ?? Infinity) - (b.product_id ?? Infinity) ||
+                    a.id - b.id)
+                .map(item => ({ ...item }));
+            return { rows };
+        }
+
+        // Lista de pedidos da equipe (com o cliente).
+        if (consulta.includes('FROM orders') &&
+            consulta.includes('cliente_nome')) {
+            const [status] = params;
+            const rows = this.pedidos
+                .filter(pedido => !status || pedido.status === status)
+                .sort((a, b) => b.created_at - a.created_at || b.id - a.id)
+                .map(pedido => {
+                    const cliente = this.clientes.find(
+                        item => item.id === pedido.customer_id
+                    );
+                    return {
+                        ...pedido,
+                        cliente_id: cliente.id,
+                        cliente_nome: cliente.full_name,
+                        cliente_whatsapp: cliente.whatsapp,
+                        cliente_email: cliente.email
+                    };
+                });
+            return { rows };
+        }
+
+        // Um pedido travado para mudar o status (equipe).
+        if (consulta.includes('FROM orders') &&
+            consulta.includes('FOR UPDATE')) {
+            const [id] = params;
+            const pedido = this.pedidos.find(item => item.id === id);
+            return { rows: pedido ? [{ ...pedido }] : [] };
+        }
+
+        // Meus pedidos.
+        if (consulta.includes('FROM orders') &&
+            consulta.includes('WHERE customer_id = $1')) {
+            const [customer_id] = params;
+            const rows = this.pedidos
+                .filter(pedido => pedido.customer_id === customer_id)
+                .sort((a, b) => b.created_at - a.created_at || b.id - a.id)
+                .map(pedido => ({ ...pedido }));
+            return { rows };
+        }
+
+        // Um pedido meu.
+        if (consulta.includes('FROM orders') &&
+            consulta.includes('WHERE id = $1 AND customer_id = $2')) {
+            const [id, customer_id] = params;
+            const pedido = this.pedidos.find(item =>
+                item.id === id && item.customer_id === customer_id
+            );
+            return { rows: pedido ? [{ ...pedido }] : [] };
+        }
+
+        if (consulta.startsWith('UPDATE orders')) {
+            // Cancelamento pelo cliente.
+            if (consulta.includes("status = 'cancelado'")) {
+                const [id, customer_id] = params;
+                const pedido = this.pedidos.find(item =>
+                    item.id === id &&
+                    item.customer_id === customer_id &&
+                    item.status === 'aguardando_confirmacao'
+                );
+
+                if (!pedido) {
+                    return { rows: [] };
+                }
+
+                pedido.status = 'cancelado';
+                pedido.updated_at = new Date();
+                return { rows: [{ ...pedido }] };
+            }
+
+            // Mudança de status pela equipe, com a flag de estoque.
+            const [id, novoStatus, estoqueBaixado, statusAtual] = params;
+            const pedido = this.pedidos.find(item =>
+                item.id === id && item.status === statusAtual
+            );
+
+            if (!pedido) {
+                return { rows: [] };
+            }
+
+            pedido.status = novoStatus;
+            pedido.estoque_baixado = estoqueBaixado;
+            pedido.updated_at = new Date();
+            return { rows: [{ ...pedido }] };
+        }
+
+        // Produtos de um pedido (preço/disponibilidade/estoque do banco).
+        if (consulta.includes('FROM products') &&
+            consulta.includes('ANY')) {
+            const [ids] = params;
+            const rows = this.produtos
+                .filter(produto => ids.includes(produto.id))
+                .map(produto => ({ ...produto }));
+            return { rows };
+        }
+
+        // Produto travado para baixar o estoque.
+        if (consulta.includes('FROM products') &&
+            consulta.includes('FOR UPDATE')) {
+            const [id] = params;
+            const produto = this.produtos.find(item => item.id === id);
+            return { rows: produto ? [{ ...produto }] : [] };
+        }
+
+        // Baixa e devolução de estoque.
+        if (consulta.startsWith('UPDATE products') &&
+            consulta.includes('estoque = estoque -')) {
+            const [id, quantidade] = params;
+            const produto = this.produtos.find(item =>
+                item.id === id && item.estoque >= quantidade
+            );
+
+            if (!produto) {
+                return { rows: [] };
+            }
+
+            produto.estoque -= quantidade;
+            produto.updated_at = new Date();
+            return { rows: [{ ...produto }] };
+        }
+
+        if (consulta.startsWith('UPDATE products') &&
+            consulta.includes('estoque = estoque +')) {
+            const [id, quantidade] = params;
+            const produto = this.produtos.find(item => item.id === id);
+
+            if (!produto) {
+                return { rows: [] };
+            }
+
+            produto.estoque += quantidade;
+            produto.updated_at = new Date();
+            return { rows: [{ ...produto }] };
+        }
+
+        // ---------- entregas e configurações da loja ----------
+        if (consulta.includes('FROM delivery_zones') &&
+            consulta.includes('LIKE')) {
+            const [cep] = params;
+            const area = this.areasEntrega
+                .filter(item => item.ativo && cep.startsWith(item.prefixo_cep))
+                .sort((a, b) =>
+                    b.prefixo_cep.length - a.prefixo_cep.length ||
+                    a.id - b.id)[0];
+            return { rows: area ? [{ ...area }] : [] };
+        }
+
+        if (consulta.startsWith('INSERT INTO delivery_zones')) {
+            const [nome, prefixo_cep, frete_centavos, prazo_min, ativo] =
+                params;
+
+            if (ativo && this.areasEntrega.some(area =>
+                area.ativo && area.prefixo_cep === prefixo_cep
+            )) {
+                throw this.erroDuplicado(
+                    'delivery_zones_prefixo_ativo_unique'
+                );
+            }
+
+            const area = {
+                id: this.novoId('areasEntrega'),
+                nome,
+                prefixo_cep,
+                frete_centavos,
+                prazo_min,
+                ativo,
+                created_at: new Date(),
+                updated_at: new Date()
+            };
+            this.areasEntrega.push(area);
+
+            return { rows: [{ ...area }] };
+        }
+
+        if (consulta.startsWith('UPDATE delivery_zones')) {
+            const [id] = params;
+            const area = this.areasEntrega.find(item => item.id === id);
+
+            if (!area) {
+                return { rows: [] };
+            }
+
+            const copia = { ...area };
+            this.aplicarUpdate(copia, consulta, params, 2);
+
+            if (copia.ativo && this.areasEntrega.some(outra =>
+                outra.id !== id &&
+                outra.ativo &&
+                outra.prefixo_cep === copia.prefixo_cep
+            )) {
+                throw this.erroDuplicado(
+                    'delivery_zones_prefixo_ativo_unique'
+                );
+            }
+
+            Object.assign(area, copia);
+            return { rows: [{ ...area }] };
+        }
+
+        if (consulta.startsWith('DELETE FROM delivery_zones')) {
+            const [id] = params;
+            const indice = this.areasEntrega.findIndex(
+                area => area.id === id
+            );
+
+            if (indice === -1) {
+                return { rows: [] };
+            }
+
+            this.areasEntrega.splice(indice, 1);
+            return { rows: [{ id }] };
+        }
+
+        if (consulta.includes('FROM delivery_zones')) {
+            const rows = [...this.areasEntrega]
+                .sort((a, b) =>
+                    b.prefixo_cep.length - a.prefixo_cep.length ||
+                    a.nome.localeCompare(b.nome))
+                .map(area => ({ ...area }));
+            return { rows };
+        }
+
+        if (consulta.includes('FROM store_settings')) {
+            return {
+                rows: this.configuracaoLoja
+                    ? [{ ...this.configuracaoLoja }]
+                    : []
+            };
+        }
+
+        if (consulta.startsWith('INSERT INTO store_settings')) {
+            const [retirada_ativa, retirada_orientacao, whatsapp_loja] =
+                params;
+            this.configuracaoLoja = {
+                retirada_ativa,
+                retirada_orientacao,
+                whatsapp_loja
+            };
+            return { rows: [] };
+        }
+
+        // Cliente do pedido (depois de mudar o status).
+        if (consulta.startsWith('SELECT id, full_name, whatsapp, email')) {
+            const [id] = params;
+            const cliente = this.clientes.find(item => item.id === id);
+            return {
+                rows: cliente
+                    ? [{
+                        id: cliente.id,
+                        full_name: cliente.full_name,
+                        whatsapp: cliente.whatsapp,
+                        email: cliente.email
+                    }]
+                    : []
+            };
         }
 
         // ---------- administração ----------
@@ -630,6 +974,23 @@ class PoolFake {
         }
 
         // ---------- resumo do dono ----------
+        if (consulta.includes('FROM orders') &&
+            consulta.includes('GROUP BY status')) {
+            const contagem = {};
+
+            for (const pedido of this.pedidos) {
+                contagem[pedido.status] =
+                    (contagem[pedido.status] || 0) + 1;
+            }
+
+            return {
+                rows: Object.entries(contagem).map(([status, total]) => ({
+                    status,
+                    total
+                }))
+            };
+        }
+
         if (consulta.includes('GROUP BY status')) {
             const contagem = {};
 

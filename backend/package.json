@@ -1,7 +1,7 @@
 {
   "name": "backend",
   "version": "1.0.0",
-  "description": "Backend da Dengo de Pata: API de clientes, pets, agendamentos, produtos e áreas do dono/funcionário (Node.js, Express e PostgreSQL).",
+  "description": "Backend da Dengo de Pata: API de clientes, pets, agendamentos, produtos, pedidos, entregas e áreas do dono/funcionário (Node.js, Express e PostgreSQL).",
   "main": "server.js",
   "type": "commonjs",
   "engines": {
