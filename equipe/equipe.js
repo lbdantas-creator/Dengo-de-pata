@@ -2013,10 +2013,9 @@
             const resultado = await chamarApi('/api/admin/resumo', { method: 'GET' });
             const resumo = resultado.resumo || resultado || {};
             const linhas = achatarResumo(resumo, '', []);
-            const clientes = linhas.find(([rotulo]) => rotulo === 'Clientes cadastrados');
-            if (clientes) definirIndicador('indicador-clientes', clientes[1]);
-            // Pedidos e planos do Clube ainda não têm backend:
-            // os indicadores deles ficam como "—", sem número inventado.
+            // Clientes ativos e Clube Grátis vêm da lista real de
+            // clientes (carregarClientes), não do resumo: o resumo
+            // conta o total cadastrado, sem separar ativos.
         } catch (erro) {
             // Sem resumo, os indicadores seguem com os dados de
             // produtos/agenda; nada de número fictício no lugar.
@@ -2029,9 +2028,18 @@
         if (!lista) return;
         const busca = (document.getElementById('busca-cliente').value || '')
             .trim().toLowerCase();
-        const filtrados = clientesCache.filter(cliente =>
-            [cliente.full_name, cliente.email, cliente.whatsapp, cliente.cpf_mascarado]
-                .filter(Boolean).join(' ').toLowerCase().includes(busca));
+        const filtroPlano = document.getElementById('filtro-plano-cliente');
+        const filtroSituacao = document.getElementById('filtro-situacao-cliente');
+        const filtrados = clientesCache.filter(cliente => {
+            const combinaBusca = [cliente.full_name, cliente.email, cliente.whatsapp, cliente.cpf_mascarado]
+                .filter(Boolean).join(' ').toLowerCase().includes(busca);
+            // Todos os clientes estão no plano gratuito; ninguém é
+            // Premium enquanto as assinaturas não existirem.
+            const combinaPlano = !filtroPlano || filtroPlano.value !== 'premium';
+            const combinaSituacao = !filtroSituacao || filtroSituacao.value === 'todos' ||
+                (filtroSituacao.value === 'ativo') === (cliente.ativo !== false);
+            return combinaBusca && combinaPlano && combinaSituacao;
+        });
         if (!filtrados.length) {
             estadoVazio(lista, clientesCache.length
                 ? 'Nenhum cliente encontrado para esta busca.'
@@ -2054,8 +2062,12 @@
                 }
             }
             cartao.appendChild(criarElemento('p', null, detalhes.join(' · ')));
-            cartao.appendChild(criarElemento('span', 'chip',
-                cliente.ativo === false ? 'Conta inativa' : 'Plano: em breve'));
+            // Sem backend de planos, todo cliente cadastrado está
+            // no plano gratuito do Clube — nunca "em breve".
+            cartao.appendChild(criarElemento('span', 'chip', 'Plano: Gratuito'));
+            if (cliente.ativo === false) {
+                cartao.appendChild(criarElemento('span', 'chip', 'Conta inativa'));
+            }
             return cartao;
         }));
     }
@@ -2064,6 +2076,17 @@
     // (/api/admin/clientes), não dos agendamentos: quem acabou de se
     // cadastrar e ainda não agendou também precisa aparecer aqui.
     // Ordenação: cadastros mais recentes primeiro.
+    // Indicadores da Visão geral a partir dos clientes reais:
+    // ativos = contas ativas; Clube Grátis = clientes no plano
+    // gratuito (hoje, todos os ativos); Premium = nenhum, até as
+    // assinaturas existirem.
+    function atualizarIndicadoresClientes() {
+        const ativos = clientesCache.filter(cliente => cliente.ativo !== false).length;
+        definirIndicador('indicador-clientes', ativos);
+        definirIndicador('indicador-clube-gratis', ativos);
+        definirIndicador('indicador-premium', 0);
+    }
+
     async function carregarClientes() {
         const lista = document.getElementById('lista-clientes');
         if (!lista) return;
@@ -2071,6 +2094,7 @@
             const resultado = await chamarApi('/api/admin/clientes', { method: 'GET' });
             clientesCache = (resultado.clientes || []).slice().sort((a, b) =>
                 String(b.created_at || '').localeCompare(String(a.created_at || '')));
+            atualizarIndicadoresClientes();
             renderizarClientes();
         } catch (erro) {
             estadoVazio(lista, 'Não foi possível carregar os clientes: ' + erro.message);
@@ -2079,6 +2103,10 @@
 
     const buscaCliente = document.getElementById('busca-cliente');
     if (buscaCliente) buscaCliente.addEventListener('input', renderizarClientes);
+    ['filtro-plano-cliente', 'filtro-situacao-cliente'].forEach(id => {
+        const filtro = document.getElementById(id);
+        if (filtro) filtro.addEventListener('change', renderizarClientes);
+    });
 
     async function carregarFuncionarios() {
         const lista = document.getElementById('lista-funcionarios');

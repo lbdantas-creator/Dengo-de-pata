@@ -82,8 +82,8 @@
                     <article><span>Pedidos pendentes</span><strong id="indicador-pedidos">—</strong><small>Aguardando confirmação</small></article>
                     <article><span>Produtos na vitrine</span><strong id="indicador-produtos-vitrine">—</strong><small>Produtos publicados</small></article>
                     <article><span>Clientes ativos</span><strong id="indicador-clientes">—</strong><small>Base de clientes</small></article>
-                    <article><span>Clube Grátis</span><strong id="indicador-clube-gratis">—</strong><small>Planos ainda em breve</small></article>
-                    <article><span>Premium</span><strong id="indicador-premium">—</strong><small>Planos ainda em breve</small></article>
+                    <article><span>Clube Grátis</span><strong id="indicador-clube-gratis">—</strong><small>Clientes no plano gratuito</small></article>
+                    <article><span>Premium</span><strong id="indicador-premium">—</strong><small>Assinaturas em breve</small></article>
                     <article><span>Produtos esgotados</span><strong id="indicador-esgotados">—</strong><small>Estoque monitorado</small></article>
                 </div>
 
@@ -438,19 +438,19 @@
             <section data-secao="clientes" hidden>
                 <div class="cartao">
                     <h3>Clientes e planos</h3>
-                    <p>Clientes abaixo vêm dos agendamentos reais. Os planos Clube Grátis e Premium ainda estão em breve — nada é vendido por aqui.</p>
+                    <p>Todos os clientes cadastrados aparecem abaixo, do cadastro mais recente para o mais antigo. Hoje todos estão no plano gratuito do Clube; o Premium ainda não é vendido por aqui.</p>
                     <div class="filtros">
                         <label for="busca-cliente">Buscar cliente
                             <input id="busca-cliente" type="search" placeholder="Nome, e-mail ou WhatsApp">
                         </label>
                         <label>Plano
-                            <select disabled title="Planos ainda em breve">
-                                <option>Todos</option><option>Grátis</option><option>Premium</option>
+                            <select id="filtro-plano-cliente">
+                                <option value="todos">Todos</option><option value="gratis">Gratuito</option><option value="premium">Premium</option>
                             </select>
                         </label>
                         <label>Situação
-                            <select disabled title="Planos ainda em breve">
-                                <option>Todos</option><option>Ativo</option><option>Inativo</option>
+                            <select id="filtro-situacao-cliente">
+                                <option value="todos">Todos</option><option value="ativo">Ativo</option><option value="inativo">Inativo</option>
                             </select>
                         </label>
                     </div>
