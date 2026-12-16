@@ -4521,6 +4521,7 @@ h2 {
     font-size: 13px;
 }
 .resumo-checkout dd { margin: 0; font-weight: 700; }
+.resumo-checkout dl div[hidden] { display: none; }
 .resumo-checkout .total-resumo-checkout {
     margin-top: 8px;
     padding-top: 14px;

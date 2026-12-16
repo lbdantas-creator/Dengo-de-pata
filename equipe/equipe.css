@@ -508,6 +508,19 @@ input:disabled, select:disabled, textarea:disabled {
 
 .ajuda { font-size: .88rem; color: var(--color-brown); }
 
+/* Latitude/longitude do frete por km: discretas, atrás de
+   "Opções avançadas", com alvo de toque confortável. */
+.avancado-entregas summary {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    font-size: .88rem;
+    font-weight: 700;
+    color: var(--color-dark-green);
+}
+.avancado-entregas .grade-form { margin-bottom: 0; }
+
 .botao {
     min-height: 43px;
     padding: 9px 16px;
