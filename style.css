@@ -1277,10 +1277,23 @@ a {
     font-size: 11px;
 }
 
+/* Preço do serviço dinâmico no mesmo padrão pequeno do texto
+   dos itens fixos ("Consulte disponibilidade e valores", 11px):
+   nada de valor gigante fugindo do padrão do painel. */
 .destaque-servico footer strong {
-    display: block;
-    font-size: 23px;
-    font-weight: 500;
+    display: inline;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.6;
+}
+
+.destaque-servico footer small {
+    font-size: 11px;
+    line-height: 1.6;
+}
+
+.destaque-servico footer small::after {
+    content: ": ";
 }
 
 
