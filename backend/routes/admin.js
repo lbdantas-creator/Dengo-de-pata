@@ -1,0 +1,618 @@
+// Rotas administrativas das áreas do dono e do funcionário.
+//
+// - Agenda (dono e funcionário): listar agendamentos com pet e contato do
+//   tutor, e mudar o status seguindo as transições válidas.
+// - Funcionários (só dono): listar, criar e ativar/desativar. Desativar
+//   apaga as sessões da pessoa e impede novo login enquanto inativa.
+// - Clientes e pets (só dono): visão geral da base.
+// - Resumo (só dono): os números do negócio para a tela inicial do dono.
+//
+// Ninguém vira funcionário pelo cadastro público: conta de funcionário só
+// nasce aqui, criada pelo dono, com senha inicial definida por ele.
+
+const express = require('express');
+const bcrypt = require('bcryptjs');
+const { rateLimit } = require('express-rate-limit');
+const { verificarOrigem } = require('../middleware/origem');
+const { exigirPapel, PAPEIS_EQUIPE } = require('../middleware/papel');
+const {
+    emailValido,
+    cpfValido,
+    whatsappValido,
+    textoObrigatorio,
+    idValido,
+    corpoValido
+} = require('../utils/validacao');
+const {
+    STATUS_AGENDAMENTO,
+    TRANSICOES_STATUS,
+    limitesDoDia,
+    hojeEmSalvador
+} = require('../utils/agendamento');
+
+function criarRotasAdmin({ pool, exigirAutenticacao }) {
+    const router = express.Router();
+
+    router.use(exigirAutenticacao);
+
+    const somenteEquipe = exigirPapel(...PAPEIS_EQUIPE);
+    const somenteDono = exigirPapel('dono');
+
+    const limitarCriacao = rateLimit({
+        windowMs: 60 * 60 * 1000,
+        limit: 30,
+        standardHeaders: 'draft-8',
+        legacyHeaders: false,
+        message: {
+            mensagem: 'Muitas criações em pouco tempo. Aguarde um pouco.'
+        }
+    });
+
+    // ==========================================================
+    // AGENDA DA EQUIPE
+    // ==========================================================
+
+    // LISTAR AGENDAMENTOS (filtros opcionais: status e data AAAA-MM-DD,
+    // no fuso de Salvador)
+    router.get('/agendamentos', somenteEquipe, async (req, res) => {
+        const { status, data } = req.query;
+
+        if (status !== undefined && !STATUS_AGENDAMENTO.includes(status)) {
+            return res.status(400).json({
+                mensagem: 'Status de agendamento inválido.'
+            });
+        }
+
+        let limites = null;
+
+        if (data !== undefined) {
+            limites = limitesDoDia(data);
+
+            if (!limites) {
+                return res.status(400).json({
+                    mensagem: 'Informe a data como AAAA-MM-DD.'
+                });
+            }
+        }
+
+        try {
+            const resultado = await pool.query(
+                `SELECT
+                    appointments.id,
+                    appointments.servico,
+                    appointments.data_hora,
+                    appointments.status,
+                    appointments.observacoes,
+                    pets.id AS pet_id,
+                    pets.nome AS pet_nome,
+                    pets.especie AS pet_especie,
+                    pets.raca AS pet_raca,
+                    customers.id AS cliente_id,
+                    customers.full_name AS cliente_nome,
+                    customers.whatsapp AS cliente_whatsapp,
+                    customers.email AS cliente_email
+                 FROM appointments
+                 INNER JOIN pets ON pets.id = appointments.pet_id
+                 INNER JOIN customers
+                    ON customers.id = appointments.customer_id
+                 WHERE ($1::text IS NULL OR appointments.status = $1)
+                   AND ($2::timestamptz IS NULL OR
+                        (appointments.data_hora >= $2 AND
+                         appointments.data_hora < $3))
+                 ORDER BY appointments.data_hora ASC`,
+                [
+                    status || null,
+                    limites ? limites.inicio : null,
+                    limites ? limites.fim : null
+                ]
+            );
+
+            const agendamentos = resultado.rows.map(linha => ({
+                id: linha.id,
+                servico: linha.servico,
+                data_hora: linha.data_hora,
+                status: linha.status,
+                observacoes: linha.observacoes,
+                pet: {
+                    id: linha.pet_id,
+                    nome: linha.pet_nome,
+                    especie: linha.pet_especie,
+                    raca: linha.pet_raca
+                },
+                cliente: {
+                    id: linha.cliente_id,
+                    full_name: linha.cliente_nome,
+                    whatsapp: linha.cliente_whatsapp,
+                    email: linha.cliente_email
+                }
+            }));
+
+            return res.status(200).json({ agendamentos });
+
+        } catch (erro) {
+            console.error('Erro ao listar agenda:', erro.message);
+
+            return res.status(500).json({
+                mensagem: 'Não foi possível listar os agendamentos.'
+            });
+        }
+    });
+
+    // MUDAR O STATUS DE UM AGENDAMENTO (confirmar/concluir/cancelar)
+    router.patch(
+        '/agendamentos/:id/status',
+        verificarOrigem,
+        somenteEquipe,
+        async (req, res) => {
+            const id = idValido(req.params.id);
+
+            if (!id) {
+                return res.status(404).json({
+                    mensagem: 'Agendamento não encontrado.'
+                });
+            }
+
+            const novoStatus = corpoValido(req.body) ? req.body.status : null;
+
+            if (!STATUS_AGENDAMENTO.includes(novoStatus)) {
+                return res.status(400).json({
+                    mensagem: 'Informe um status válido: ' +
+                        STATUS_AGENDAMENTO.join(', ') + '.'
+                });
+            }
+
+            try {
+                const atual = await pool.query(
+                    `SELECT id, status FROM appointments WHERE id = $1`,
+                    [id]
+                );
+
+                if (atual.rows.length === 0) {
+                    return res.status(404).json({
+                        mensagem: 'Agendamento não encontrado.'
+                    });
+                }
+
+                const statusAtual = atual.rows[0].status;
+
+                if (statusAtual === novoStatus) {
+                    return res.status(409).json({
+                        mensagem: 'O agendamento já está neste status.'
+                    });
+                }
+
+                if (!TRANSICOES_STATUS[statusAtual].includes(novoStatus)) {
+                    return res.status(409).json({
+                        mensagem: 'Não é possível mudar um agendamento ' +
+                            `"${statusAtual}" para "${novoStatus}".`
+                    });
+                }
+
+                const resultado = await pool.query(
+                    `UPDATE appointments
+                     SET status = $2, updated_at = NOW()
+                     WHERE id = $1 AND status = $3
+                     RETURNING id, pet_id, customer_id, servico,
+                               data_hora, status, observacoes,
+                               created_at, updated_at`,
+                    [id, novoStatus, statusAtual]
+                );
+
+                if (resultado.rows.length === 0) {
+                    return res.status(409).json({
+                        mensagem: 'O status mudou agora há pouco. ' +
+                            'Atualize a agenda e tente de novo.'
+                    });
+                }
+
+                return res.status(200).json({
+                    mensagem: 'Status do agendamento atualizado.',
+                    agendamento: resultado.rows[0]
+                });
+
+            } catch (erro) {
+                console.error('Erro ao mudar status:', erro.message);
+
+                return res.status(500).json({
+                    mensagem: 'Não foi possível atualizar o agendamento.'
+                });
+            }
+        }
+    );
+
+    // ==========================================================
+    // FUNCIONÁRIOS (só dono)
+    // ==========================================================
+
+    // LISTAR FUNCIONÁRIOS (ativos e inativos)
+    router.get('/funcionarios', somenteDono, async (req, res) => {
+        try {
+            const resultado = await pool.query(
+                `SELECT id, full_name, email, whatsapp, role, ativo,
+                        created_at
+                 FROM customers
+                 WHERE role = 'funcionario'
+                 ORDER BY full_name ASC`
+            );
+
+            return res.status(200).json({
+                funcionarios: resultado.rows
+            });
+
+        } catch (erro) {
+            console.error('Erro ao listar funcionários:', erro.message);
+
+            return res.status(500).json({
+                mensagem: 'Não foi possível listar os funcionários.'
+            });
+        }
+    });
+
+    // CRIAR FUNCIONÁRIO, com senha inicial definida pelo dono.
+    // O CPF é opcional aqui (nem todo funcionário precisa informá-lo para
+    // trabalhar); se vier, é validado como no cadastro de cliente.
+    router.post(
+        '/funcionarios',
+        verificarOrigem,
+        somenteDono,
+        limitarCriacao,
+        async (req, res) => {
+            if (!corpoValido(req.body)) {
+                return res.status(400).json({
+                    mensagem: 'Os dados enviados são inválidos.'
+                });
+            }
+
+            const nome = textoObrigatorio(
+                req.body.nome ?? req.body.full_name, 100
+            );
+            const email = typeof req.body.email === 'string'
+                ? req.body.email.trim().toLowerCase()
+                : '';
+            const whatsapp = typeof req.body.whatsapp === 'string'
+                ? req.body.whatsapp.trim()
+                : '';
+            const senha = req.body.senha;
+            const cpfInformado = req.body.cpf !== undefined &&
+                req.body.cpf !== null && req.body.cpf !== '';
+            const cpf = cpfInformado && typeof req.body.cpf === 'string'
+                ? req.body.cpf.replace(/\D/g, '')
+                : null;
+
+            if (
+                !nome ||
+                !emailValido(email) ||
+                !whatsappValido(whatsapp) ||
+                typeof senha !== 'string' ||
+                senha.length < 8 ||
+                senha.length > 72 ||
+                (cpfInformado && !cpfValido(cpf || ''))
+            ) {
+                return res.status(400).json({
+                    mensagem: 'Confira nome, e-mail, WhatsApp, CPF ' +
+                        '(se informado) e a senha inicial (mínimo de ' +
+                        '8 caracteres).'
+                });
+            }
+
+            try {
+                const senhaHash = await bcrypt.hash(senha, 12);
+
+                const resultado = await pool.query(
+                    `INSERT INTO customers
+                        (full_name, cpf, email, password_hash, whatsapp,
+                         role, ativo)
+                     VALUES ($1, $2, $3, $4, $5, 'funcionario', TRUE)
+                     RETURNING id, full_name, email, whatsapp, role, ativo,
+                               created_at`,
+                    [nome, cpf, email, senhaHash, whatsapp]
+                );
+
+                return res.status(201).json({
+                    mensagem: 'Funcionário criado com sucesso!',
+                    funcionario: resultado.rows[0]
+                });
+
+            } catch (erro) {
+                if (erro.code === '23505') {
+                    return res.status(409).json({
+                        mensagem: erro.constraint === 'customers_cpf_unique'
+                            ? 'Este CPF já possui uma conta.'
+                            : 'Este e-mail já possui uma conta.'
+                    });
+                }
+
+                console.error('Erro ao criar funcionário:', erro.message);
+
+                return res.status(500).json({
+                    mensagem: 'Não foi possível criar o funcionário.'
+                });
+            }
+        }
+    );
+
+    // ATIVAR/DESATIVAR FUNCIONÁRIO. Desativar apaga as sessões dele na
+    // mesma transação, para o acesso cair imediatamente.
+    router.patch(
+        '/funcionarios/:id',
+        verificarOrigem,
+        somenteDono,
+        async (req, res) => {
+            const id = idValido(req.params.id);
+
+            if (!id) {
+                return res.status(404).json({
+                    mensagem: 'Funcionário não encontrado.'
+                });
+            }
+
+            if (!corpoValido(req.body) ||
+                typeof req.body.ativo !== 'boolean') {
+                return res.status(400).json({
+                    mensagem: 'Informe se o funcionário fica ativo ' +
+                        '(true/false).'
+                });
+            }
+
+            if (id === req.cliente.id) {
+                return res.status(403).json({
+                    mensagem: 'Você não pode desativar a própria conta ' +
+                        'por aqui.'
+                });
+            }
+
+            let client;
+            let transacaoIniciada = false;
+
+            try {
+                const alvo = await pool.query(
+                    `SELECT id, role FROM customers WHERE id = $1`,
+                    [id]
+                );
+
+                if (alvo.rows.length === 0) {
+                    return res.status(404).json({
+                        mensagem: 'Funcionário não encontrado.'
+                    });
+                }
+
+                if (alvo.rows[0].role !== 'funcionario') {
+                    return res.status(403).json({
+                        mensagem: 'Esta rota só altera contas de ' +
+                            'funcionário.'
+                    });
+                }
+
+                client = await pool.connect();
+                await client.query('BEGIN');
+                transacaoIniciada = true;
+
+                const resultado = await client.query(
+                    `UPDATE customers
+                     SET ativo = $2
+                     WHERE id = $1 AND role = 'funcionario'
+                     RETURNING id, full_name, email, whatsapp, role, ativo,
+                               created_at`,
+                    [id, req.body.ativo]
+                );
+
+                if (req.body.ativo === false) {
+                    await client.query(
+                        `DELETE FROM customer_sessions
+                         WHERE customer_id = $1`,
+                        [id]
+                    );
+                }
+
+                await client.query('COMMIT');
+                transacaoIniciada = false;
+
+                return res.status(200).json({
+                    mensagem: req.body.ativo
+                        ? 'Funcionário ativado.'
+                        : 'Funcionário desativado e sessões encerradas.',
+                    funcionario: resultado.rows[0]
+                });
+
+            } catch (erro) {
+                if (client && transacaoIniciada) {
+                    try {
+                        await client.query('ROLLBACK');
+                    } catch (erroRollback) {
+                        console.error(
+                            'Erro ao desfazer alteração de funcionário:',
+                            erroRollback.message
+                        );
+                    }
+                }
+
+                console.error(
+                    'Erro ao alterar funcionário:', erro.message
+                );
+
+                return res.status(500).json({
+                    mensagem: 'Não foi possível alterar o funcionário.'
+                });
+
+            } finally {
+                if (client) {
+                    client.release();
+                }
+            }
+        }
+    );
+
+    // ==========================================================
+    // VISÃO DO DONO: CLIENTES, PETS E RESUMO
+    // ==========================================================
+
+    // LISTAR CLIENTES, com a quantidade de pets ativos de cada um
+    router.get('/clientes', somenteDono, async (req, res) => {
+        try {
+            const resultado = await pool.query(
+                `SELECT
+                    customers.id,
+                    customers.full_name,
+                    customers.email,
+                    customers.whatsapp,
+                    customers.ativo,
+                    customers.created_at,
+                    COUNT(pets.id) FILTER (WHERE pets.ativo = TRUE)::int
+                        AS total_pets
+                 FROM customers
+                 LEFT JOIN pets ON pets.customer_id = customers.id
+                 WHERE customers.role = 'cliente'
+                 GROUP BY customers.id
+                 ORDER BY customers.full_name ASC`
+            );
+
+            return res.status(200).json({ clientes: resultado.rows });
+
+        } catch (erro) {
+            console.error('Erro ao listar clientes:', erro.message);
+
+            return res.status(500).json({
+                mensagem: 'Não foi possível listar os clientes.'
+            });
+        }
+    });
+
+    // LISTAR PETS, com o tutor de cada um
+    router.get('/pets', somenteDono, async (req, res) => {
+        try {
+            const resultado = await pool.query(
+                `SELECT
+                    pets.id,
+                    pets.nome,
+                    pets.especie,
+                    pets.raca,
+                    pets.sexo,
+                    TO_CHAR(pets.data_nascimento, 'YYYY-MM-DD')
+                        AS data_nascimento,
+                    pets.peso_kg,
+                    pets.informacoes_saude,
+                    pets.ativo,
+                    customers.id AS cliente_id,
+                    customers.full_name AS cliente_nome,
+                    customers.whatsapp AS cliente_whatsapp
+                 FROM pets
+                 INNER JOIN customers ON customers.id = pets.customer_id
+                 ORDER BY pets.nome ASC`
+            );
+
+            const pets = resultado.rows.map(linha => ({
+                id: linha.id,
+                nome: linha.nome,
+                especie: linha.especie,
+                raca: linha.raca,
+                sexo: linha.sexo,
+                data_nascimento: linha.data_nascimento,
+                peso_kg: linha.peso_kg === null
+                    ? null
+                    : Number(linha.peso_kg),
+                informacoes_saude: linha.informacoes_saude,
+                ativo: linha.ativo,
+                cliente: {
+                    id: linha.cliente_id,
+                    full_name: linha.cliente_nome,
+                    whatsapp: linha.cliente_whatsapp
+                }
+            }));
+
+            return res.status(200).json({ pets });
+
+        } catch (erro) {
+            console.error('Erro ao listar pets:', erro.message);
+
+            return res.status(500).json({
+                mensagem: 'Não foi possível listar os pets.'
+            });
+        }
+    });
+
+    // RESUMO DO NEGÓCIO (só dono)
+    router.get('/resumo', somenteDono, async (req, res) => {
+        const limitesHoje = limitesDoDia(hojeEmSalvador());
+
+        try {
+            const porStatus = await pool.query(
+                `SELECT status, COUNT(*)::int AS total
+                 FROM appointments
+                 GROUP BY status`
+            );
+
+            const hoje = await pool.query(
+                `SELECT COUNT(*)::int AS total
+                 FROM appointments
+                 WHERE data_hora >= $1 AND data_hora < $2
+                   AND status <> 'cancelado'`,
+                [limitesHoje.inicio, limitesHoje.fim]
+            );
+
+            const clientes = await pool.query(
+                `SELECT COUNT(*)::int AS total
+                 FROM customers
+                 WHERE role = 'cliente' AND ativo = TRUE`
+            );
+
+            const pets = await pool.query(
+                `SELECT COUNT(*)::int AS total
+                 FROM pets
+                 WHERE ativo = TRUE`
+            );
+
+            const produtos = await pool.query(
+                `SELECT
+                    COUNT(*) FILTER (WHERE publicado = TRUE)::int
+                        AS publicados,
+                    COUNT(*) FILTER (
+                        WHERE publicado = TRUE AND disponivel = FALSE
+                    )::int AS indisponiveis,
+                    COUNT(*) FILTER (WHERE preco_centavos IS NULL)::int
+                        AS aguardando_preco
+                 FROM products`
+            );
+
+            const agendamentosPorStatus = {
+                aguardando_confirmacao: 0,
+                confirmado: 0,
+                concluido: 0,
+                cancelado: 0
+            };
+
+            for (const linha of porStatus.rows) {
+                if (linha.status in agendamentosPorStatus) {
+                    agendamentosPorStatus[linha.status] = linha.total;
+                }
+            }
+
+            return res.status(200).json({
+                resumo: {
+                    agendamentos_por_status: agendamentosPorStatus,
+                    agendamentos_hoje: hoje.rows[0].total,
+                    total_clientes: clientes.rows[0].total,
+                    pets_ativos: pets.rows[0].total,
+                    produtos: {
+                        publicados: produtos.rows[0].publicados,
+                        indisponiveis: produtos.rows[0].indisponiveis,
+                        aguardando_preco:
+                            produtos.rows[0].aguardando_preco
+                    }
+                }
+            });
+
+        } catch (erro) {
+            console.error('Erro ao montar resumo:', erro.message);
+
+            return res.status(500).json({
+                mensagem: 'Não foi possível montar o resumo.'
+            });
+        }
+    });
+
+    return router;
+}
+
+module.exports = {
+    criarRotasAdmin
+};
