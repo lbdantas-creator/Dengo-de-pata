@@ -2214,6 +2214,20 @@
 
     // ----- Formulário Novo/Editar veterinário (só existe no dono) -----
 
+    function definirModalidadeVeterinario(modalidade) {
+        const valor = ['presencial', 'teleconsulta', 'ambos']
+            .includes(modalidade) ? modalidade : 'presencial';
+        document.querySelectorAll(
+            'input[name="veterinario-modalidade"]')
+            .forEach(opcao => { opcao.checked = opcao.value === valor; });
+    }
+
+    function lerModalidadeVeterinario() {
+        const marcada = document.querySelector(
+            'input[name="veterinario-modalidade"]:checked');
+        return marcada ? marcada.value : 'presencial';
+    }
+
     function limparFormularioVeterinario() {
         const formulario = document.getElementById('formulario-veterinario');
         if (!formulario) return;
@@ -2225,9 +2239,7 @@
         document.getElementById('botao-salvar-veterinario')
             .textContent = 'Salvar veterinário';
         document.getElementById('veterinario-ativo').checked = true;
-        const modalidade = document.getElementById(
-            'veterinario-modalidade');
-        if (modalidade) modalidade.value = 'presencial';
+        definirModalidadeVeterinario('presencial');
         preencherGradeHorariosVeterinario({});
         document.getElementById('veterinario-retorno').textContent = '';
     }
@@ -2247,12 +2259,8 @@
             centavosParaInput(veterinario.valor_consulta_centavos);
         document.getElementById('veterinario-ativo').checked =
             veterinario.ativo !== false;
-        const modalidade = document.getElementById(
-            'veterinario-modalidade');
-        if (modalidade) {
-            modalidade.value =
-                modalidadeVeterinarioEquipe(veterinario);
-        }
+        definirModalidadeVeterinario(
+            modalidadeVeterinarioEquipe(veterinario));
         preencherGradeHorariosVeterinario(veterinario.horarios || {});
         document.getElementById('veterinario-retorno').textContent = '';
         document.getElementById('botao-salvar-veterinario')
@@ -2310,8 +2318,7 @@
                     .getElementById('veterinario-especialidade')
                     .value.trim(),
                 valor_consulta_centavos: valorCentavos,
-                modalidade: document
-                    .getElementById('veterinario-modalidade').value,
+                modalidade: lerModalidadeVeterinario(),
                 horarios: coletarGradeHorariosVeterinario(),
                 ativo: document.getElementById('veterinario-ativo').checked
             };

@@ -365,19 +365,30 @@
                             <label for="veterinario-nome">Nome do veterinário *
                                 <input id="veterinario-nome" required maxlength="100" placeholder="Ex.: Dra. Ana Souza">
                             </label>
-                            <label for="veterinario-especialidade">Especialidade
-                                <input id="veterinario-especialidade" maxlength="80" placeholder="Ex.: Clínica geral">
+                            <label for="veterinario-especialidade">Especialidade *
+                                <input id="veterinario-especialidade" required maxlength="80" placeholder="Ex.: Clínica geral">
                             </label>
                             <label for="veterinario-valor">Valor da consulta (R$) *
                                 <input id="veterinario-valor" type="text" inputmode="decimal" placeholder="Ex.: 150,00" required>
                             </label>
-                            <label for="veterinario-modalidade">Modalidade
-                                <select id="veterinario-modalidade">
-                                    <option value="presencial">Presencial</option>
-                                    <option value="teleconsulta">Teleconsulta</option>
-                                    <option value="ambos">Ambos (presencial e teleconsulta)</option>
-                                </select>
-                            </label>
+                            <fieldset class="inteiro modalidade-veterinario">
+                                <legend>Como o profissional atende *</legend>
+                                <p class="ajuda">Escolha se a consulta é na loja, por vídeo, ou dos dois jeitos. O cliente vê essa escolha ao agendar.</p>
+                                <div class="opcoes-modalidade">
+                                    <label class="opcao-modalidade" for="veterinario-modalidade-presencial">
+                                        <input type="radio" id="veterinario-modalidade-presencial" name="veterinario-modalidade" value="presencial" checked>
+                                        <span><strong>Presencial</strong><small>Só atende na loja</small></span>
+                                    </label>
+                                    <label class="opcao-modalidade" for="veterinario-modalidade-teleconsulta">
+                                        <input type="radio" id="veterinario-modalidade-teleconsulta" name="veterinario-modalidade" value="teleconsulta">
+                                        <span><strong>Teleconsulta</strong><small>Só atende por vídeo</small></span>
+                                    </label>
+                                    <label class="opcao-modalidade" for="veterinario-modalidade-ambos">
+                                        <input type="radio" id="veterinario-modalidade-ambos" name="veterinario-modalidade" value="ambos">
+                                        <span><strong>Ambos</strong><small>Presencial e teleconsulta</small></span>
+                                    </label>
+                                </div>
+                            </fieldset>
                             <fieldset class="inteiro grade-horarios-veterinario">
                                 <legend>Horários de atendimento</legend>
                                 <p class="ajuda">Marque os horários de início de cada dia. Se deixar tudo desmarcado, vale o padrão: segunda a sábado, inícios das 08h às 17h. Dia sem nenhum horário marcado é dia sem atendimento.</p>
