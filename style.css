@@ -701,7 +701,6 @@ a {
 .linha-resumo strong {
     color: var(--color-green);
     font-size: 11px;
-    text-transform: uppercase;
 }
 
 .acoes-resumo {
@@ -3969,7 +3968,6 @@ h2 {
     font-size: 11px;
     font-weight: 600;
     letter-spacing: 2px;
-    text-transform: uppercase;
 
     color: var(--color-green);
 }
@@ -4265,7 +4263,6 @@ h2 {
     font-family: 'Barlow Condensed', sans-serif;
     font-size: 20px;
     letter-spacing: .04em;
-    text-transform: uppercase;
     text-align: center;
 }
 
@@ -4282,7 +4279,6 @@ h2 {
     font-size: 10px;
     font-weight: 700;
     letter-spacing: .08em;
-    text-transform: uppercase;
 }
 
 .produto-esgotado .imagem-produto img { filter: grayscale(.65); opacity: .72; }
@@ -4305,7 +4301,6 @@ h2 {
     color: #98766b;
     font-size: 12px;
     font-weight: 700;
-    text-transform: uppercase;
 }
 
 .botao-meus-pedidos {
@@ -4362,7 +4357,6 @@ h2 {
     font-size: clamp(36px, 5vw, 54px);
     font-weight: 600;
     line-height: 1;
-    text-transform: uppercase;
     color: var(--color-dark-green);
 }
 
@@ -4408,7 +4402,6 @@ h2 {
     font-family: 'Barlow Condensed', sans-serif;
     font-size: 25px;
     font-weight: 600;
-    text-transform: uppercase;
     color: var(--color-dark-green);
 }
 
@@ -4500,7 +4493,6 @@ h2 {
     font-family: 'Barlow Condensed', sans-serif;
     font-size: 30px;
     font-weight: 600;
-    text-transform: uppercase;
     color: var(--color-dark-green);
 }
 
@@ -4587,7 +4579,6 @@ h2 {
     font-family: 'Barlow Condensed', sans-serif;
     font-size: 36px;
     font-weight: 600;
-    text-transform: uppercase;
     color: var(--color-dark-green);
 }
 
@@ -4617,7 +4608,6 @@ h2 {
     font-family: 'Barlow Condensed', sans-serif;
     font-size: 28px;
     font-weight: 600;
-    text-transform: uppercase;
     color: var(--color-dark-green);
 }
 
@@ -4645,3 +4635,317 @@ h2 {
     .linha-cep { grid-template-columns: 1fr; }
     .conteudo-checkout { padding: 20px 16px; }
 }
+
+/* ========================================
+   PREÇO DO SERVIÇO NO AGENDAMENTO
+   (GET /api/servicos; paleta e fontes do index)
+======================================== */
+
+.preco-servico-agendamento {
+    margin-bottom: 20px;
+    padding: 16px 18px;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: var(--color-beige);
+    color: var(--color-brown);
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+.preco-servico-titulo {
+    color: var(--color-green);
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: .02em;
+}
+
+.preco-servico-descricao { margin-top: 2px; }
+
+.preco-servico-valor {
+    margin-top: 6px;
+    color: var(--color-dark-green);
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 30px;
+    font-weight: 700;
+    line-height: 1.1;
+}
+
+.precos-por-porte {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+    list-style: none;
+}
+
+.precos-por-porte li {
+    display: grid;
+    gap: 1px;
+    padding: 8px 12px;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: var(--color-cream);
+    font-size: 12px;
+}
+
+.precos-por-porte li strong {
+    color: var(--color-dark-green);
+    font-size: 15px;
+}
+
+.precos-por-porte li.destaque {
+    border-color: var(--color-dark-green);
+    background: var(--color-green);
+    color: var(--color-cream);
+}
+
+.precos-por-porte li.destaque strong { color: var(--color-cream); }
+
+.preco-servico-resumo {
+    margin-top: 10px;
+    color: var(--color-dark-green);
+    font-weight: 700;
+}
+
+.preco-servico-aviso { margin-top: 8px; }
+.preco-servico-aviso:first-child { margin-top: 0; }
+
+.ajuda-peso-pet {
+    color: #81776c;
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+/* ========================================
+   PERFIL NO CABEÇALHO (LOGADO)
+   Iniciais em círculo + nome + menu da conta,
+   na identidade do index.
+======================================== */
+
+.perfil-header { position: relative; }
+
+.botao-perfil-header {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 5px 14px 5px 5px;
+    border: 1px solid var(--color-dark-green);
+    border-radius: 999px;
+    background: var(--color-dark-green);
+    color: var(--color-white);
+    cursor: pointer;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    transition: background .3s ease;
+}
+
+.botao-perfil-header:hover { background: var(--color-green); }
+
+.botao-perfil-header:focus-visible,
+.menu-perfil-header a:focus-visible,
+.menu-perfil-header button:focus-visible {
+    outline: 3px solid #b77d5b;
+    outline-offset: 2px;
+}
+
+.avatar-iniciais {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--color-cream);
+    color: var(--color-dark-green);
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: .03em;
+}
+
+.nome-perfil-header {
+    max-width: 130px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.seta-perfil { font-size: 11px; line-height: 1; }
+
+.menu-perfil-header {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    z-index: 2100;
+    width: 240px;
+    max-width: calc(100vw - 24px);
+    padding: 8px;
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    background: var(--color-white);
+    box-shadow: 0 18px 40px rgba(73, 62, 53, .18);
+    color: var(--color-brown);
+}
+
+.menu-perfil-cabecalho {
+    display: grid;
+    gap: 1px;
+    padding: 8px 10px 10px;
+    border-bottom: 1px solid var(--color-border);
+    margin-bottom: 6px;
+}
+
+.menu-perfil-cabecalho strong {
+    color: var(--color-dark-green);
+    font-size: 14px;
+    overflow-wrap: anywhere;
+}
+
+.menu-perfil-cabecalho small {
+    color: #b77d5b;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .08em;
+}
+
+.menu-perfil-header a,
+.menu-perfil-header button {
+    display: block;
+    width: 100%;
+    padding: 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--color-brown);
+    cursor: pointer;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    text-align: left;
+    text-decoration: none;
+}
+
+.menu-perfil-header a:hover,
+.menu-perfil-header button:hover { background: var(--color-beige); }
+
+.menu-perfil-header .sair-conta { color: #9c3d2e; }
+.menu-perfil-header .sair-conta:hover { background: #f9e3de; }
+
+@media (max-width: 768px) {
+    .nome-perfil-header { max-width: 72px; }
+    .botao-perfil-header { padding-right: 10px; }
+}
+
+.ajuda-horario-agendamento {
+    display: block;
+    margin-top: 6px;
+    color: #6f6357;
+    font-size: 0.82rem;
+    line-height: 1.45;
+}
+
+.ajuda-horario-agendamento:empty { display: none; }
+
+.campo-agendamento select option:disabled { color: #a39a8d; }
+
+/* Agendamento real: erro da API e confirmação */
+.erro-agendamento {
+    margin-top: 15px;
+    padding: 12px;
+    border-radius: 6px;
+    background: #f5e6df;
+    color: #8f5743;
+    font-size: 13px;
+    line-height: 1.5;
+    text-align: center;
+}
+
+#whatsapp-agendamento {
+    padding: 15px;
+    border-radius: 4px;
+    background: var(--color-green);
+    color: var(--color-white);
+    font-size: 13px;
+    text-align: center;
+    text-decoration: none;
+    transition: background 0.3s ease;
+}
+
+#whatsapp-agendamento:hover { background: var(--color-dark-green); }
+
+#concluir-agendamento {
+    padding: 12px;
+    border: 1px solid var(--color-border);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--color-green);
+    cursor: pointer;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+}
+
+#concluir-agendamento:hover { background: var(--color-beige); }
+#confirmar-agendamento:disabled { opacity: 0.65; cursor: wait; }
+
+/* Foto e modelos de avatar do pet */
+.foto-pet-agendamento {
+    display: flex;
+    gap: 16px;
+    align-items: flex-start;
+    margin: 18px 0 6px;
+}
+.previa-pet {
+    flex-shrink: 0;
+    width: 84px;
+    height: 84px;
+    border-radius: 50%;
+    overflow: hidden;
+    background: var(--color-beige);
+    border: 2px solid var(--color-border);
+    display: grid;
+    place-items: center;
+    color: var(--color-green);
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 28px;
+}
+.previa-pet img, .previa-pet svg { width: 100%; height: 100%; object-fit: cover; display: block; }
+.titulo-foto-pet { margin: 0 0 4px; color: var(--color-brown); font-size: 13px; font-weight: 600; }
+.botoes-foto-pet { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.botoes-foto-pet button {
+    padding: 9px 14px;
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--color-green);
+    cursor: pointer;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+}
+.botoes-foto-pet button:hover { background: var(--color-beige); }
+.erro-foto-pet { margin-top: 8px; color: #8f5743; font-size: 12px; }
+.rotulo-modelos-pet { display: block; margin-bottom: 10px; color: var(--color-brown); font-size: 13px; font-weight: 600; }
+.grade-modelos-pet {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+    gap: 10px;
+}
+.modelo-pet {
+    padding: 8px 4px 6px;
+    border: 2px solid var(--color-border);
+    border-radius: 12px;
+    background: var(--color-white);
+    cursor: pointer;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 11px;
+    color: var(--color-brown);
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+}
+.modelo-pet svg { width: 52px; height: 52px; border-radius: 50%; }
+.modelo-pet:hover { border-color: var(--color-accent); }
+.modelo-pet.selecionado { border-color: var(--color-green); background: var(--color-beige); }

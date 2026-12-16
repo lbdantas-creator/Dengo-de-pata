@@ -22,7 +22,7 @@
                     <small>Central do lojista</small>
                 </div>
             </div>
-            <span class="sidebar-rotulo">OPERAÇÃO DA LOJA</span>
+            <span class="sidebar-rotulo">Operação da loja</span>
             <div class="menu">
                 <button type="button" data-secao-alvo="visao" aria-pressed="true"><span class="numero" aria-hidden="true">01</span> Visão geral</button>
                 <button type="button" data-secao-alvo="produtos" aria-pressed="false"><span class="numero" aria-hidden="true">02</span> Produtos e estoque</button>
@@ -35,13 +35,15 @@
             </div>
             <footer class="sidebar-rodape">
                 <strong id="nome-usuario">Carregando…</strong>
-                <small id="papel-usuario">Gestão da loja</small>
+                <span class="selo-perfil" id="papel-usuario">Proprietário</span>
+                <small id="email-usuario"></small>
             </footer>
         </nav>
 
         <main class="conteudo">
             <header class="topo">
                 <span class="kicker">Dengo de Pata / Administração</span>
+                <span class="selo-perfil selo-perfil-topo" id="selo-perfil-topo">Proprietário</span>
                 <div class="acoes-topo">
                     <a class="botao secundario" href="../index.html">Ver vitrine ↗</a>
                     <button class="botao secundario" id="botao-trocar-perfil" type="button" title="Encerra a sessão e volta para entrar com outra conta">Trocar perfil</button>
@@ -50,7 +52,7 @@
             </header>
 
             <h1 class="saudacao" id="saudacao">Bom dia, equipe Dengo!</h1>
-            <p class="subtitulo">Acompanhe o que precisa de atenção na sua loja.</p>
+            <p class="subtitulo">Resumo do negócio: o que precisa da sua decisão hoje.</p>
 
             <p class="mensagem" id="mensagem" role="status" aria-live="polite" hidden></p>
 
@@ -249,62 +251,69 @@
                     </div>
                 </div>
             </section>
-            <!-- 04 · Serviços (consulta; edição aguardando backend) -->
+            <!-- 04 · Serviços (preços por porte; edição só do dono) -->
             <section data-secao="servicos" hidden>
                 <div class="cartao">
                     <div class="titulo-linha">
                         <div>
                             <h3>Serviços da loja</h3>
-                            <p>Serviços que podem ser agendados hoje, de segunda a sábado, das 8h às 18h, de hora em hora.</p>
+                            <p>Preços por porte: pequeno até 10 kg, médio até 25 kg e grande acima de 25 kg. Serviços com preço fixo, &ldquo;a partir de&rdquo; ou cobrança por diária/sessão aparecem como cadastrados.</p>
                         </div>
-                        <button type="button" class="botao" disabled title="Aguardando backend de serviços">＋ Novo serviço</button>
+                        <button type="button" class="botao" id="botao-novo-servico">＋ Novo serviço</button>
                     </div>
-                    <p><span class="selo-em-breve">Preços por espécie e porte · em breve</span></p>
-                    <div class="lista" id="lista-servicos">
-                        <article class="item"><h4>Banho e tosa</h4><p>Preço por espécie e porte a definir.</p></article>
-                        <article class="item"><h4>Tosa higiênica</h4><p>Preço por espécie e porte a definir.</p></article>
-                        <article class="item"><h4>Hidratação e estética</h4><p>Preço por espécie e porte a definir.</p></article>
-                        <article class="item"><h4>Consulta veterinária</h4><p>Preço por espécie e porte a definir.</p></article>
-                        <article class="item"><h4>Vacinação</h4><p>Preço por espécie e porte a definir.</p></article>
-                        <article class="item"><h4>Creche / Day Care</h4><p>Preço por espécie e porte a definir.</p></article>
-                        <article class="item"><h4>Adestramento</h4><p>Preço por espécie e porte a definir.</p></article>
+                    <div class="lista" id="lista-servicos" aria-live="polite">
+                        <p class="estado">Carregando serviços…</p>
                     </div>
 
-                    <form class="grade-form caixa-form" aria-describedby="nota-servicos">
-                        <h4 class="inteiro">Novo serviço (visual)</h4>
+                    <form id="formulario-servico" class="grade-form caixa-form" aria-describedby="nota-servicos" hidden>
+                        <h4 class="inteiro" id="titulo-formulario-servico">Novo serviço</h4>
+                        <input type="hidden" id="servico-id">
                         <label>Nome do serviço
-                            <input maxlength="64" placeholder="Ex.: Banho e tosa" disabled>
+                            <input id="servico-nome" maxlength="64" placeholder="Ex.: Banho e tosa" required>
                         </label>
                         <label>Preço cobrado por
-                            <select disabled><option>Atendimento</option><option>Diária</option></select>
+                            <select id="servico-cobrado-por">
+                                <option value="atendimento">Atendimento</option>
+                                <option value="diaria">Diária</option>
+                                <option value="sessao">Sessão</option>
+                            </select>
                         </label>
                         <label>Espécie
-                            <select disabled><option>Cães</option><option>Gatos</option><option>Cães e gatos</option></select>
+                            <select id="servico-especie">
+                                <option value="caes">Cães</option>
+                                <option value="gatos">Gatos</option>
+                                <option value="caes_e_gatos">Cães e gatos</option>
+                            </select>
                         </label>
                         <label>Duração (min, opcional)
-                            <input type="number" min="5" max="720" step="5" placeholder="Ex.: 60" disabled>
+                            <input id="servico-duracao" type="number" min="1" step="1" placeholder="Ex.: 60">
                         </label>
                         <fieldset class="inteiro">
                             <legend>Preços por porte (R$)</legend>
                             <p class="ajuda">Deixe em branco os portes que a loja não atende.</p>
                             <div class="precos-grade">
-                                <strong>Cães</strong>
-                                <label>Pequeno <input type="number" min="0" step="0.01" disabled></label>
-                                <label>Médio <input type="number" min="0" step="0.01" disabled></label>
-                                <label>Grande <input type="number" min="0" step="0.01" disabled></label>
-                            </div>
-                            <div class="precos-grade">
-                                <strong>Gatos</strong>
-                                <label>Pequeno <input type="number" min="0" step="0.01" disabled></label>
-                                <label>Médio <input type="number" min="0" step="0.01" disabled></label>
-                                <label>Grande <input type="number" min="0" step="0.01" disabled></label>
+                                <label>Pequeno <input id="servico-preco-pequeno" type="text" inputmode="decimal" placeholder="Ex.: 60,00"></label>
+                                <label>Médio <input id="servico-preco-medio" type="text" inputmode="decimal" placeholder="Ex.: 75,00"></label>
+                                <label>Grande <input id="servico-preco-grande" type="text" inputmode="decimal" placeholder="Ex.: 90,00"></label>
                             </div>
                         </fieldset>
+                        <label class="inteiro">Descrição (opcional)
+                            <textarea id="servico-descricao" rows="2" placeholder="Como o serviço é feito na loja"></textarea>
+                        </label>
+                        <label>Preço fixo (R$, opcional)
+                            <input id="servico-preco-fixo" type="text" inputmode="decimal" placeholder="Ex.: 120,00">
+                        </label>
+                        <div class="servico-opcoes">
+                            <label class="campo-check"><input id="servico-a-partir-de" type="checkbox"> Preço &ldquo;a partir de&rdquo;</label>
+                            <label class="campo-check"><input id="servico-ativo" type="checkbox" checked> Serviço ativo</label>
+                        </div>
+                        <p class="servico-retorno inteiro" id="servico-retorno" aria-live="polite"></p>
                         <div class="inteiro acoes-form">
-                            <button type="button" class="botao" disabled>Salvar serviço</button>
+                            <button type="submit" class="botao" id="botao-salvar-servico">Salvar serviço</button>
+                            <button type="button" class="botao secundario" id="botao-cancelar-servico">Cancelar</button>
                         </div>
                     </form>
-                    <p class="nota" id="nota-servicos">A edição de serviços e preços por espécie e porte entra com o backend de serviços. Táxi Pet e Hospedagem entram depois, porque precisam de endereços e período.</p>
+                    <p class="nota" id="nota-servicos">Consulta, vacinação e adestramento usam o preço fixo (vacinação com &ldquo;a partir de&rdquo;); os demais, os preços por porte. Serviços desativados somem do agendamento do cliente. Táxi Pet e Hospedagem entram depois, porque precisam de endereços e período.</p>
                 </div>
             </section>
             <!-- 05 · Entregas e retirada -->
@@ -412,8 +421,8 @@
             <section data-secao="equipe" hidden>
                 <div class="cartao">
                     <h3>Equipe e acessos</h3>
-                    <p>Ninguém vira funcionário pelo cadastro público: as contas são criadas aqui e só o dono ativa ou desativa.</p>
-                    <p class="nota">No nosso sistema, <strong>dono</strong> é a Gestão da loja e <strong>funcionário</strong> cobre Atendimento e Estoque. Não há subpapéis separados no backend.</p>
+                    <p>Ninguém vira funcionário pelo cadastro público: as contas são criadas aqui e só o proprietário ativa ou desativa.</p>
+                    <p class="nota">Perfis da Central: <strong>Proprietário</strong> vê e altera tudo (preços, serviços, entregas, clientes, equipe e configurações); <strong>Funcionário</strong> opera o dia a dia (agenda, pedidos, estoque e consultas), sem alterar preços nem regras da loja.</p>
 
                     <form id="formulario-funcionario" class="grade-form caixa-form">
                         <h4 class="inteiro">Novo funcionário</h4>
@@ -432,13 +441,14 @@
                         </label>
                         <label>Papel
                             <select disabled>
-                                <option>Atendimento e Estoque (funcionário)</option>
-                                <option>Gestão (dono)</option>
+                                <option>Funcionário</option>
+                                <option>Proprietário</option>
                             </select>
                             <span class="ajuda">Conta criada aqui é sempre de funcionário.</span>
                         </label>
+                        <p class="servico-retorno inteiro" id="funcionario-retorno" aria-live="polite"></p>
                         <div class="inteiro acoes-form">
-                            <button class="botao" type="submit">Cadastrar funcionário</button>
+                            <button class="botao" type="submit" id="botao-cadastrar-funcionario">Cadastrar funcionário</button>
                         </div>
                     </form>
 
@@ -468,7 +478,7 @@
                         </div>
                     </form>
                     <h3>Senha e segurança</h3>
-                    <p>A troca e a recuperação de senha serão feitas pelo serviço de autenticação, quando ele tiver essa etapa. Por enquanto, senhas iniciais são definidas pela gestão em Equipe e acessos.</p>
+                    <p>A troca e a recuperação de senha serão feitas pelo serviço de autenticação, quando ele tiver essa etapa. Por enquanto, senhas iniciais são definidas pelo proprietário em Equipe e acessos.</p>
                 </div>
             </section>
             </div>
