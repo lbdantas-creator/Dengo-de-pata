@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Política de privacidade da Dengo de Pata: quais dados a loja coleta, para que usa e como você exerce seus direitos.">
+    <title>Política de privacidade | Dengo de Pata</title>
+    <link rel="icon" type="image/png" href="img/favicon.png">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap');
+
+        :root {
+            --color-cream: #f8f5ed;
+            --color-beige: #eeeade;
+            --color-green: #465f4e;
+            --color-dark-green: #354d3e;
+            --color-brown: #493e35;
+            --color-white: #ffffff;
+            --color-border: #d8d2c5;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'DM Sans', sans-serif;
+            background-color: var(--color-cream);
+            color: var(--color-brown);
+            line-height: 1.8;
+            font-size: 15px;
+        }
+
+        a {
+            color: var(--color-green);
+            font-weight: 700;
+            text-decoration: underline;
+            text-underline-offset: 2px;
+        }
+
+        a:hover {
+            color: var(--color-dark-green);
+        }
+
+        .topo-pagina {
+            padding: 28px max(6%, calc((100vw - 860px) / 2));
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 16px;
+            border-bottom: 1px solid var(--color-border);
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            color: var(--color-green);
+            text-decoration: none;
+        }
+
+        .imagem-logo {
+            width: 44px;
+            height: 44px;
+            object-fit: contain;
+            flex-shrink: 0;
+        }
+
+        .texto-logo {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .texto-logo strong {
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: 28px;
+            font-weight: 600;
+            line-height: 1;
+        }
+
+        .texto-logo strong span {
+            color: #b77d5b;
+        }
+
+        .texto-logo small {
+            font-size: 10px;
+            margin-top: 4px;
+            color: #81776c;
+        }
+
+        .voltar-loja {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            min-height: 44px;
+            padding: 10px 18px;
+            border: 1px solid var(--color-green);
+            border-radius: 999px;
+            color: var(--color-green);
+            text-decoration: none;
+            font-size: 13px;
+        }
+
+        .voltar-loja:hover {
+            background: var(--color-green);
+            color: var(--color-cream);
+        }
+
+        .voltar-loja svg {
+            width: 16px;
+            height: 16px;
+            flex-shrink: 0;
+        }
+
+        .conteudo-pagina {
+            max-width: 860px;
+            margin: 0 auto;
+            padding: 48px 6% 64px;
+        }
+
+        .identificacao-pagina {
+            color: var(--color-green);
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 1.5px;
+        }
+
+        h1 {
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: clamp(38px, 7vw, 54px);
+            font-weight: 500;
+            line-height: 1.1;
+            margin: 10px 0 14px;
+        }
+
+        .resumo-pagina {
+            max-width: 640px;
+            color: #6f6357;
+            margin-bottom: 12px;
+        }
+
+        .atualizacao-pagina {
+            color: #81776c;
+            font-size: 13px;
+            margin-bottom: 36px;
+        }
+
+        h2 {
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: clamp(26px, 5vw, 32px);
+            font-weight: 600;
+            line-height: 1.2;
+            color: var(--color-dark-green);
+            margin: 38px 0 12px;
+        }
+
+        p {
+            margin-bottom: 14px;
+        }
+
+        ul {
+            margin: 0 0 16px 20px;
+        }
+
+        li {
+            margin-bottom: 8px;
+        }
+
+        .caixa-destaque {
+            background: var(--color-beige);
+            border: 1px solid var(--color-border);
+            border-radius: 8px;
+            padding: 20px 22px;
+            margin: 20px 0;
+        }
+
+        .caixa-destaque p:last-child {
+            margin-bottom: 0;
+        }
+
+        .completar {
+            background: #f5e6df;
+            border-radius: 4px;
+            padding: 1px 6px;
+            color: #8f5743;
+            font-weight: 600;
+        }
+
+        .rodape-pagina {
+            padding: 36px max(6%, calc((100vw - 860px) / 2));
+            background: var(--color-dark-green);
+            color: var(--color-cream);
+            font-size: 13px;
+        }
+
+        .rodape-pagina nav {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px 26px;
+            margin-bottom: 16px;
+        }
+
+        .rodape-pagina a {
+            color: var(--color-cream);
+        }
+
+        .rodape-pagina p {
+            color: rgba(248, 245, 237, .75);
+            margin-bottom: 0;
+        }
+
+        @media (max-width: 640px) {
+            body {
+                font-size: 14px;
+            }
+
+            .topo-pagina {
+                padding-top: 20px;
+                padding-bottom: 20px;
+            }
+
+            .conteudo-pagina {
+                padding-top: 36px;
+                padding-bottom: 48px;
+            }
+
+            .caixa-destaque {
+                padding: 16px 18px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <header class="topo-pagina">
+        <a href="index.html" class="logo" aria-label="Dengo de Pata - Página inicial">
+            <img src="img/logo.png" alt="Dengo de Pata" class="imagem-logo">
+            <span class="texto-logo">
+                <strong>dengo de pata<span>.</span></strong>
+                <small>Cuidado que abraça.</small>
+            </span>
+        </a>
+
+        <a href="index.html" class="voltar-loja">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+            Voltar para a loja
+        </a>
+    </header>
+
+    <main class="conteudo-pagina">
+        <span class="identificacao-pagina">Dengo de Pata</span>
+        <h1>Política de privacidade</h1>
+        <p class="resumo-pagina">
+            Esta página explica, em linguagem simples, quais dados a
+            Dengo de Pata coleta quando você cria uma conta, cadastra
+            seu pet, agenda um cuidado ou faz um pedido, para que esses
+            dados são usados e como você pode exercer seus direitos.
+        </p>
+        <p class="atualizacao-pagina">
+            Última atualização: <span class="completar">[completar: data da última atualização]</span>
+        </p>
+
+        <h2>Quem cuida dos seus dados</h2>
+        <p>
+            A responsável pelos dados tratados neste site é a Dengo de
+            Pata, loja de cuidados e produtos para pets em Salvador,
+            Bahia, com retirada de pedidos no Shopping Barra.
+        </p>
+        <ul>
+            <li>Razão social e CNPJ: <span class="completar">[completar: razão social e CNPJ da loja]</span></li>
+            <li>Endereço completo: <span class="completar">[completar: endereço completo da loja]</span></li>
+            <li>E-mail oficial: <span class="completar">[completar: e-mail oficial da loja]</span></li>
+            <li>WhatsApp da loja: <a href="https://wa.me/5574981119595" target="_blank" rel="noopener noreferrer">+55 74 98111-9595</a></li>
+            <li>Responsável pelos dados (encarregado): <span class="completar">[completar: nome do responsável pelos dados, se houver]</span></li>
+        </ul>
+
+        <h2>Quais dados a loja coleta</h2>
+        <p>Coletamos somente os dados necessários para atender você e seu pet:</p>
+        <ul>
+            <li>
+                <strong>Dados da conta:</strong> nome completo, e-mail,
+                número de WhatsApp, CPF e senha. O CPF fica protegido e
+                com acesso restrito à loja, usado para identificar sua
+                conta. A senha não fica visível para a equipe.
+            </li>
+            <li>
+                <strong>Dados do pet:</strong> nome, espécie, raça,
+                porte, idade, peso, observações de cuidado que você
+                registrar e a foto do pet, quando você envia uma.
+            </li>
+            <li>
+                <strong>Agendamentos:</strong> serviço escolhido, data,
+                horário e o pet atendido.
+            </li>
+            <li>
+                <strong>Pedidos:</strong> produtos comprados, valores,
+                forma de recebimento escolhida e, na entrega, o endereço
+                completo e o CEP que você informa para o cálculo do frete.
+            </li>
+            <li>
+                <strong>Mensagens:</strong> o conteúdo das conversas que
+                você inicia com a loja pelo WhatsApp, como a confirmação
+                de um pedido.
+            </li>
+            <li>
+                <strong>Dados de navegação:</strong> informações
+                técnicas básicas do acesso ao site, como o tipo de
+                aparelho e as preferências que você salva no navegador,
+                para o site funcionar e lembrar suas escolhas.
+            </li>
+        </ul>
+        <p>
+            A loja não pede dados de cartão de crédito no site: o
+            pagamento é feito por Pix após a confirmação do pedido ou
+            na retirada, como explicado nos
+            <a href="termos.html">Termos de uso</a>.
+        </p>
+
+        <h2>Para que os dados são usados</h2>
+        <ul>
+            <li>Criar e proteger sua conta e permitir o seu acesso ao site;</li>
+            <li>Agendar, confirmar, remarcar e cancelar os cuidados do seu pet;</li>
+            <li>Receber, confirmar, separar e entregar ou deixar pronto para retirada o seu pedido;</li>
+            <li>Calcular o frete de entrega a partir do CEP informado;</li>
+            <li>Falar com você sobre agendamentos, pedidos e o cuidado do seu pet, principalmente pelo WhatsApp;</li>
+            <li>Enviar o link de recuperação de senha para o seu e-mail quando você pedir;</li>
+            <li>Manter o histórico de atendimentos e compras da sua conta;</li>
+            <li>Cumprir obrigações legais, fiscais e de segurança.</li>
+        </ul>
+        <p>
+            A loja não vende os seus dados. Eles só são compartilhados
+            com quem precisa deles para o atendimento acontecer: a
+            equipe da loja, quem faz a entrega do seu pedido e os
+            prestadores que mantêm o site no ar e enviam e-mails do
+            sistema, como o de recuperação de senha.
+            <span class="completar">[completar: nomes dos prestadores de hospedagem, e-mail e entrega, se quiser listá-los]</span>
+        </p>
+
+        <h2>Comunicação pelo WhatsApp</h2>
+        <p>
+            O WhatsApp é o canal principal de atendimento da loja. Ao
+            informar seu número no cadastro e ao tocar em botões como
+            o de enviar o pedido, você autoriza a loja a falar com você
+            por esse número sobre agendamentos, confirmações, retirada
+            e entrega. Se um dia você não quiser mais receber mensagens
+            que não sejam essenciais ao atendimento, é só avisar a loja
+            pelo próprio WhatsApp.
+        </p>
+
+        <h2>Por quanto tempo os dados ficam guardados</h2>
+        <p>
+            Os dados da sua conta, dos seus pets, dos agendamentos e
+            dos pedidos ficam guardados enquanto a sua conta existir,
+            para você consultar seu histórico e a loja prestar o
+            atendimento. Depois do encerramento da conta, a loja mantém
+            apenas o que a lei exige guardar, como registros fiscais de
+            compras, pelo prazo legal, e apaga ou anonimiza o restante.
+            <span class="completar">[completar: prazos exatos de retenção que a loja adota]</span>
+        </p>
+
+        <h2>Como os dados são protegidos</h2>
+        <p>
+            O acesso aos dados é limitado à equipe da loja, com perfis
+            diferentes para proprietário e funcionários, e cada pessoa
+            da equipe entra com a própria conta. O CPF fica protegido e
+            não aparece para quem não precisa dele, e a sua senha nunca
+            é mostrada para a equipe. Se você esquecer a senha, use o
+            link “Esqueci minha senha” na tela de entrada: enviamos um
+            link de recuperação para o seu e-mail, sem revelar se existe
+            ou não uma conta com aquele endereço.
+        </p>
+
+        <h2>Seus direitos</h2>
+        <p>
+            Pela Lei Geral de Proteção de Dados (LGPD), você pode, a
+            qualquer momento e sem custo:
+        </p>
+        <ul>
+            <li>Saber se a loja trata dados seus e acessar esses dados;</li>
+            <li>Corrigir dados incompletos, desatualizados ou errados, como nome, WhatsApp, endereço e dados do pet;</li>
+            <li>Pedir a exclusão dos dados que não precisam mais ser guardados, incluindo a foto do pet e o encerramento da conta;</li>
+            <li>Pedir informações sobre com quem os dados foram compartilhados;</li>
+            <li>Retirar um consentimento que você tenha dado, quando o uso depender dele;</li>
+            <li>Reclamar à Autoridade Nacional de Proteção de Dados se entender que algo não foi atendido.</li>
+        </ul>
+        <div class="caixa-destaque">
+            <p>
+                Para exercer qualquer um desses direitos, fale com a
+                loja pelo WhatsApp
+                <a href="https://wa.me/5574981119595" target="_blank" rel="noopener noreferrer">+55 74 98111-9595</a>.
+                Para proteger a sua conta, a loja pode pedir uma
+                confirmação simples de identidade antes de atender ao
+                pedido.
+            </p>
+        </div>
+
+        <h2>Mudanças nesta política</h2>
+        <p>
+            Se esta política mudar, a nova versão fica publicada nesta
+            mesma página, com a data de atualização no topo. Mudanças
+            importantes também serão avisadas pelos canais da loja.
+        </p>
+    </main>
+
+    <footer class="rodape-pagina">
+        <nav aria-label="Páginas da loja">
+            <a href="index.html">Voltar para a loja</a>
+            <a href="privacidade.html">Política de privacidade</a>
+            <a href="termos.html">Termos de uso</a>
+            <a href="https://wa.me/5574981119595" target="_blank" rel="noopener noreferrer">WhatsApp da loja</a>
+        </nav>
+        <p>Dengo de Pata, Salvador, Bahia. Cuidado que abraça.</p>
+    </footer>
+</body>
+</html>

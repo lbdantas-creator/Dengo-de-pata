@@ -6377,3 +6377,76 @@ main section[id],
     height: 1em;
     margin-right: 0.12em;
 }
+
+/* ========================================
+   RECUPERAÇÃO DE SENHA E ACEITE DO CADASTRO
+   (mesma identidade do modal do Clube Dengo)
+======================================== */
+
+/* Link "Esqueci minha senha" no login, alinhado à direita
+   do campo de senha, com área de toque confortável. */
+.linha-esqueci-senha {
+    display: flex;
+    justify-content: flex-end;
+    margin: -6px 0 4px;
+}
+
+.link-esqueci-senha {
+    min-height: 44px;
+    padding: 6px 2px;
+
+    border: none;
+    background: transparent;
+
+    color: var(--color-green);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+
+    cursor: pointer;
+}
+
+.link-esqueci-senha:hover {
+    text-decoration: underline;
+}
+
+.link-esqueci-senha:focus-visible {
+    outline: 2px solid var(--color-green);
+    outline-offset: 2px;
+    border-radius: 3px;
+}
+
+/* Dica curta abaixo de um campo do modal. */
+.dica-campo-clube {
+    color: #81776c;
+    font-size: 10px;
+    line-height: 1.6;
+}
+
+/* Ciência dos termos e da privacidade no cadastro. */
+.aceite-cadastro {
+    margin: 4px 0 10px;
+
+    color: #81776c;
+    font-size: 11px;
+    line-height: 1.7;
+    text-align: center;
+}
+
+.aceite-cadastro a {
+    color: var(--color-green);
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.aceite-cadastro a:hover {
+    color: var(--color-dark-green);
+}
+
+/* Botão do modal enquanto o pedido está sendo enviado. */
+.botao-cadastro-clube:disabled {
+    opacity: 0.65;
+    cursor: wait;
+    transform: none;
+}
