@@ -25,6 +25,11 @@ const {
 } = require('../utils/validacao');
 const { protegerCpf, cpfMascarado } = require('../utils/cpf-protegido');
 const {
+    notificacaoAgendamentoStatus,
+    nomeDoVeterinario,
+    notificarCliente
+} = require('../utils/notificacoes');
+const {
     STATUS_AGENDAMENTO,
     TRANSICOES_STATUS,
     limitesDoDia,
@@ -222,6 +227,27 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                             'Atualize a agenda e tente de novo.'
                     });
                 }
+
+                // Notificação do coração do cliente (confirmado,
+                // cancelado ou concluído pela loja). Só chega aqui
+                // quem mudou o status de verdade: repetir a mesma
+                // transição responde 409 acima, sem duplicar.
+                const agendamento = resultado.rows[0];
+                await notificarCliente(
+                    pool,
+                    agendamento.customer_id,
+                    notificacaoAgendamentoStatus({
+                        status: novoStatus,
+                        servico: agendamento.servico,
+                        dataHora: agendamento.data_hora,
+                        veterinarioNome: await nomeDoVeterinario(
+                            pool, agendamento.veterinario_id
+                        ),
+                        modalidadeConsulta:
+                            agendamento.modalidade_consulta,
+                        pelaLoja: true
+                    })
+                );
 
                 return res.status(200).json({
                     mensagem: 'Status do agendamento atualizado.',

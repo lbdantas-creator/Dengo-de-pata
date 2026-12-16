@@ -51,6 +51,12 @@ const {
     horariosDoDia
 } = require('../utils/agendamento');
 const {
+    notificacaoAgendamentoCriado,
+    notificacaoAgendamentoStatus,
+    nomeDoVeterinario,
+    notificarCliente
+} = require('../utils/notificacoes');
+const {
     MODALIDADES_CONSULTA,
     horasDoVeterinarioNoDia,
     diaSemanaDaData,
@@ -539,6 +545,22 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                 ]
             );
 
+            // Notificação do coração: confirma para o cliente o que
+            // ele acabou de agendar. Best effort (utils/notificacoes):
+            // se falhar, o agendamento continua valendo.
+            await notificarCliente(
+                pool,
+                req.cliente.id,
+                notificacaoAgendamentoCriado({
+                    servico,
+                    dataHora: resultado.rows[0].data_hora,
+                    veterinarioNome: veterinario
+                        ? veterinario.nome
+                        : null,
+                    modalidadeConsulta
+                })
+            );
+
             return res.status(201).json({
                 mensagem: 'Agendamento solicitado! Aguarde a confirmação ' +
                     'da Dengo de Pata.',
@@ -698,6 +720,25 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                     mensagem: 'Este agendamento não pode mais ser cancelado.'
                 });
             }
+
+            // Registro no coração de quem cancelou: o próprio
+            // cliente. Repetir o cancelamento responde 409 acima,
+            // então não duplica a notificação.
+            const cancelado = atualizado.rows[0];
+            await notificarCliente(
+                pool,
+                req.cliente.id,
+                notificacaoAgendamentoStatus({
+                    status: 'cancelado',
+                    servico: cancelado.servico,
+                    dataHora: cancelado.data_hora,
+                    veterinarioNome: await nomeDoVeterinario(
+                        pool, cancelado.veterinario_id
+                    ),
+                    modalidadeConsulta: cancelado.modalidade_consulta,
+                    pelaLoja: false
+                })
+            );
 
             return res.status(200).json({
                 mensagem: 'Agendamento cancelado.',

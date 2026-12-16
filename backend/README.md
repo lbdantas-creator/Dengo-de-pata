@@ -82,6 +82,15 @@ psql "$DATABASE_URL" -f db/migrations/010-servico-foto.sql
 psql "$DATABASE_URL" -f db/migrations/011-preferencias-comunicacao.sql
 ```
 
+A `012-notificacoes.sql` cria a tabela `notifications`
+(notificações do cliente na área do coração) e é independente
+da `011-preferencias-comunicacao.sql` — pode ser aplicada antes
+ou depois dela:
+
+```bash
+psql "$DATABASE_URL" -f db/migrations/012-notificacoes.sql
+```
+
 ### Colocando a fase 2 em produção (passo a passo)
 
 Nada disto é automático; faça nesta ordem, revisando cada passo:
@@ -347,6 +356,9 @@ a mensagem genérica sem enviar e-mail.
 | `POST /api/agendamentos` | Agenda (`pet_id`, `servico`, `data_hora` ISO, `observacoes`); nasce `aguardando_confirmacao`. Consulta veterinária leva `veterinario_id` (obrigatório havendo veterinário ativo) e grava a foto do valor dele em `valor_consulta_centavos`. Horário precisa estar na grade do veterinário (fora da grade, `400`); veterinário `ambos` exige `modalidade_consulta` (`presencial`/`teleconsulta`), fixa pode omitir e incompatível responde `400`; mesmo veterinário no mesmo horário responde `409` |
 | `GET /api/agendamentos` | Meus agendamentos (filtro opcional `?status=`), com `veterinario_id`, `veterinario_nome`, `valor_consulta_centavos` e `modalidade_consulta` |
 | `PATCH /api/agendamentos/:id/cancelar` | Cancela até 2 horas antes |
+| `GET /api/notificacoes` | Minhas notificações (área do coração), mais recentes primeiro, até 50: `{ notificacoes: [{ id, tipo, titulo, mensagem, lida, created_at }], nao_lidas }`. Só cliente: deslogado `401`, equipe `403` |
+| `PATCH /api/notificacoes/:id/lida` | Marca uma notificação minha como lida: `{ ok: true, nao_lidas, notificacao }`; de outra pessoa ou inexistente, `404` |
+| `PATCH /api/notificacoes/marcar-todas-lidas` | Marca todas as minhas como lidas: `{ ok: true, nao_lidas: 0 }` |
 | `POST /api/pedidos` | Cria pedido da loja (ver fluxo abaixo); nasce `aguardando_confirmacao` |
 | `GET /api/pedidos` | Meus pedidos, mais recentes primeiro |
 | `GET /api/pedidos/:id` | Um pedido meu (de outra pessoa responde `404`) |
