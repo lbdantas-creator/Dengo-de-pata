@@ -59,11 +59,16 @@
     'use strict';
 
     // Endereço da API, no mesmo padrão do restante do site.
+    // Mesma origem em produção (proxy /api do vercel.json)
+    // para o cookie de sessão não ser de terceiros; no
+    // GitHub Pages, sem proxy, vai direto ao Render.
     const API_BASE_URL =
         window.location.hostname === 'localhost' ||
         window.location.hostname === '127.0.0.1'
             ? 'http://localhost:3000'
-            : 'https://landing-pet.onrender.com';
+            : window.location.hostname.endsWith('.github.io')
+                ? 'https://landing-pet.onrender.com'
+                : '';
 
     const areaEsperada = document.body.dataset.area; // 'dono' ou 'funcionario'
     let usuario = null;
@@ -203,7 +208,10 @@
             resultado = await chamarApi('/api/auth/me', { method: 'GET' });
         } catch (erro) {
             if (erro.status === 401) {
-                window.location.href = '../index.html';
+                // Volta para a página inicial avisando o motivo,
+                // em vez de simplesmente 'cair' nela sem sessão.
+                window.location.href =
+                    '../index.html?sessao=nao-reconhecida';
                 return false;
             }
             mostrarMensagem(
