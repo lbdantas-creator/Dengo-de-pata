@@ -6802,3 +6802,55 @@ main section[id],
     cursor: pointer;
     min-height: 44px;
 }
+
+/* Serviço novo cadastrado na Central, no Universo de cuidados:
+   sem foto própria, entra a patinha desenhada nas cores da loja. */
+.destaque-servico .imagem-servico-novo {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 450px;
+    background: #dce3d6;
+    color: var(--color-green);
+    clip-path: polygon(
+        0 0,
+        92% 0,
+        100% 13%,
+        100% 100%,
+        0 100%
+    );
+}
+
+.destaque-servico .imagem-servico-novo .icone-svg {
+    width: 120px;
+    height: 120px;
+}
+
+.botao-agendar-servico-novo {
+    min-height: 48px;
+    padding: 12px 26px;
+    border: none;
+    border-radius: 999px;
+    background: var(--color-green);
+    color: var(--color-cream);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.botao-agendar-servico-novo:hover {
+    background: var(--color-brown);
+}
+
+@media (max-width: 700px) {
+    .destaque-servico .imagem-servico-novo {
+        height: 260px;
+    }
+
+    .destaque-servico footer {
+        flex-wrap: wrap;
+        gap: 14px;
+    }
+}

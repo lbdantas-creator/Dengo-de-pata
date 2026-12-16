@@ -146,32 +146,42 @@ console.log('Lista de serviços:', listaServicos);
 console.log('Destaque do serviço:', destaqueServico);
 console.log('Quantidade de serviços:', servicos.length);
 
-/* Exibição dos serviços */
-if (listaServicos && destaqueServico) {
+/* Exibição dos serviços do Universo de cuidados.
+   Os dez itens fixos acima terminam em "Rações e acessórios".
+   Serviço ativo cadastrado pela dona na Central que ainda não tem
+   item fixo entra depois deles, na ordem cadastrada — assim, o
+   serviço novo aparece por último, abaixo de Rações e acessórios.
+   Sem resposta da API, ficam só os fixos: nenhum serviço inventado. */
+let servicosUniverso = servicos.map(servico => ({ ...servico, fixo: true }));
+let servicoSelecionadoUniverso = 0;
 
-    let servicoSelecionado = 0;
+const SETA_SERVICO_SVG = '<svg class="icone-svg" viewBox="0 0 24 24" ' +
+    'fill="none" stroke="currentColor" stroke-width="2" ' +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ' +
+    'focusable="false"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg>';
 
-    function mostrarServico(indice) {
+const PATA_SERVICO_SVG = '<svg class="icone-svg" viewBox="0 0 24 24" ' +
+    'fill="currentColor" aria-hidden="true" focusable="false">' +
+    '<circle cx="5.5" cy="10" r="2.2"/><circle cx="9.5" cy="5.8" r="2.4"/>' +
+    '<circle cx="14.5" cy="5.8" r="2.4"/><circle cx="18.5" cy="10" r="2.2"/>' +
+    '<path d="M12 11.5c3.2 0 5.8 2.6 5.8 5.2 0 1.9-1.5 3.1-3.4 3.1' +
+    '-.9 0-1.5-.3-2.4-.3s-1.5.3-2.4.3c-1.9 0-3.4-1.2-3.4-3.1' +
+    '0-2.6 2.6-5.2 5.8-5.2z"/></svg>';
 
-        const servico = servicos[indice];
+function mostrarServicoUniverso(indice) {
+    if (!listaServicos || !destaqueServico) return;
+    const servico = servicosUniverso[indice];
+    if (!servico) return;
+    servicoSelecionadoUniverso = indice;
 
-        if (!servico) return;
+    listaServicos.querySelectorAll('button').forEach((botao, posicao) => {
+        const selecionado = posicao === servicoSelecionadoUniverso;
+        botao.classList.toggle('ativo', selecionado);
+        botao.setAttribute('aria-pressed', String(selecionado));
+    });
 
-        servicoSelecionado = indice;
-
-        /* Atualiza o estado visual e acessível dos botões */
-        listaServicos.querySelectorAll('button').forEach((botao, posicao) => {
-
-            const selecionado = posicao === servicoSelecionado;
-
-            botao.classList.toggle('ativo', selecionado);
-
-            botao.setAttribute('aria-pressed', String(selecionado));
-
-        });
-
-
-        /* Atualiza o painel com as informações do serviço escolhido */
+    if (servico.fixo) {
+        /* Painel dos itens fixos (conteúdo do próprio site). */
         destaqueServico.innerHTML = `
             <img
                 src="${servico.imagem}"
@@ -181,7 +191,7 @@ if (listaServicos && destaqueServico) {
 
             <div>
                 <span class="texto-superior">
-                    FEITO COM CALMA. FEITO COM DENGO.
+                    Feito com calma. Feito com dengo.
                 </span>
 
                 <h3>${servico.nome}</h3>
@@ -196,46 +206,126 @@ if (listaServicos && destaqueServico) {
                         href="#contato"
                         aria-label="Consultar ${servico.nome}"
                         title="Consultar serviço"
-                    ><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg></a>
+                    >${SETA_SERVICO_SVG}</a>
                 </footer>
             </div>
         `;
+        return;
     }
 
+    /* Painel do serviço cadastrado na Central: nome, descrição e
+       preço vêm da API e entram como texto, nunca como HTML. */
+    destaqueServico.replaceChildren();
 
-    /* Cria os dez botões da lista */
-    servicos.forEach((servico, indice) => {
+    const imagem = document.createElement('div');
+    imagem.className = 'imagem-servico-novo';
+    imagem.innerHTML = PATA_SERVICO_SVG;
+    destaqueServico.appendChild(imagem);
 
+    const corpo = document.createElement('div');
+
+    const selo = document.createElement('span');
+    selo.className = 'texto-superior';
+    selo.textContent = 'Cuidado da nossa loja';
+    corpo.appendChild(selo);
+
+    const titulo = document.createElement('h3');
+    titulo.textContent = servico.nome;
+    corpo.appendChild(titulo);
+
+    const descricao = document.createElement('p');
+    descricao.textContent = servico.descricao ||
+        'Cuidado cadastrado pela loja para o bem-estar do seu pet.';
+    corpo.appendChild(descricao);
+
+    const rodape = document.createElement('footer');
+    const precoCaixa = document.createElement('span');
+    const precoRotulo = document.createElement('small');
+    precoRotulo.textContent = 'Valor';
+    const preco = document.createElement('strong');
+    preco.textContent = textoPrecoServico(servico, null);
+    precoCaixa.append(precoRotulo, preco);
+    rodape.appendChild(precoCaixa);
+
+    const agendar = document.createElement('button');
+    agendar.type = 'button';
+    agendar.className = 'botao-agendar-servico-novo';
+    agendar.textContent = 'Agendar';
+    agendar.setAttribute('aria-label', 'Agendar ' + servico.nome);
+    agendar.addEventListener('click', () => {
+        abrirJanelaAgendamento(servico.nome);
+    });
+    rodape.appendChild(agendar);
+
+    corpo.appendChild(rodape);
+    destaqueServico.appendChild(corpo);
+}
+
+function renderizarListaServicosUniverso() {
+    if (!listaServicos || !destaqueServico) return;
+    listaServicos.replaceChildren();
+
+    servicosUniverso.forEach((servico, indice) => {
         const botao = document.createElement('button');
-
         botao.type = 'button';
         botao.className = 'item-servico';
-
         botao.setAttribute('aria-pressed', 'false');
 
-        botao.innerHTML = `
-            <span class="numero-item">
-                ${String(indice + 1).padStart(2, '0')}
-            </span>
+        const numero = document.createElement('span');
+        numero.className = 'numero-item';
+        numero.textContent = String(indice + 1).padStart(2, '0');
 
-            <span>${servico.nome}</span>
+        const nome = document.createElement('span');
+        nome.textContent = servico.nome;
 
-            <span class="seta-servico" aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg></span>
-        `;
+        const seta = document.createElement('span');
+        seta.className = 'seta-servico';
+        seta.setAttribute('aria-hidden', 'true');
+        seta.innerHTML = SETA_SERVICO_SVG;
 
+        botao.append(numero, nome, seta);
         botao.addEventListener('click', () => {
-            mostrarServico(indice);
+            mostrarServicoUniverso(indice);
         });
-
         listaServicos.appendChild(botao);
-
     });
 
-
-    /* Exibe o primeiro serviço ao carregar a página */
-    mostrarServico(0);
-
+    const indiceValido = Math.min(
+        servicoSelecionadoUniverso, servicosUniverso.length - 1);
+    mostrarServicoUniverso(Math.max(indiceValido, 0));
 }
+
+/* Chamado quando GET /api/servicos responde: acrescenta, depois de
+   Rações e acessórios, os serviços ativos sem item fixo, na ordem
+   cadastrada (ordem 0 de cadastro antigo vai para o fim). */
+function atualizarServicosUniverso(servicosDaApi) {
+    if (!Array.isArray(servicosDaApi)) return;
+
+    const nomesFixos = new Set(servicos.map(servico =>
+        normalizarNomeServico(servico.nome)));
+    /* Apelidos dos itens fixos: Atendimento veterinário é a
+       Consulta veterinária da API. */
+    nomesFixos.add('consulta veterinaria');
+
+    const novos = servicosDaApi
+        .filter(servico => servico && servico.nome &&
+            servico.ativo !== false &&
+            !nomesFixos.has(normalizarNomeServico(servico.nome)))
+        .sort((a, b) =>
+            ((Number(a.ordem) || 0) === 0) -
+                ((Number(b.ordem) || 0) === 0) ||
+            (Number(a.ordem) || 0) - (Number(b.ordem) || 0) ||
+            (Number(a.id) || 0) - (Number(b.id) || 0))
+        .map(servico => ({ ...servico, fixo: false }));
+
+    servicosUniverso = [
+        ...servicos.map(servico => ({ ...servico, fixo: true })),
+        ...novos
+    ];
+    renderizarListaServicosUniverso();
+}
+
+renderizarListaServicosUniverso();
 
 /* ==========================================================
    LOJINHA — PRODUTOS REAIS, SACOLA E PREÇOS EM CENTAVOS
@@ -917,7 +1007,31 @@ async function carregarServicosApi() {
         servicosApiErro = true;
     }
     renderizarTabelaPrecos();
+    atualizarServicosUniverso(servicosApiErro ? null : servicosApi);
+    sincronizarOpcoesServicoAgendamento();
     atualizarPrecoServicoAgendamento();
+}
+
+/* Serviço ativo cadastrado na Central entra também no seletor do
+   agendamento, se ainda não estiver lá (sem duplicar os fixos). */
+function sincronizarOpcoesServicoAgendamento() {
+    if (!servicoAgendamento || !Array.isArray(servicosApi)) return;
+    const selecionado = servicoAgendamento.value;
+    const existentes = new Set(
+        [...servicoAgendamento.options].map(opcao => {
+            const nome = normalizarNomeServico(opcao.value || opcao.textContent);
+            return APELIDOS_SERVICO[nome] || nome;
+        }));
+    servicosApi.forEach(servico => {
+        if (!servico || !servico.nome || servico.ativo === false) return;
+        if (existentes.has(normalizarNomeServico(servico.nome))) return;
+        const opcao = document.createElement('option');
+        opcao.value = servico.nome;
+        opcao.textContent = servico.nome;
+        servicoAgendamento.appendChild(opcao);
+        existentes.add(normalizarNomeServico(servico.nome));
+    });
+    servicoAgendamento.value = selecionado;
 }
 
 renderizarTabelaPrecos();
@@ -1612,6 +1726,16 @@ const SERVICO_CANONICO_AGENDAMENTO = {
     'Adestramento': 'Adestramento'
 };
 
+/* Nome gravado no agendamento: canônico dos fixos ou o próprio
+   nome do serviço novo cadastrado na Central. Hospedagem e Táxi
+   pet são combinação direta, sem agenda: devolve null. */
+function nomeCanonicoAgendamento(valor) {
+    if (!valor || valor === 'Hospedagem' || valor === 'Táxi pet') {
+        return null;
+    }
+    return SERVICO_CANONICO_AGENDAMENTO[valor] || valor;
+}
+
 const HORARIOS_AGENDAMENTO = [
     '08:00', '09:00', '10:00', '11:00', '12:00',
     '13:00', '14:00', '15:00', '16:00', '17:00'
@@ -1656,7 +1780,7 @@ async function atualizarDisponibilidadeAgendamento() {
     if (!servicoAgendamento || !campoDataAgendamento ||
         !campoHorarioAgendamento) return;
 
-    const servico = SERVICO_CANONICO_AGENDAMENTO[servicoAgendamento.value];
+    const servico = nomeCanonicoAgendamento(servicoAgendamento.value);
     const data = campoDataAgendamento.value;
     const consulta = ++consultaDisponibilidadeAtual;
 
@@ -3153,7 +3277,7 @@ botaoConfirmarAgendamento.addEventListener('click', async () => {
         }
 
         const servico =
-            SERVICO_CANONICO_AGENDAMENTO[servicoAgendamento.value];
+            nomeCanonicoAgendamento(servicoAgendamento.value);
         const data = campoDataAgendamento.value;
         const horario = campoHorarioAgendamento.value;
         const observacoes =
