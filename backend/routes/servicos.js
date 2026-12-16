@@ -171,7 +171,7 @@ function criarRotasServicos({ pool }) {
                 `SELECT ${COLUNAS_SERVICO}
                  FROM services
                  WHERE ativo = TRUE
-                 ORDER BY ordem ASC, id ASC`
+                 ORDER BY (ordem = 0) ASC, ordem ASC, id ASC`
             );
 
             return res.status(200).json({ servicos: resultado.rows });
@@ -232,7 +232,7 @@ function criarRotasAdminServicos({ pool, exigirAutenticacao }) {
                 const resultado = await pool.query(
                     `SELECT ${COLUNAS_SERVICO}
                      FROM services
-                     ORDER BY ordem ASC, id ASC`
+                     ORDER BY (ordem = 0) ASC, ordem ASC, id ASC`
                 );
 
                 return res.status(200).json({
@@ -253,7 +253,10 @@ function criarRotasAdminServicos({ pool, exigirAutenticacao }) {
 
     // CADASTRAR SERVIÇO (só o dono). Sem especie/cobrado_por, vale o
     // padrão do banco: 'caes_e_gatos' e 'atendimento'. Preço de porte
-    // ausente/null significa porte não atendido.
+    // ausente/null significa porte não atendido. Sem ordem informada,
+    // o serviço novo nasce no FIM da vitrine (maior ordem + 1): ele
+    // aparece por último na página principal, abaixo dos serviços
+    // que já existiam, e nunca pula para o início.
     router.post(
         '/',
         verificarOrigem,
@@ -283,7 +286,10 @@ function criarRotasAdminServicos({ pool, exigirAutenticacao }) {
                          preco_grande_centavos, preco_fixo_centavos,
                          a_partir_de, duracao_min, ativo, ordem)
                      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-                             $11, $12)
+                             $11,
+                             COALESCE($12,
+                                 (SELECT COALESCE(MAX(ordem), 0) + 1
+                                  FROM services)))
                      RETURNING ${COLUNAS_SERVICO}`,
                     [
                         dados.nome,
@@ -297,7 +303,7 @@ function criarRotasAdminServicos({ pool, exigirAutenticacao }) {
                         dados.a_partir_de ?? false,
                         dados.duracao_min ?? null,
                         dados.ativo ?? true,
-                        dados.ordem ?? 0
+                        dados.ordem ?? null
                     ]
                 );
 

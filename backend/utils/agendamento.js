@@ -14,8 +14,9 @@
 
 const FUSO_HORARIO = 'America/Bahia';
 
-// Serviços que podem ser agendados nesta entrega. A lista é fechada: o
-// banco também a reforça com um CHECK, e qualquer outro valor é rejeitado.
+// Serviços canônicos de agendamento (os da tabela aprovada). Serviço
+// novo cadastrado pela dona na Central também é agendável: a rota
+// confere o nome na tabela services (ativo) além desta lista.
 const SERVICOS_AGENDAMENTO = [
     'Banho',
     'Tosa',
