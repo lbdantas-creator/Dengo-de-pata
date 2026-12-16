@@ -32,6 +32,7 @@ class PoolFake {
         this.areasEntrega = [];
         this.servicos = [];
         this.veterinarios = [];
+        this.notificacoes = [];
         this.pontosMovimentos = [];
         // Linha única de configurações; null simula banco sem a linha
         // (a API usa o padrão: retirada ativa, WhatsApp da dona e
@@ -40,6 +41,10 @@ class PoolFake {
         // true simula banco pré-migração 006: consultar as colunas de
         // frete de store_settings falha com 42703, como no PostgreSQL.
         this.semColunasFrete = false;
+        // true simula banco pré-migração 012: gravar notificação
+        // falha com 42P01 (tabela inexistente), como no PostgreSQL.
+        // Serve para provar que agendamento/pedido não quebram.
+        this.semNotificacoes = false;
         this.bancoFora = false;
         this.proximosIds = {
             clientes: 1,
@@ -51,6 +56,7 @@ class PoolFake {
             areasEntrega: 1,
             servicos: 1,
             veterinarios: 1,
+            notificacoes: 1,
             pontosMovimentos: 1
         };
     }
@@ -109,6 +115,77 @@ class PoolFake {
             consulta.startsWith('SAVEPOINT ') ||
             consulta.startsWith('RELEASE SAVEPOINT ') ||
             consulta.startsWith('ROLLBACK TO SAVEPOINT ')) {
+            return { rows: [] };
+        }
+
+// ---------- notificações do cliente ----------
+        if (consulta.startsWith('INSERT INTO notifications')) {
+            if (this.semNotificacoes) {
+                const erro = new Error(
+                    'relation "notifications" does not exist'
+                );
+                erro.code = '42P01';
+                throw erro;
+            }
+
+            const [customer_id, tipo, titulo, mensagem] = params;
+            this.notificacoes.push({
+                id: this.novoId('notificacoes'),
+                customer_id,
+                tipo,
+                titulo,
+                mensagem,
+                lida: false,
+                created_at: new Date()
+            });
+            return { rows: [] };
+        }
+
+        if (consulta.includes('FROM notifications') &&
+            consulta.includes('COUNT')) {
+            const [customerId] = params;
+            const total = this.notificacoes.filter(item =>
+                mesmoId(item.customer_id, customerId) && !item.lida
+            ).length;
+            // COUNT volta como string no pg de verdade.
+            return { rows: [{ total: String(total) }] };
+        }
+
+        if (consulta.includes('FROM notifications')) {
+            const [customerId, limite] = params;
+            const rows = this.notificacoes
+                .filter(item => mesmoId(item.customer_id, customerId))
+                .sort((a, b) =>
+                    new Date(b.created_at) - new Date(a.created_at) ||
+                    Number(b.id) - Number(a.id))
+                .slice(0, limite)
+                .map(item => ({ ...item }));
+            return { rows };
+        }
+
+        if (consulta.startsWith('UPDATE notifications') &&
+            consulta.includes('WHERE id = $1')) {
+            const [id, customerId] = params;
+            const notificacao = this.notificacoes.find(item =>
+                mesmoId(item.id, id) &&
+                mesmoId(item.customer_id, customerId)
+            );
+
+            if (!notificacao) {
+                return { rows: [] };
+            }
+
+            notificacao.lida = true;
+            return { rows: [{ ...notificacao }] };
+        }
+
+        if (consulta.startsWith('UPDATE notifications')) {
+            const [customerId] = params;
+            for (const item of this.notificacoes) {
+                if (mesmoId(item.customer_id, customerId)) {
+                    item.lida = true;
+                }
+            }
             return { rows: [] };
         }
 

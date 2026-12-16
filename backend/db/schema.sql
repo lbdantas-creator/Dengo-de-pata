@@ -645,3 +645,45 @@ VALUES
      'Sessão de adestramento com treinador.',
      'caes_e_gatos', 'sessao', NULL, NULL, NULL, 10000, FALSE, 60, 9)
 ON CONFLICT (nome) DO NOTHING;
+
+-- ==========================================================
+-- Notificações do cliente (área do coração)
+-- ==========================================================
+-- Quando o cliente agenda um serviço ou faz uma compra — e quando a
+-- loja confirma, cancela ou avança o pedido — nasce uma linha aqui,
+-- com título e mensagem prontos em português (utils/notificacoes.js),
+-- lida = FALSE até o cliente abrir. A lista de tipos é a mesma de
+-- TIPOS_NOTIFICACAO em utils/notificacoes.js e da migração 012.
+CREATE TABLE IF NOT EXISTS notifications (
+    id          BIGSERIAL PRIMARY KEY,
+    customer_id BIGINT NOT NULL
+        REFERENCES customers (id) ON DELETE CASCADE,
+    tipo        VARCHAR(50) NOT NULL
+        CHECK (tipo IN (
+            'agendamento_criado',
+            'agendamento_confirmado',
+            'agendamento_cancelado',
+            'agendamento_concluido',
+            'pedido_criado',
+            'pedido_confirmado',
+            'pedido_recusado',
+            'pedido_preparando',
+            'pedido_pronto_retirada',
+            'pedido_saiu_entrega',
+            'pedido_concluido',
+            'pedido_cancelado'
+        )),
+    titulo      VARCHAR(120) NOT NULL,
+    mensagem    VARCHAR(500) NOT NULL,
+    lida        BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Acelera "minhas notificações" (mais recentes primeiro).
+CREATE INDEX IF NOT EXISTS notifications_customer_created_idx
+    ON notifications (customer_id, created_at DESC, id DESC);
+
+-- Acelera a contagem de não lidas (o selo do coração).
+CREATE INDEX IF NOT EXISTS notifications_customer_nao_lidas_idx
+    ON notifications (customer_id)
+    WHERE lida = FALSE;
