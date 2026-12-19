@@ -19,9 +19,9 @@
 <body>
     <header class="header">
         <a href="#" class="logo" aria-label="Dengo de Pata - Página inicial">
-            <img src="img/logo.png" alt="Dengo de Pata" class="imagem-logo">
+            <img src="img/logo.png" alt="Logo Dengo de Pata" class="imagem-logo" data-loja-logo>
             <span class="texto-logo">
-                <strong>dengo de pata<span>.</span></strong>
+                <strong><span data-loja-nome-minusculo>dengo de pata</span><span>.</span></strong>
                 <small>Cuidado que abraça.</small>
             </span>
         </a>
@@ -178,7 +178,11 @@
                             </label>
                             <label class="opcao-checkout">
                                 <input type="radio" name="recebimento" value="entrega">
-                                <span><strong>Entrega</strong><small id="checkout-entrega-info">Somente em Salvador: frete calculado pela distância a partir do Shopping Barra, pelo CEP.</small></span>
+                                <span><strong>Entrega em Salvador</strong><small id="checkout-entrega-info">Para endereços em Salvador: frete calculado pela distância a partir do Shopping Barra, pelo CEP.</small></span>
+                            </label>
+                            <label class="opcao-checkout">
+                                <input type="radio" name="recebimento" value="correios">
+                                <span><strong>Envio pelos Correios</strong><small id="checkout-correios-info">Todo o Brasil, PAC ou SEDEX: preço e prazo oficiais calculados pelo CEP de destino, quando o envio nacional estiver ativo.</small></span>
                             </label>
 
                             <div id="campos-entrega" hidden>
@@ -204,6 +208,44 @@
                                     </label>
                                     <label for="checkout-cidade">Cidade *
                                         <input id="checkout-cidade" autocomplete="address-level2" maxlength="80">
+                                    </label>
+                                </div>
+                            </div>
+                            <div id="campos-correios" hidden>
+                                <div class="grade-endereco">
+                                    <label for="correios-destinatario">Nome de quem recebe *
+                                        <input id="correios-destinatario" autocomplete="name" maxlength="100">
+                                    </label>
+                                </div>
+                                <div class="linha-cep">
+                                    <label for="correios-cep">CEP de destino *
+                                        <input id="correios-cep" inputmode="numeric" autocomplete="postal-code" maxlength="9" placeholder="00000-000">
+                                    </label>
+                                    <button type="button" class="botao-secundario-checkout" id="cotar-correios">Calcular PAC e SEDEX</button>
+                                </div>
+                                <p class="resultado-frete" id="resultado-correios" aria-live="polite"></p>
+                                <div id="opcoes-correios" role="radiogroup" aria-label="Opções de envio pelos Correios"></div>
+                                <div class="grade-endereco">
+                                    <label for="correios-rua">Rua *
+                                        <input id="correios-rua" autocomplete="street-address" maxlength="160">
+                                    </label>
+                                    <label for="correios-numero">Número *
+                                        <input id="correios-numero" maxlength="20">
+                                    </label>
+                                    <label for="correios-complemento">Complemento
+                                        <input id="correios-complemento" maxlength="80">
+                                    </label>
+                                    <label for="correios-bairro">Bairro *
+                                        <input id="correios-bairro" maxlength="80">
+                                    </label>
+                                    <label for="correios-cidade">Cidade *
+                                        <input id="correios-cidade" autocomplete="address-level2" maxlength="80">
+                                    </label>
+                                    <label for="correios-uf">UF *
+                                        <input id="correios-uf" autocomplete="address-level1" maxlength="2" placeholder="BA">
+                                    </label>
+                                    <label for="correios-referencia">Ponto de referência
+                                        <input id="correios-referencia" maxlength="120">
                                     </label>
                                 </div>
                             </div>
@@ -1854,7 +1896,7 @@
                                 <a href="https://wa.me/5574981119595?text=Ol%C3%A1%21%20Quero%20conhecer%20a%20Dengo%20de%20Pata."
                                    data-whatsapp-loja
                                    target="_blank"
-                                   rel="noopener noreferrer">(74) 98111-9595</a>
+                                   rel="noopener noreferrer" data-whatsapp-loja-numero>(74) 98111-9595</a>
                             </p>
                         </div>
 
@@ -1898,10 +1940,10 @@
             <!-- Identidade da marca -->
             <div class="marca-rodape">
                 <a href="#" class="logo" aria-label="Dengo de Pata - Página inicial">
-                    <img src="img/logo.png" alt="Dengo de Pata" class="imagem-logo">
+                    <img src="img/logo.png" alt="Logo Dengo de Pata" class="imagem-logo" data-loja-logo>
 
                     <span class="texto-logo">
-                        <strong>dengo de pata<span>.</span></strong>
+                        <strong><span data-loja-nome-minusculo>dengo de pata</span><span>.</span></strong>
                         <small>Cuidado que abraça.</small>
                     </span>
                 </a>
@@ -1943,7 +1985,7 @@
                     <a href="https://wa.me/5574981119595?text=Ol%C3%A1%21%20Quero%20conhecer%20a%20Dengo%20de%20Pata."
                        data-whatsapp-loja
                        target="_blank"
-                       rel="noopener noreferrer">(74) 98111-9595</a>
+                       rel="noopener noreferrer" data-whatsapp-loja-numero>(74) 98111-9595</a>
                     <!-- Instagram e e-mail oficiais: adicionar aqui
                          quando forem confirmados pela loja. -->
                 </p>
@@ -1955,7 +1997,7 @@
         <!-- Direitos autorais -->
         <div class="rodape-inferior">
 
-            © 2026 Dengo de Pata.
+            © 2026 <span data-loja-nome>Dengo de Pata</span>.
             Fotografias geradas por IA.
 
         </div>
@@ -2000,6 +2042,8 @@
         crossorigin="anonymous"></script>
 
     <!-- Código principal do site. -->
+    <script src="loja/cep.js"></script>
+    <script src="loja/identidade.js"></script>
     <script src="script.js"></script>
     <script src="loja/pedidos.js"></script>
 </body>

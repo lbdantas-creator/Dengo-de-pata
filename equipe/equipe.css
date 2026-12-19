@@ -220,6 +220,9 @@ a { color: var(--color-green); font-weight: 700; }
 .subtitulo { margin: 6px 0 22px; font-size: 1rem; color: var(--color-brown); }
 
 .mensagem {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     border-radius: 12px;
     padding: .8rem 1rem;
     margin-bottom: 1rem;
@@ -229,6 +232,20 @@ a { color: var(--color-green); font-weight: 700; }
 }
 .mensagem.erro { background: #f9e3de; border-color: #e0b3aa; }
 .mensagem.sucesso { background: #e2eee2; border-color: #b9d2b9; }
+.mensagem-texto { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mensagem-fechar {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--color-border);
+    border-radius: 50%;
+    background: var(--color-white);
+    color: var(--color-green);
+    cursor: pointer;
+}
+.mensagem-fechar .icone-svg { width: 18px; height: 18px; }
 
 /* ---------- Cards de indicadores ---------- */
 .indicadores {
@@ -356,18 +373,6 @@ a { color: var(--color-green); font-weight: 700; }
     gap: 10px;
 }
 
-.dica {
-    margin-top: 18px;
-    padding: 17px 19px;
-    border-radius: var(--radius);
-    background: var(--color-dark-green);
-    color: var(--color-cream);
-}
-.dica strong {
-    font-family: "Barlow Condensed", Arial, sans-serif;
-    font-size: 1.35rem;
-}
-.dica p { color: var(--color-beige); margin: 5px 0 0; font-size: .92rem; }
 
 .nota {
     margin-top: 14px;
@@ -1185,3 +1190,128 @@ body[data-area="funcionario"] .selo-perfil {
 .form-link-consulta { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; margin-top: 10px; align-items: end; }
 .acesso-veterinario { margin-top: 10px; }
 @media (max-width: 900px) { .form-link-consulta { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- Serviços inativos, identidade, equipe completa,
+   clientes do Clube e diálogo de confirmação ---------- */
+
+/* Serviço inativo: selo já existe (.status-cancelado); o
+   cartão inteiro fica esmaecido, sem esconder os botões. */
+.item.servico-inativo { opacity: .78; background: var(--color-beige); }
+.item .acoes .botao { min-height: 44px; }
+.botao.perigo-solido {
+    background: var(--color-danger);
+    border-color: var(--color-danger);
+    color: var(--color-white);
+}
+.botao.perigo-solido:hover { background: #84301f; }
+
+/* Diálogo próprio de confirmação (excluir serviço/funcionário,
+   editar nome de cliente): mesmo desenho da Central, cabe no
+   celular sem rolagem horizontal. */
+dialog.dialogo-confirmacao {
+    border: 1px solid var(--color-border);
+    border-radius: 14px;
+    padding: 22px;
+    background: var(--color-cream);
+    color: var(--color-brown);
+    font-family: "DM Sans", Arial, sans-serif;
+}
+dialog.dialogo-confirmacao::backdrop { background: rgba(53, 77, 62, .55); }
+dialog.dialogo-confirmacao h3 { font-size: 1.6rem; margin-bottom: .4rem; }
+dialog.dialogo-confirmacao p { margin: .45rem 0; overflow-wrap: anywhere; }
+dialog.dialogo-confirmacao label {
+    display: grid;
+    gap: 5px;
+    margin: 10px 0;
+    font-size: .88rem;
+    font-weight: 700;
+    color: var(--color-dark-green);
+}
+.dialogo-acoes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 16px;
+}
+.dialogo-acoes .botao { flex: 1 1 150px; min-height: 46px; }
+
+/* Foto de pessoa (funcionário) e logo da loja: prévia
+   redonda/quadrada no mesmo padrão da foto do serviço. */
+.foto-pessoa-linha {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+.foto-pessoa-previa,
+.foto-loja-previa {
+    flex: none;
+    width: 96px;
+    height: 96px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    background: #dce3d6;
+    color: var(--color-green);
+    font-family: "Barlow Condensed", Arial, sans-serif;
+    font-size: 2rem;
+    font-weight: 700;
+}
+.foto-pessoa-previa { border-radius: 50%; }
+.foto-loja-previa { border-radius: 14px; background: var(--color-cream); }
+.foto-pessoa-previa img,
+.foto-loja-previa img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.foto-loja-previa img { object-fit: contain; padding: 6px; }
+.foto-pessoa-previa .icone-svg { width: 44px; height: 44px; }
+
+/* Cartão de funcionário/cliente com foto ou iniciais. */
+.cartao-pessoa-cabecalho {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+.cartao-pessoa-cabecalho > div { min-width: 0; }
+.avatar-pessoa {
+    flex: none;
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--color-border);
+    background: #dce3d6;
+    color: var(--color-green);
+    font-family: "Barlow Condensed", Arial, sans-serif;
+    font-size: 1.35rem;
+    font-weight: 700;
+}
+.avatar-pessoa img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.item.funcionario-inativo { opacity: .78; background: var(--color-beige); }
+.detalhes-pessoa { margin: .35rem 0 0; padding-left: 1.1rem; line-height: 1.65; }
+.chips-linha { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chips-linha .chip { margin-top: 0; }
+
+/* Seções do formulário de funcionário. */
+.secao-form-equipe { display: grid; gap: 10px; }
+.grade-form-interna { margin: 0; }
+
+@media (max-width: 700px) {
+    .foto-pessoa-previa, .foto-loja-previa { width: 80px; height: 80px; }
+    dialog.dialogo-confirmacao { padding: 18px 16px; }
+    .dialogo-acoes .botao { flex-basis: 100%; }
+}

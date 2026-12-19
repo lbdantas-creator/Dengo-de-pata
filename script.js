@@ -13,10 +13,22 @@ const API_BASE_URL =
             ? 'https://landing-pet.onrender.com'
             : '';
 
-// WhatsApp oficial da loja (74 98111-9595), em formato internacional.
-// Se GET /api/entregas/config devolver whatsapp_loja, o checkout
-// prefere aquele valor e usa este como reserva.
+// WhatsApp público da loja (74 98111-9595), em formato
+// internacional, como reserva. A identidade editável na
+// Central (GET /api/loja/identidade, via loja/identidade.js)
+// é a fonte atual: nome, número e logo acompanham o que a
+// proprietária salvar, com este padrão se a API falhar.
 const WHATSAPP_LOJA = '5574981119595';
+
+function whatsappLojaAtual() {
+    return (window.DengoIdentidade &&
+        window.DengoIdentidade.whatsapp) || WHATSAPP_LOJA;
+}
+
+function nomeLojaAtual() {
+    return (window.DengoIdentidade &&
+        window.DengoIdentidade.nome) || 'Dengo de Pata';
+}
 
 /* Tokens que chegam por link de e-mail (verificação de
    conta, confirmação/descadastro da newsletter e
@@ -547,15 +559,32 @@ function atualizarServicosUniverso(servicosDaApi) {
         apiPorNomeFixo[chave] = servico;
     });
 
+    /* Item fixo que corresponde a um serviço da Central só
+       fica no Universo se o serviço estiver na lista pública
+       (ativos): inativar ou excluir na Central tira o item
+       daqui também. Hospedagem, Táxi pet e Rações e
+       acessórios não são serviços agendáveis da API (fluxo
+       direto/loja), então continuam. Sem resposta da API,
+       esta função nem é chamada e ficam os fixos. */
+    const fixosSemServicoApi = new Set([
+        'hospedagem', 'taxi pet', 'racoes e acessorios'
+    ]);
     servicosUniverso = [
-        ...servicos.map(servico => ({
-            ...servico,
-            fixo: true,
-            api: apiPorNomeFixo[normalizarNomeServico(servico.nome)] ||
-                null,
-            imagem: fotosFixos[normalizarNomeServico(servico.nome)] ||
-                servico.imagem
-        })),
+        ...servicos
+            .filter(servico => {
+                const chave = normalizarNomeServico(servico.nome);
+                return fixosSemServicoApi.has(chave) ||
+                    Boolean(apiPorNomeFixo[chave]);
+            })
+            .map(servico => ({
+                ...servico,
+                fixo: true,
+                api: apiPorNomeFixo[
+                    normalizarNomeServico(servico.nome)] || null,
+                imagem: fotosFixos[
+                    normalizarNomeServico(servico.nome)] ||
+                    servico.imagem
+            })),
         ...novos
     ];
     renderizarListaServicosUniverso();
@@ -1330,15 +1359,34 @@ async function carregarServicosApi() {
 /* Serviço ativo cadastrado na Central entra também no seletor do
    agendamento, se ainda não estiver lá (sem duplicar os fixos). */
 function sincronizarOpcoesServicoAgendamento() {
-    if (!servicoAgendamento || !Array.isArray(servicosApi)) return;
+    if (!servicoAgendamento || !Array.isArray(servicosApi) ||
+        servicosApiErro) return;
     const selecionado = servicoAgendamento.value;
+    const ativos = new Set(servicosApi
+        .filter(servico => servico && servico.nome &&
+            servico.ativo !== false)
+        .map(servico => normalizarNomeServico(servico.nome)));
+    /* Opção fixa ou dinâmica cujo serviço saiu da lista
+       pública (inativado/excluído na Central) sai do
+       seletor. Hospedagem e Táxi pet são fluxo direto com a
+       loja, sem serviço agendável na API, e continuam. */
+    [...servicoAgendamento.options].forEach(opcao => {
+        const valor = opcao.value || opcao.textContent;
+        if (!valor || valor === 'Hospedagem' ||
+            valor === 'Táxi pet') return;
+        let chave = normalizarNomeServico(valor);
+        chave = APELIDOS_SERVICO[chave] || chave;
+        if (!ativos.has(chave)) opcao.remove();
+    });
     const existentes = new Set(
         [...servicoAgendamento.options].map(opcao => {
-            const nome = normalizarNomeServico(opcao.value || opcao.textContent);
+            const nome = normalizarNomeServico(
+                opcao.value || opcao.textContent);
             return APELIDOS_SERVICO[nome] || nome;
         }));
     servicosApi.forEach(servico => {
-        if (!servico || !servico.nome || servico.ativo === false) return;
+        if (!servico || !servico.nome ||
+            servico.ativo === false) return;
         if (existentes.has(normalizarNomeServico(servico.nome))) return;
         const opcao = document.createElement('option');
         opcao.value = servico.nome;
@@ -1346,7 +1394,10 @@ function sincronizarOpcoesServicoAgendamento() {
         servicoAgendamento.appendChild(opcao);
         existentes.add(normalizarNomeServico(servico.nome));
     });
-    servicoAgendamento.value = selecionado;
+    servicoAgendamento.value =
+        [...servicoAgendamento.options].some(
+            opcao => opcao.value === selecionado)
+            ? selecionado : '';
 }
 
 renderizarTabelaPrecos();
@@ -4250,14 +4301,14 @@ botaoConfirmarAgendamento.addEventListener('click', async () => {
 
     if (servicoDiretoAgendamento()) {
         const mensagem = [
-            '*Dengo de Pata - quero combinar um atendimento*',
+            '*' + nomeLojaAtual() + ' - quero combinar um atendimento*',
             '',
             ...dados.map(([titulo, valor]) => `*${titulo}:* ${valor}`),
             '',
             'Podem me confirmar a disponibilidade, por favor?'
         ].join('\n');
         window.open(
-            `https://wa.me/${WHATSAPP_LOJA}?text=` +
+            `https://wa.me/${whatsappLojaAtual()}?text=` +
                 encodeURIComponent(mensagem),
             '_blank', 'noopener,noreferrer');
         return;
@@ -4442,13 +4493,13 @@ botaoConfirmarAgendamento.addEventListener('click', async () => {
             ' O horário já está reservado para o seu pet.';
 
         const mensagemWhats = [
-            '*Dengo de Pata - agendamento pelo site*',
+            '*' + nomeLojaAtual() + ' - agendamento pelo site*',
             '',
             ...dadosSucesso.map(([titulo, valor]) => `*${titulo}:* ${valor}`),
             '*Situação:* aguardando confirmação da loja'
         ].join('\n');
         document.querySelector('#whatsapp-agendamento').href =
-            `https://wa.me/${WHATSAPP_LOJA}?text=` +
+            `https://wa.me/${whatsappLojaAtual()}?text=` +
             encodeURIComponent(mensagemWhats);
 
         Array.from(formularioAgendamento.children).forEach(elemento => {

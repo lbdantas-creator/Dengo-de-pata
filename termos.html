@@ -310,9 +310,9 @@
 <body>
     <header class="topo-pagina">
         <a href="index.html" class="logo" aria-label="Dengo de Pata - Página inicial">
-            <img src="img/logo.png" alt="Dengo de Pata" class="imagem-logo">
+            <img src="img/logo.png" alt="Logo Dengo de Pata" class="imagem-logo" data-loja-logo>
             <span class="texto-logo">
-                <strong>dengo de pata<span>.</span></strong>
+                <strong><span data-loja-nome-minusculo>dengo de pata</span><span>.</span></strong>
                 <small>Cuidado que abraça.</small>
             </span>
         </a>
@@ -338,7 +338,7 @@
 
         <h2>Quem é a loja</h2>
         <ul>
-            <li>WhatsApp da loja: <a href="https://wa.me/5574981119595" target="_blank" rel="noopener noreferrer">+55 74 98111-9595</a></li>
+            <li>WhatsApp da loja: <a href="https://wa.me/5574981119595" data-whatsapp-loja target="_blank" rel="noopener noreferrer" data-whatsapp-loja-numero="+55 ">+55 74 98111-9595</a></li>
             <li>Retirada de pedidos: Shopping Barra, Salvador (o ponto exato é combinado na confirmação pelo WhatsApp)</li>
         </ul>
 
@@ -466,9 +466,17 @@
             pronto. A retirada não tem custo de frete.
         </p>
 
-        <h2>Entrega em Salvador</h2>
+        <h2>Entrega em Salvador e envio pelos Correios</h2>
         <p>
-            A entrega atende somente endereços em Salvador. O frete
+            A entrega local atende endereços em Salvador, com o
+            CEP conferido na consulta do checkout (a faixa de CEP
+            da cidade não garante que um CEP exista). Quando o envio nacional estiver
+            ativo, pedidos para todo o Brasil podem ir pelos
+            Correios, em PAC ou SEDEX, com preço e prazo oficiais
+            calculados no checkout pelo CEP de destino; o código de
+            rastreio é informado quando o pedido é postado. Enquanto
+            o envio nacional não estiver ativo, o checkout avisa e
+            nenhuma cobrança de frete nacional é feita. O frete local
             é calculado pela distância de rota a partir do Shopping
             Barra: um valor base mais um valor por quilômetro, com os
             valores vigentes informados no checkout. Ao informar o
@@ -510,7 +518,7 @@
             vale para os agendamentos e pedidos feitos depois da
             mudança. Dúvidas sobre qualquer ponto daqui: fale com a
             loja pelo WhatsApp
-            <a href="https://wa.me/5574981119595" target="_blank" rel="noopener noreferrer">+55 74 98111-9595</a>.
+            <a href="https://wa.me/5574981119595" data-whatsapp-loja target="_blank" rel="noopener noreferrer" data-whatsapp-loja-numero="+55 ">+55 74 98111-9595</a>.
         </p>
     </main>
 
@@ -519,9 +527,10 @@
             <a href="index.html">Voltar para a loja</a>
             <a href="privacidade.html">Política de privacidade</a>
             <a href="termos.html">Termos de uso</a>
-            <a href="https://wa.me/5574981119595" target="_blank" rel="noopener noreferrer">WhatsApp da loja</a>
+            <a href="https://wa.me/5574981119595" data-whatsapp-loja target="_blank" rel="noopener noreferrer">WhatsApp da loja</a>
         </nav>
         <p>Dengo de Pata, Salvador, Bahia. Cuidado que abraça.</p>
     </footer>
+    <script src="loja/identidade.js"></script>
 </body>
 </html>

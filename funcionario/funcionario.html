@@ -17,9 +17,9 @@
         <nav class="sidebar" aria-label="Operação da loja">
             <div class="sidebar-topo">
                 <div class="marca">
-                    <img src="../img/logo.png" alt="Logo Dengo de Pata">
+                    <img src="../img/logo.png" alt="Logo Dengo de Pata" data-loja-logo>
                     <div>
-                        <strong>Dengo de Pata</strong>
+                        <strong data-loja-nome>Dengo de Pata</strong>
                         <small>Central do lojista</small>
                     </div>
                 </div>
@@ -51,7 +51,7 @@
 
         <main class="conteudo">
             <header class="topo">
-                <span class="kicker">Dengo de Pata / Administração</span>
+                <span class="kicker"><span data-loja-nome>Dengo de Pata</span> / Administração</span>
                 <span class="selo-perfil selo-perfil-topo" id="selo-perfil-topo">Funcionário</span>
                 <div class="acoes-topo">
                     <a class="botao secundario" href="../index.html">Ver vitrine <svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg></a>
@@ -153,10 +153,6 @@
                     </div>
                 </section>
 
-                <aside class="dica">
-                    <strong>Agendamentos da loja</strong>
-                    <p>A equipe confirma a disponibilidade nesta central. Se precisar falar com o tutor, use o WhatsApp informado no agendamento.</p>
-                </aside>
             </section>
             <!-- 02 · Produtos e estoque -->
             <section data-secao="produtos" hidden>
@@ -221,6 +217,24 @@
                             </label>
                             <p class="ajuda">Desmarque quando não tiver.</p>
                         </div>
+                        <fieldset class="inteiro secao-form-equipe">
+                            <legend>Envio pelos Correios (embalagem)</legend>
+                            <div class="grade-form grade-form-interna">
+                                <label for="produto-peso">Peso da embalagem (g)
+                                    <input id="produto-peso" type="number" min="0" step="1" inputmode="numeric" placeholder="Ex.: 500">
+                                </label>
+                                <label for="produto-altura">Altura (cm)
+                                    <input id="produto-altura" type="number" min="0" step="0.1" inputmode="decimal" placeholder="Ex.: 10">
+                                </label>
+                                <label for="produto-largura">Largura (cm)
+                                    <input id="produto-largura" type="number" min="0" step="0.1" inputmode="decimal" placeholder="Ex.: 20">
+                                </label>
+                                <label for="produto-comprimento">Comprimento (cm)
+                                    <input id="produto-comprimento" type="number" min="0" step="0.1" inputmode="decimal" placeholder="Ex.: 30">
+                                </label>
+                            </div>
+                            <p class="ajuda">Sem peso e dimensões, o produto não entra na cotação PAC/SEDEX. Meça a embalagem pronta para postar.</p>
+                        </fieldset>
                         <div class="inteiro acoes-form">
                             <button class="botao" type="submit" id="botao-salvar-produto">Cadastrar produto</button>
                             <button class="botao secundario" type="button" id="botao-cancelar-produto">Cancelar</button>
@@ -297,7 +311,7 @@
                     <div class="lista" id="lista-servicos" aria-live="polite">
                         <p class="estado">Carregando serviços…</p>
                     </div>
-                    <p class="nota" id="nota-servicos">Modo leitura: Somente o proprietário pode alterar preços, foto, duração, cobrança e espécie, e criar serviços. Táxi Pet e Hospedagem entram depois, porque precisam de endereços e período.</p>
+                    <p class="nota" id="nota-servicos">Modo leitura: Somente o proprietário pode alterar preços, foto, duração, cobrança e espécie, e criar, inativar, reativar ou excluir serviços. Serviço inativo sai do site e do agendamento. Táxi Pet e Hospedagem entram depois, porque precisam de endereços e período.</p>
 
                     <!-- Veterinários da consulta: consulta para a equipe
                          saber quem atende; cadastro só do proprietário. -->
@@ -337,7 +351,7 @@
                     </div>
                     <div class="cartao">
                         <h3>Frete por quilômetro</h3>
-                        <p>Atendimento somente em Salvador. O frete é o valor base mais o valor por quilômetro de rota a partir do Shopping Barra, calculado pelo CEP do cliente no checkout.</p>
+                        <p>Entrega local somente para endereços em Salvador. O frete é o valor base mais o valor por quilômetro de rota a partir do Shopping Barra, calculado pelo CEP do cliente no checkout.</p>
                         <form id="formulario-frete-km" class="grade-form caixa-form">
                             <label for="frete-base">Valor base (R$)
                                 <input id="frete-base" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Ex.: 8,00" disabled>
@@ -365,12 +379,20 @@
                         <p class="estado" id="config-entregas-estado" aria-live="polite">Carregando configuração de entregas…</p>
                     </div>
                 </div>
+                    <div class="cartao">
+                        <h3>Envio nacional pelos Correios (PAC e SEDEX)</h3>
+                        <p>Envio para todo o Brasil quando ativado e conectado, com preço e prazo oficiais da cotação.</p>
+                        <p class="estado" id="correios-status" aria-live="polite">Carregando situação do envio nacional…</p>
+                        <p class="ajuda">Configuração em modo leitura. Somente o proprietário pode alterar.</p>
+                    </div>
                 <p class="nota">Você pode consultar os valores e simular o frete para atender o cliente. Somente o proprietário pode alterar as regras de entrega e retirada.</p>
             </section>
             </div>
         </main>
     </div>
 
+    <script src="../loja/cep.js"></script>
+    <script src="../loja/identidade.js"></script>
     <script src="../equipe/equipe.js"></script>
 </body>
 </html>

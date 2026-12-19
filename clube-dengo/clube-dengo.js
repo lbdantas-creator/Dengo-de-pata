@@ -192,10 +192,7 @@ async function loadCustomerInformation() {
 
         // Meus dados com os valores reais da sessão e aviso
         // de e-mail não verificado (sem travar o Clube).
-        const campoNome = document.getElementById('customerFullName');
-        if (campoNome && clubeConfig.customerFullName) {
-            campoNome.value = clubeConfig.customerFullName;
-        }
+        preencherNomePerfilClube(clubeConfig.customerFullName);
         const campoEmail = document.getElementById('customerEmail');
         if (campoEmail && resultado.cliente.email) {
             campoEmail.value = resultado.cliente.email;
@@ -443,6 +440,12 @@ function navigateToSection(sectionId) {
         section.classList.toggle("active", isActive);
     });
 
+
+    // Aviso temporário de outra aba não acompanha a troca;
+    // erro de validação do formulário fica para corrigir.
+    document.querySelectorAll(".form-aviso-clube").forEach(caixa => {
+        caixa.textContent = "";
+    });
 
     // Atualiza o destaque do menu inferior.
     updateNavigation(sectionId);
@@ -1908,8 +1911,7 @@ function showBackendNotice(event) {
 // o aviso temporário quando o cliente tenta enviá-los.
 [
     supportForm,
-    supportReplyForm,
-    personalDataForm
+    supportReplyForm
 ].forEach(form => {
 
     if (form) {
@@ -1917,6 +1919,98 @@ function showBackendNotice(event) {
     }
 });
 
+
+
+/* =========================================================
+   EDITAR NOME E SOBRENOME (Meus dados)
+
+   PATCH /api/perfil/nome { nome, sobrenome } — só o nome;
+   e-mail, WhatsApp e CPF não mudam nesta tela nem nesta
+   rota. Ao salvar, saudação e campos atualizam na hora e o
+   nome novo persiste ao recarregar (vem de /api/auth/me).
+========================================================= */
+
+function preencherNomePerfilClube(nomeCompleto) {
+    const partes = String(nomeCompleto || "").trim()
+        .split(/\s+/).filter(Boolean);
+    const campoNome = document.getElementById("customerFirstName");
+    const campoSobrenome =
+        document.getElementById("customerLastName");
+    if (campoNome) campoNome.value = partes[0] || "";
+    if (campoSobrenome) {
+        campoSobrenome.value = partes.slice(1).join(" ");
+    }
+}
+
+if (personalDataForm) {
+    personalDataForm.addEventListener("submit", async evento => {
+        evento.preventDefault();
+        const campoNome = document.getElementById("customerFirstName");
+        const campoSobrenome =
+            document.getElementById("customerLastName");
+        const status = document.getElementById("personalDataStatus");
+        const botao = document.getElementById("savePersonalDataButton");
+        const nome = campoNome ? campoNome.value.trim() : "";
+        const sobrenome = campoSobrenome
+            ? campoSobrenome.value.trim() : "";
+        function avisar(texto) {
+            if (status) status.textContent = texto;
+        }
+        if (!nome || !sobrenome) {
+            avisar("Informe o nome e o sobrenome para salvar.");
+            (nome ? campoSobrenome : campoNome)?.focus();
+            return;
+        }
+        if (nome.length > 60 || sobrenome.length > 80) {
+            avisar("Nome ou sobrenome longo demais. Confira e tente de novo.");
+            return;
+        }
+        avisar("");
+        if (botao) {
+            botao.disabled = true;
+            botao.textContent = "Salvando…";
+        }
+        try {
+            const resposta = await fetch(
+                API_BASE_URL_CLUBE + "/api/perfil/nome", {
+                    method: "PATCH",
+                    credentials: "include",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ nome, sobrenome })
+                });
+            const corpo = await resposta.json().catch(() => ({}));
+            if (!resposta.ok) {
+                throw new Error(corpo.mensagem || corpo.erro ||
+                    "Não foi possível salvar o nome agora.");
+            }
+            const salvo = (corpo.cliente &&
+                (corpo.cliente.full_name || corpo.cliente.nome)) ||
+                corpo.full_name || corpo.nome ||
+                (nome + " " + sobrenome);
+            clubeConfig.customerFullName =
+                nomeExibicaoClube(salvo);
+            clubeConfig.customerName =
+                clubeConfig.customerFullName.split(/\s+/)[0] ||
+                "Cliente";
+            if (customerNameElement) {
+                customerNameElement.textContent =
+                    clubeConfig.customerName;
+            }
+            preencherNomePerfilClube(clubeConfig.customerFullName);
+            avisar("Nome atualizado para " +
+                clubeConfig.customerFullName +
+                ". Os demais campos desta tela não foram alterados.");
+        } catch (erro) {
+            // Erro fica na tela, sem apagar o digitado.
+            avisar("Não foi possível salvar: " + erro.message);
+        } finally {
+            if (botao) {
+                botao.disabled = false;
+                botao.textContent = "Salvar nome";
+            }
+        }
+    });
+}
 
 /* =========================================================
    17. AÇÕES DA CONTA QUE AINDA NÃO ESTÃO CONECTADAS
@@ -4170,6 +4264,7 @@ const ROTULOS_STATUS_COMPRA = {
     preparando: "Aprovada — preparando",
     pronto_retirada: "Aprovada — pronto para retirada",
     saiu_entrega: "Aprovada — saiu para entrega",
+    enviado: "Enviado pelos Correios",
     concluido: "Concluído",
     recusado: "Recusado pela loja",
     cancelado: "Cancelado"
@@ -4267,11 +4362,24 @@ function criarCartaoCompraClube(pedido) {
         cartao.appendChild(lista);
     }
 
-    const recebimento = pedido.recebimento === "entrega"
-        ? "Entrega" +
-            (pedido.endereco && pedido.endereco.bairro
-                ? " — " + pedido.endereco.bairro : "")
-        : "Retirada na loja (Shopping Barra)";
+    const metodoCorreios = pedido.metodo === "correios_pac" ||
+        pedido.recebimento === "correios_pac"
+        ? "Correios PAC"
+        : pedido.metodo === "correios_sedex" ||
+          pedido.recebimento === "correios_sedex"
+            ? "Correios SEDEX" : null;
+    const enderecoEnvio = pedido.endereco_envio || pedido.endereco;
+    const recebimento = metodoCorreios
+        ? metodoCorreios +
+            (enderecoEnvio && enderecoEnvio.cidade
+                ? " — " + enderecoEnvio.cidade +
+                  (enderecoEnvio.uf ? "/" + enderecoEnvio.uf : "")
+                : "")
+        : pedido.recebimento === "entrega"
+            ? "Entrega em Salvador" +
+                (pedido.endereco && pedido.endereco.bairro
+                    ? " — " + pedido.endereco.bairro : "")
+            : "Retirada na loja (Shopping Barra)";
     const pagamento = pedido.pagamento === "pagar_na_retirada"
         ? "Pagar na retirada"
         : "Pix após a confirmação da loja";
@@ -4282,6 +4390,43 @@ function criarCartaoCompraClube(pedido) {
             ? " · Frete " + formatarReaisClube(pedido.frete_centavos)
             : " · Frete grátis");
     cartao.appendChild(detalhes);
+
+    const prazoCorreios = pedido.prazo_dias_uteis ||
+        pedido.frete_prazo_dias_uteis;
+    const dataPrevista = pedido.data_prevista ||
+        pedido.frete_data_prevista;
+    if (metodoCorreios && (prazoCorreios || dataPrevista)) {
+        const linhaPrazo = document.createElement("p");
+        linhaPrazo.textContent = "Prazo dos Correios: " +
+            (prazoCorreios
+                ? prazoCorreios +
+                  (prazoCorreios === 1 ? " dia útil" : " dias úteis")
+                : "") +
+            (dataPrevista
+                ? (prazoCorreios ? " · " : "") + "previsão " +
+                  new Date(dataPrevista + "T12:00:00")
+                      .toLocaleDateString("pt-BR")
+                : "");
+        cartao.appendChild(linhaPrazo);
+    }
+    if (pedido.codigo_rastreio) {
+        const linhaRastreio = document.createElement("p");
+        linhaRastreio.textContent =
+            "Código de rastreio: " + pedido.codigo_rastreio + " ";
+        const codigo = String(pedido.codigo_rastreio)
+            .trim().toUpperCase();
+        if (/^[A-Z]{2}\d{9}[A-Z]{2}$/.test(codigo)) {
+            const ancora = document.createElement("a");
+            ancora.href =
+                "https://rastreamento.correios.com.br/app/index.php" +
+                "?objeto=" + encodeURIComponent(codigo);
+            ancora.target = "_blank";
+            ancora.rel = "noopener noreferrer";
+            ancora.textContent = "Rastrear nos Correios";
+            linhaRastreio.appendChild(ancora);
+        }
+        cartao.appendChild(linhaRastreio);
+    }
 
     const total = document.createElement("p");
     total.className = "purchase-total";
@@ -4573,9 +4718,12 @@ function criarBotaoWhatsAppAgendamentoClube(linhas) {
 
     const botao = document.createElement("a");
     botao.className = "primary-button whatsapp-button-clube";
-    botao.href = "https://wa.me/5574981119595?text=" +
+    const identidade = window.DengoIdentidade || {};
+    botao.href = "https://wa.me/" +
+        (identidade.whatsapp || "5574981119595") + "?text=" +
         encodeURIComponent(
-            "*Dengo de Pata - agendamento pelo Clube*\n\n" +
+            "*" + (identidade.nome || "Dengo de Pata") +
+            " - agendamento pelo Clube*\n\n" +
             linhas.map(([rotulo, valor]) =>
                 "*" + rotulo + ":* " + valor).join("\n") +
             "\n*Situação:* aguardando confirmação da loja");
@@ -4832,7 +4980,8 @@ async function prepararAgendarClube() {
             const corpo = await resposta.json();
             servicosAgendarClube = (Array.isArray(corpo.servicos)
                 ? corpo.servicos : [])
-                .filter(item => item.nome !== "Consulta veterinária");
+                .filter(item => item && item.ativo !== false &&
+                    item.nome !== "Consulta veterinária");
             const escolhido = servico.value;
             servico.replaceChildren();
             const vazio = document.createElement("option");

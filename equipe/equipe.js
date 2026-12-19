@@ -24,9 +24,21 @@
 //   Produto: { id, nome, marca, categoria, para,
 //     tamanho_volume, descricao, preco_centavos, imagem_url,
 //     disponivel, estoque, publicado }
-//   GET    /api/admin/funcionarios  (dono)
-//   POST   /api/admin/funcionarios  (dono)
-//   PATCH  /api/admin/funcionarios/:id { ativo } (dono)
+//   GET    /api/admin/equipe        (dono; lista completa)
+//   POST   /api/admin/equipe        (dono; cria funcionário)
+//   PATCH  /api/admin/equipe/:id    (dono; edita cadastro)
+//   PATCH  /api/admin/equipe/:id/status { ativo } (dono)
+//   DELETE /api/admin/equipe/:id    (dono; exclui de vez)
+//   GET    /api/loja/identidade     -> { nome, whatsapp,
+//                                      logo_url }
+//   PUT    /api/admin/loja/identidade { nome, whatsapp,
+//                                      logo_url } (dono)
+//   PATCH  /api/admin/servicos/:id/status { ativo } (dono)
+//        -> serviço + agendamentos_futuros
+//   DELETE /api/admin/servicos/:id  (dono; 409 com
+//        { erro, agendamentos_futuros } se houver futuros)
+//   PATCH  /api/admin/clientes/:id/nome { nome, sobrenome }
+//        (dono; funcionário não altera dado pessoal)
 //   GET    /api/admin/resumo        (dono)
 //   GET    /api/admin/pedidos?status=
 //   PATCH  /api/admin/pedidos/:id/status { status }
@@ -111,10 +123,53 @@
 
     // ---------- Utilidades ----------
 
+    /* Mensagem global da Central: temporária e vinculada à
+       ação/aba. Some sozinha em poucos segundos, fecha no
+       botão e é limpa ao trocar de aba (irParaSecao), para
+       um "Funcionário atualizado." não seguir a proprietária
+       pelas outras abas. Erros de validação de formulário
+       ficam no retorno do próprio formulário (não aqui),
+       então continuam visíveis enquanto ela corrige na
+       mesma aba. Timer único e cancelável: mensagem nova
+       cancela o anterior, sem vazar entre abas. */
+    let temporizadorMensagem = null;
+
+    function limparMensagem() {
+        if (temporizadorMensagem !== null) {
+            window.clearTimeout(temporizadorMensagem);
+            temporizadorMensagem = null;
+        }
+        if (elementoMensagem) {
+            elementoMensagem.hidden = true;
+            elementoMensagem.replaceChildren();
+        }
+    }
+
     function mostrarMensagem(texto, tipo) {
-        elementoMensagem.textContent = texto;
-        elementoMensagem.className = 'mensagem' + (tipo ? ' ' + tipo : '');
-        elementoMensagem.hidden = !texto;
+        if (!elementoMensagem) return;
+        if (temporizadorMensagem !== null) {
+            window.clearTimeout(temporizadorMensagem);
+            temporizadorMensagem = null;
+        }
+        if (!texto) {
+            limparMensagem();
+            return;
+        }
+        const rotulo = criarElemento('span', 'mensagem-texto', texto);
+        const fechar = criarElemento('button', 'mensagem-fechar');
+        fechar.type = 'button';
+        fechar.setAttribute('aria-label', 'Fechar aviso');
+        fechar.innerHTML = '<svg class="icone-svg" viewBox="0 0 24 24" ' +
+            'fill="none" stroke="currentColor" stroke-width="2" ' +
+            'stroke-linecap="round" aria-hidden="true" ' +
+            'focusable="false"><path d="M6 6l12 12"/>' +
+            '<path d="M18 6L6 18"/></svg>';
+        fechar.addEventListener('click', limparMensagem);
+        elementoMensagem.replaceChildren(rotulo, fechar);
+        elementoMensagem.className =
+            'mensagem' + (tipo ? ' ' + tipo : '');
+        elementoMensagem.hidden = false;
+        temporizadorMensagem = window.setTimeout(limparMensagem, 5500);
     }
 
     // Chama a API sempre com o cookie de sessão e devolve o JSON.
@@ -135,10 +190,14 @@
 
         if (!resposta.ok) {
             const mensagem =
-                (resultado && resultado.mensagem) ||
+                (resultado &&
+                    (resultado.mensagem || resultado.erro)) ||
                 'Não foi possível concluir a operação. Tente novamente.';
             const falha = new Error(mensagem);
             falha.status = resposta.status;
+            // Corpo completo do erro (ex.: 409 com
+            // agendamentos_futuros) para a tela orientar.
+            falha.dados = resultado || {};
             throw falha;
         }
 
@@ -166,6 +225,159 @@
         if (classe) elemento.className = classe;
         if (texto !== undefined && texto !== null) elemento.textContent = texto;
         return elemento;
+    }
+
+
+    /* ---------- Pessoas, máscaras e diálogo de confirmação ---------- */
+
+    function somenteDigitosEquipe(valor) {
+        return String(valor || '').replace(/\D/g, '');
+    }
+
+    // WhatsApp/telefone brasileiro para exibição.
+    function formatarTelefoneEquipe(valor) {
+        let digitos = somenteDigitosEquipe(valor);
+        if (digitos.length >= 12 && digitos.startsWith('55')) {
+            digitos = digitos.slice(2);
+        }
+        if (digitos.length === 11) {
+            return '(' + digitos.slice(0, 2) + ') ' +
+                digitos.slice(2, 7) + '-' + digitos.slice(7);
+        }
+        if (digitos.length === 10) {
+            return '(' + digitos.slice(0, 2) + ') ' +
+                digitos.slice(2, 6) + '-' + digitos.slice(6);
+        }
+        return valor ? String(valor) : '';
+    }
+
+    function mascaraTelefoneEquipe(valor) {
+        const digitos = somenteDigitosEquipe(valor).slice(0, 11);
+        if (digitos.length <= 2) return digitos;
+        if (digitos.length <= 6) {
+            return '(' + digitos.slice(0, 2) + ') ' + digitos.slice(2);
+        }
+        if (digitos.length <= 10) {
+            return '(' + digitos.slice(0, 2) + ') ' +
+                digitos.slice(2, 6) + '-' + digitos.slice(6);
+        }
+        return '(' + digitos.slice(0, 2) + ') ' +
+            digitos.slice(2, 7) + '-' + digitos.slice(7);
+    }
+
+    function mascaraCpfEquipe(valor) {
+        const digitos = somenteDigitosEquipe(valor).slice(0, 11);
+        return digitos
+            .replace(/(\d{3})(\d)/, '$1.$2')
+            .replace(/(\d{3})(\d)/, '$1.$2')
+            .replace(/(\d{3})(\d{1,2})$/, '$1-$2');
+    }
+
+    function mascaraCepEquipe(valor) {
+        const digitos = somenteDigitosEquipe(valor).slice(0, 8);
+        return digitos.length > 5
+            ? digitos.slice(0, 5) + '-' + digitos.slice(5)
+            : digitos;
+    }
+
+    // Dígitos verificadores do CPF (validação de digitação;
+    // quem decide de verdade é o backend).
+    function cpfValidoEquipe(valor) {
+        const digitos = somenteDigitosEquipe(valor);
+        if (digitos.length !== 11 || /^(\d)\1{10}$/.test(digitos)) {
+            return false;
+        }
+        for (const tamanho of [9, 10]) {
+            let soma = 0;
+            for (let i = 0; i < tamanho; i++) {
+                soma += Number(digitos[i]) * (tamanho + 1 - i);
+            }
+            const resto = (soma * 10) % 11;
+            if ((resto === 10 ? 0 : resto) !==
+                Number(digitos[tamanho])) return false;
+        }
+        return true;
+    }
+
+    function iniciaisPessoaEquipe(nome) {
+        const partes = String(nome || '').trim().split(/\s+/)
+            .filter(Boolean);
+        if (!partes.length) return '?';
+        const primeira = partes[0].charAt(0);
+        const ultima = partes.length > 1
+            ? partes[partes.length - 1].charAt(0) : '';
+        return (primeira + ultima).toLocaleUpperCase('pt-BR');
+    }
+
+    // Foto válida (https ou data URL) ou iniciais desenhadas.
+    function avatarPessoaEquipe(nome, fotoUrl) {
+        const caixa = criarElemento('span', 'avatar-pessoa');
+        const foto = imagemServicoValida(fotoUrl);
+        if (foto) {
+            const imagem = document.createElement('img');
+            imagem.src = foto;
+            imagem.alt = 'Foto de ' + (nomeExibicao(nome) || 'pessoa');
+            imagem.loading = 'lazy';
+            caixa.appendChild(imagem);
+        } else {
+            caixa.textContent = iniciaisPessoaEquipe(nome);
+            caixa.setAttribute('aria-hidden', 'true');
+        }
+        return caixa;
+    }
+
+    /* Diálogo próprio de confirmação (nada de popup nativo
+       nas ações novas): título, parágrafos em textContent e
+       botão final claro. Resolve true só no clique final;
+       Esc, clique fora ou Cancelar resolvem false. */
+    function confirmarDialogoEquipe(opcoes) {
+        return new Promise(resolve => {
+            const dialogo = criarElemento(
+                'dialog', 'dialogo-confirmacao');
+            dialogo.setAttribute('aria-labelledby',
+                'dialogo-confirmacao-titulo');
+            const titulo = criarElemento('h3', null, opcoes.titulo);
+            titulo.id = 'dialogo-confirmacao-titulo';
+            dialogo.appendChild(titulo);
+            (opcoes.paragrafos || []).forEach(texto => {
+                dialogo.appendChild(criarElemento('p', null, texto));
+            });
+            const acoes = criarElemento('div', 'dialogo-acoes');
+            const cancelar = criarElemento(
+                'button', 'botao secundario', 'Cancelar');
+            cancelar.type = 'button';
+            const confirmar = criarElemento('button',
+                'botao' + (opcoes.perigo ? ' perigo-solido' : ''),
+                opcoes.rotuloConfirmar || 'Confirmar');
+            confirmar.type = 'button';
+            acoes.append(cancelar, confirmar);
+            dialogo.appendChild(acoes);
+            document.body.appendChild(dialogo);
+
+            let resolvido = false;
+            function fechar(valor) {
+                if (resolvido) return;
+                resolvido = true;
+                if (dialogo.open) dialogo.close();
+                dialogo.remove();
+                resolve(valor);
+            }
+            cancelar.addEventListener('click', () => fechar(false));
+            confirmar.addEventListener('click', () => fechar(true));
+            dialogo.addEventListener('cancel', evento => {
+                evento.preventDefault();
+                fechar(false);
+            });
+            dialogo.addEventListener('click', evento => {
+                if (evento.target === dialogo) fechar(false);
+            });
+            if (typeof dialogo.showModal === 'function') {
+                dialogo.showModal();
+            } else {
+                dialogo.setAttribute('open', '');
+            }
+            cancelar.focus();
+        });
     }
 
     function estadoVazio(container, texto) {
@@ -520,6 +732,8 @@
     }
 
     function irParaSecao(chave) {
+        // Aviso de outra aba não acompanha a troca de aba.
+        limparMensagem();
         fecharMenuMovel(false);
         document.querySelectorAll('[data-secao-alvo]').forEach(botao => {
             botao.setAttribute('aria-pressed',
@@ -1091,6 +1305,18 @@
         if (produto.descricao) {
             textos.appendChild(criarElemento('p', null, produto.descricao));
         }
+        const temDadosEnvio = Number(produto.peso_g) > 0 &&
+            Number(produto.altura_cm) > 0 &&
+            Number(produto.largura_cm) > 0 &&
+            Number(produto.comprimento_cm) > 0;
+        textos.appendChild(criarElemento('p',
+            temDadosEnvio ? null : 'ajuda',
+            temDadosEnvio
+                ? 'Embalagem para envio: ' + produto.peso_g + ' g · ' +
+                  produto.altura_cm + ' × ' + produto.largura_cm +
+                  ' × ' + produto.comprimento_cm + ' cm'
+                : 'Sem peso/dimensões da embalagem: não entra na ' +
+                  'cotação PAC/SEDEX. Edite para informar.'));
         cabecalho.appendChild(textos);
         cartao.appendChild(cabecalho);
 
@@ -1240,6 +1466,17 @@
         document.getElementById('produto-estoque').value =
             produto.estoque === undefined || produto.estoque === null ? 0 : produto.estoque;
         document.getElementById('produto-descricao').value = produto.descricao || '';
+        [['produto-peso', produto.peso_g],
+         ['produto-altura', produto.altura_cm],
+         ['produto-largura', produto.largura_cm],
+         ['produto-comprimento', produto.comprimento_cm]
+        ].forEach(([id, valor]) => {
+            const campo = document.getElementById(id);
+            if (campo) {
+                campo.value = valor === null || valor === undefined
+                    ? '' : valor;
+            }
+        });
         document.getElementById('produto-disponivel').checked = produto.disponivel !== false;
 
         // Preço e publicação só existem na área do dono.
@@ -1308,6 +1545,45 @@
                 return;
             }
 
+            /* Peso/dimensões da embalagem para PAC/SEDEX:
+               todos ou nenhum; funcionário também pode
+               informar (não é preço). */
+            const camposEnvio = [
+                ['peso_g', 'produto-peso', 'peso em gramas'],
+                ['altura_cm', 'produto-altura', 'altura em cm'],
+                ['largura_cm', 'produto-largura', 'largura em cm'],
+                ['comprimento_cm', 'produto-comprimento',
+                 'comprimento em cm']
+            ];
+            const valoresEnvio = camposEnvio.map(([campo, id]) => {
+                const elemento = document.getElementById(id);
+                const texto = elemento ? elemento.value.trim() : '';
+                return [campo, texto === ''
+                    ? null : Number(texto.replace(',', '.'))];
+            });
+            if (valoresEnvio.some(([, valor]) => valor !== null &&
+                (!Number.isFinite(valor) || valor <= 0))) {
+                mostrarMensagem(
+                    'Confira peso e dimensões da embalagem: ' +
+                    'valores maiores que zero, ou deixe em branco.',
+                    'erro');
+                return;
+            }
+            const preenchidosEnvio = valoresEnvio.filter(
+                ([, valor]) => valor !== null).length;
+            if (preenchidosEnvio > 0 &&
+                preenchidosEnvio < valoresEnvio.length) {
+                mostrarMensagem(
+                    'Para o envio pelos Correios, informe peso, ' +
+                    'altura, largura e comprimento da embalagem, ' +
+                    'ou deixe os quatro em branco.', 'erro');
+                return;
+            }
+            valoresEnvio.forEach(([campo, valor]) => {
+                dados[campo] = campo === 'peso_g' && valor !== null
+                    ? Math.round(valor) : valor;
+            });
+
             // Funcionário nunca envia preço; o backend também deve recusar.
             if (areaEsperada === 'dono') {
                 const precoTexto = document.getElementById('produto-preco').value;
@@ -1354,6 +1630,7 @@
         preparando: 'Preparando',
         pronto_retirada: 'Pronto para retirada',
         saiu_entrega: 'Saiu para entrega',
+        enviado: 'Enviado pelos Correios',
         concluido: 'Concluído',
         recusado: 'Recusado',
         cancelado: 'Cancelado'
@@ -1383,17 +1660,36 @@
         if (!endereco) return '';
         if (typeof endereco === 'string') return endereco;
         return [
+            endereco.destinatario || null,
             [endereco.rua, endereco.numero].filter(Boolean).join(', '),
             endereco.complemento,
             endereco.bairro,
-            endereco.cidade,
-            endereco.cep ? 'CEP ' + endereco.cep : null
+            [endereco.cidade, endereco.uf].filter(Boolean).join('/'),
+            endereco.cep
+                ? 'CEP ' + mascaraCepEquipe(endereco.cep) : null,
+            endereco.referencia || null
         ].filter(Boolean).join(' · ');
     }
 
     // Transições oferecidas na tela; o backend valida de novo.
+    function metodoCorreiosPedidoEquipe(pedido) {
+        if (pedido.metodo === 'correios_pac' ||
+            pedido.recebimento === 'correios_pac') {
+            return 'Correios PAC';
+        }
+        if (pedido.metodo === 'correios_sedex' ||
+            pedido.recebimento === 'correios_sedex') {
+            return 'Correios SEDEX';
+        }
+        if (pedido.recebimento === 'correios') {
+            return 'Envio pelos Correios';
+        }
+        return null;
+    }
+
     function acoesDoPedido(pedido) {
         const entrega = pedido.recebimento === 'entrega';
+        const correios = Boolean(metodoCorreiosPedidoEquipe(pedido));
         const mapa = {
             aguardando_confirmacao: [
                 ['confirmado', 'Confirmar', 'botao'],
@@ -1404,13 +1700,18 @@
                 ['preparando', 'Preparando', 'botao'],
                 ['cancelado', 'Cancelar', 'botao perigo']
             ],
-            preparando: entrega
-                ? [['saiu_entrega', 'Saiu para entrega', 'botao'],
+            preparando: correios
+                ? [['enviado', 'Marcar como enviado', 'botao'],
                    ['cancelado', 'Cancelar', 'botao perigo']]
-                : [['pronto_retirada', 'Pronto para retirada', 'botao'],
-                   ['cancelado', 'Cancelar', 'botao perigo']],
+                : entrega
+                    ? [['saiu_entrega', 'Saiu para entrega', 'botao'],
+                       ['cancelado', 'Cancelar', 'botao perigo']]
+                    : [['pronto_retirada', 'Pronto para retirada',
+                        'botao'],
+                       ['cancelado', 'Cancelar', 'botao perigo']],
             pronto_retirada: [['concluido', 'Concluir', 'botao']],
-            saiu_entrega: [['concluido', 'Concluir', 'botao']]
+            saiu_entrega: [['concluido', 'Concluir', 'botao']],
+            enviado: [['concluido', 'Concluir', 'botao']]
         };
         return mapa[pedido.status] || [];
     }
@@ -1469,11 +1770,42 @@
         });
         if (listaItens.children.length) cartao.appendChild(listaItens);
 
+        const metodoCorreios = metodoCorreiosPedidoEquipe(pedido);
         cartao.appendChild(criarElemento('p', null,
-            pedido.recebimento === 'entrega'
-                ? 'Entrega' + (enderecoPedidoTexto(pedido.endereco)
-                    ? ' · ' + enderecoPedidoTexto(pedido.endereco) : '')
-                : 'Retirada na loja'));
+            metodoCorreios
+                ? metodoCorreios +
+                  (enderecoPedidoTexto(
+                      pedido.endereco_envio || pedido.endereco)
+                      ? ' · ' + enderecoPedidoTexto(
+                          pedido.endereco_envio || pedido.endereco)
+                      : '')
+                : pedido.recebimento === 'entrega'
+                    ? 'Entrega em Salvador' +
+                      (enderecoPedidoTexto(pedido.endereco)
+                          ? ' · ' +
+                            enderecoPedidoTexto(pedido.endereco)
+                          : '')
+                    : 'Retirada na loja'));
+        const prazoCorreios = pedido.prazo_dias_uteis ||
+            pedido.frete_prazo_dias_uteis;
+        const dataPrevista = pedido.data_prevista ||
+            pedido.frete_data_prevista;
+        if (metodoCorreios && (prazoCorreios || dataPrevista)) {
+            cartao.appendChild(criarElemento('p', null,
+                'Prazo dos Correios: ' +
+                (prazoCorreios
+                    ? prazoCorreios +
+                      (prazoCorreios === 1
+                          ? ' dia útil' : ' dias úteis')
+                    : '') +
+                (dataPrevista
+                    ? (prazoCorreios ? ' · ' : '') + 'previsão ' +
+                      dataExibicaoEquipe(dataPrevista)
+                    : '')));
+        }
+        if (metodoCorreios) {
+            cartao.appendChild(montarRastreioPedido(pedido));
+        }
         cartao.appendChild(criarElemento('p', null,
             'Pagamento: ' + (ROTULOS_PAGAMENTO_PEDIDO[pedido.pagamento] ||
                 pedido.pagamento || 'A combinar')));
@@ -1846,17 +2178,23 @@
     const formularioSimularCep = document.getElementById('formulario-simular-cep');
     if (formularioSimularCep) {
         const campoSimularCep = document.getElementById('simular-cep');
-        campoSimularCep.addEventListener('input', () => {
-            const digitos = campoSimularCep.value.replace(/\D/g, '').slice(0, 8);
-            campoSimularCep.value = digitos.length > 5
-                ? digitos.slice(0, 5) + '-' + digitos.slice(5) : digitos;
-        });
+        if (window.DengoCep) {
+            window.DengoCep.ligarCampo(campoSimularCep, {}, {
+                contexto: 'local',
+                aoErro: (codigo, mensagem) => {
+                    document.getElementById('resultado-simulacao-cep')
+                        .textContent = mensagem;
+                }
+            });
+        }
         formularioSimularCep.addEventListener('submit', async evento => {
             evento.preventDefault();
             const cep = campoSimularCep.value.replace(/\D/g, '');
             const caixa = document.getElementById('resultado-simulacao-cep');
             if (cep.length !== 8) {
-                caixa.textContent = 'Informe um CEP válido com 8 dígitos.';
+                caixa.textContent = window.DengoCep
+                    ? window.DengoCep.mensagemErro('cep_incompleto')
+                    : 'Confira o CEP: são 8 dígitos, no formato 00000-000.';
                 campoSimularCep.focus();
                 return;
             }
@@ -1868,13 +2206,268 @@
                 });
                 caixa.textContent = resultado.atende
                     ? textoComposicaoFreteEquipe(resultado)
-                    : (resultado.mensagem || 'Ainda não entregamos nesse CEP.');
+                    : ((window.DengoCep && window.DengoCep
+                        .mensagemErro(
+                            resultado.codigo || resultado.code,
+                            'local')) ||
+                       resultado.mensagem || resultado.erro ||
+                       'A entrega local não atende este CEP. ' +
+                       'Retirada no Shopping Barra ou envio ' +
+                       'nacional pelos Correios PAC/SEDEX quando ' +
+                       'ativado.');
             } catch (erro) {
-                // Inclui o 503 de cotação indisponível: mostra
-                // a mensagem da API (conferir pelo WhatsApp).
-                caixa.textContent = erro.message;
+                const codigo = erro.dados &&
+                    (erro.dados.codigo || erro.dados.code);
+                caixa.textContent =
+                    (window.DengoCep && window.DengoCep
+                        .mensagemErro(codigo, 'local')) ||
+                    erro.message;
             }
         });
+    }
+
+    /* ---------- Envio nacional (Correios PAC/SEDEX) ----------
+       GET/PUT /api/admin/entregas/correios { ativo, provedor,
+       cep_origem, dias_preparo, taxa_embalagem_centavos,
+       integracao_configurada, status_integracao }.
+       A loja ainda não tem contrato próprio: o provedor pode
+       ser um intermediador (ex.: Frenet, escolha pendente) ou
+       Correios direto no futuro. Status honesto, sem segredo
+       nesta tela e sem criar conta pela proprietária. */
+    function textoStatusCorreios(config) {
+        if (!config) {
+            return 'Envio nacional aguardando conexão com a ' +
+                'Frenet (sem token/configuração no servidor).';
+        }
+        const provedor = config.provedor === 'intermediador'
+            ? 'Frenet (intermediador, sem mensalidade)'
+            : config.provedor === 'correios_direto'
+                ? 'Correios direto (contrato próprio)'
+                : null;
+        if (config.integracao_configurada) {
+            return 'Conectado' +
+                (provedor ? ' via ' + provedor : '') +
+                (config.ativo
+                    ? ': envio nacional ativado no checkout.'
+                    : ': envio nacional desativado no checkout.');
+        }
+        return 'Aguardando conexão: ' +
+            (provedor || 'Frenet (intermediador, sem mensalidade)') +
+            ' ainda sem token/configuração no servidor. O ' +
+            'checkout mostra o envio nacional indisponível até ' +
+            'a conexão ficar pronta.';
+    }
+
+    async function carregarConfigCorreios() {
+        const status = document.getElementById('correios-status');
+        if (!status) return;
+        try {
+            const resultado = await chamarApi(
+                '/api/admin/entregas/correios', { method: 'GET' });
+            const config = resultado.correios || resultado || {};
+            status.textContent = textoStatusCorreios(config);
+            if (areaEsperada === 'dono') {
+                document.getElementById('correios-ativo').value =
+                    config.ativo ? 'true' : 'false';
+                document.getElementById('correios-provedor').value =
+                    config.provedor === 'correios_direto'
+                        ? 'correios_direto' : 'intermediador';
+                document.getElementById('correios-cep-origem').value =
+                    config.cep_origem
+                        ? mascaraCepEquipe(config.cep_origem) : '';
+                document.getElementById('correios-dias-preparo')
+                    .value = config.dias_preparo === null ||
+                        config.dias_preparo === undefined
+                        ? '' : config.dias_preparo;
+                document.getElementById('correios-taxa-embalagem')
+                    .value = config.taxa_embalagem_centavos
+                        ? centavosParaCampo(
+                            config.taxa_embalagem_centavos)
+                        : '';
+            }
+        } catch (erro) {
+            status.textContent =
+                'Envio nacional aguardando conexão com a Frenet ' +
+                '(sem token/configuração no servidor); o ' +
+                'checkout mostra o envio nacional indisponível.';
+        }
+    }
+
+    const formularioCorreios =
+        document.getElementById('formulario-correios');
+    if (formularioCorreios && areaEsperada === 'dono') {
+        if (window.DengoCep) {
+            window.DengoCep.ligarCampo(
+                document.getElementById('correios-cep-origem'),
+                {}, {
+                    aoErro: (codigo, mensagem) => {
+                        document.getElementById('correios-retorno')
+                            .textContent = mensagem;
+                    }
+                });
+        }
+        formularioCorreios.addEventListener('submit', async evento => {
+            evento.preventDefault();
+            const retorno =
+                document.getElementById('correios-retorno');
+            retorno.textContent = '';
+            const ativo = document.getElementById('correios-ativo')
+                .value === 'true';
+            const provedor =
+                document.getElementById('correios-provedor').value;
+            const cepOrigem = somenteDigitosEquipe(
+                document.getElementById('correios-cep-origem').value);
+            const diasTexto = document.getElementById(
+                'correios-dias-preparo').value.trim();
+            const diasPreparo = diasTexto === ''
+                ? null : Number(diasTexto);
+            const taxaTexto = document.getElementById(
+                'correios-taxa-embalagem').value.trim();
+            const taxaCentavos = taxaTexto === ''
+                ? null : campoParaCentavos(taxaTexto);
+            function recusar(mensagem, id) {
+                retorno.textContent = mensagem;
+                mostrarMensagem(mensagem, 'erro');
+                if (id) document.getElementById(id).focus();
+            }
+            if (cepOrigem && cepOrigem.length !== 8) {
+                recusar(window.DengoCep
+                    ? window.DengoCep.mensagemErro('cep_incompleto')
+                    : 'Confira o CEP de origem: são 8 dígitos, ' +
+                      'ou deixe em branco.', 'correios-cep-origem');
+                return;
+            }
+            if (cepOrigem && window.DengoCep) {
+                try {
+                    await window.DengoCep.buscar(cepOrigem);
+                } catch (erroCep) {
+                    if (erroCep.codigo === 'cep_nao_encontrado') {
+                        recusar(window.DengoCep.mensagemErro(
+                            'cep_nao_encontrado'),
+                            'correios-cep-origem');
+                        return;
+                    }
+                    /* Consulta indisponível não trava salvar:
+                       a Frenet confere na conexão. */
+                }
+            }
+            if (diasPreparo !== null &&
+                (!Number.isInteger(diasPreparo) || diasPreparo < 0)) {
+                recusar('Informe os dias de preparo como número ' +
+                    'inteiro a partir de zero, ou deixe em branco.',
+                    'correios-dias-preparo');
+                return;
+            }
+            if (taxaTexto && taxaCentavos === null) {
+                recusar('Informe a taxa de embalagem em reais ' +
+                    '(ex.: 2,00), ou deixe em branco.',
+                    'correios-taxa-embalagem');
+                return;
+            }
+            const botao = document.getElementById(
+                'botao-salvar-correios');
+            botao.disabled = true;
+            try {
+                await chamarApi('/api/admin/entregas/correios', {
+                    method: 'PUT',
+                    body: JSON.stringify({
+                        ativo,
+                        provedor: provedor || 'intermediador',
+                        cep_origem: cepOrigem || null,
+                        dias_preparo: diasPreparo,
+                        taxa_embalagem_centavos: taxaCentavos
+                    })
+                });
+                mostrarMensagem(
+                    'Envio nacional salvo. A ativação no checkout ' +
+                    'depende da conexão do provedor ficar pronta.',
+                    'sucesso');
+                await carregarConfigCorreios();
+            } catch (erro) {
+                retorno.textContent =
+                    'Não foi possível salvar: ' + erro.message;
+                mostrarMensagem(erro.message, 'erro');
+            } finally {
+                botao.disabled = false;
+            }
+        });
+    }
+
+    /* Código de rastreio do pedido Correios: funcionário
+       opera (informa/atualiza), link oficial só com código
+       no formato válido. PATCH /api/admin/pedidos/:id/rastreio */
+    function montarRastreioPedido(pedido) {
+        const caixa = criarElemento('div', 'rastreio-pedido');
+        const codigoAtual = String(
+            pedido.codigo_rastreio || '').trim().toUpperCase();
+        if (codigoAtual) {
+            const linha = criarElemento('p', null,
+                'Código de rastreio: ' + codigoAtual + ' ');
+            if (/^[A-Z]{2}\d{9}[A-Z]{2}$/.test(codigoAtual)) {
+                const ancora = criarElemento('a', null,
+                    'Rastrear nos Correios');
+                ancora.href =
+                    'https://rastreamento.correios.com.br/app/' +
+                    'index.php?objeto=' +
+                    encodeURIComponent(codigoAtual);
+                ancora.target = '_blank';
+                ancora.rel = 'noopener noreferrer';
+                linha.appendChild(ancora);
+            }
+            caixa.appendChild(linha);
+        } else {
+            caixa.appendChild(criarElemento('p', 'ajuda',
+                'Sem código de rastreio ainda. Ao postar, ' +
+                'informe o código para o cliente acompanhar.'));
+        }
+        const linhaForm = criarElemento('div', 'form-link-consulta');
+        const rotulo = criarElemento('label', null,
+            'Código de rastreio');
+        const campo = document.createElement('input');
+        campo.maxLength = 20;
+        campo.placeholder = 'Ex.: AA123456789BR';
+        campo.value = codigoAtual;
+        campo.setAttribute('aria-label',
+            'Código de rastreio do pedido #' + pedido.id);
+        rotulo.appendChild(campo);
+        const botao = criarElemento('button', 'botao secundario',
+            codigoAtual ? 'Atualizar rastreio' : 'Salvar rastreio');
+        botao.type = 'button';
+        botao.addEventListener('click', async () => {
+            const codigo = campo.value.trim().toUpperCase();
+            if (!/^[A-Z]{2}\d{9}[A-Z]{2}$/.test(codigo)) {
+                mostrarMensagem(
+                    'Confira o código de rastreio: formato ' +
+                    'AA123456789BR (2 letras, 9 números, 2 letras).',
+                    'erro');
+                campo.focus();
+                return;
+            }
+            botao.disabled = true;
+            try {
+                await chamarApi(
+                    '/api/admin/pedidos/' +
+                        encodeURIComponent(pedido.id) + '/rastreio',
+                    { method: 'PATCH',
+                      body: JSON.stringify(
+                          { codigo_rastreio: codigo }) });
+                mostrarMensagem(
+                    'Rastreio do pedido #' + pedido.id + ' salvo.',
+                    'sucesso');
+                await Promise.all([
+                    carregarPedidosAdmin(),
+                    carregarPedidosAguardando()
+                ]);
+            } catch (erro) {
+                mostrarMensagem(
+                    'Não foi possível salvar o rastreio: ' +
+                    erro.message, 'erro');
+                botao.disabled = false;
+            }
+        });
+        linhaForm.append(rotulo, botao);
+        caixa.appendChild(linhaForm);
+        return caixa;
     }
 
     // ---------- Serviços e preços por porte ----------
@@ -1922,7 +2515,9 @@
     }
 
     function montarCartaoServico(servico) {
-        const cartao = criarElemento('article', 'item servico-item');
+        const cartao = criarElemento('article',
+            'item servico-item' +
+            (servico.ativo === false ? ' servico-inativo' : ''));
         const cabecalho = criarElemento('div', 'titulo-linha');
         cabecalho.appendChild(criarElemento('h4', null, servico.nome || 'Serviço'));
         cabecalho.appendChild(criarElemento('span',
@@ -1949,16 +2544,51 @@
         });
         cartao.appendChild(precos);
 
-        // Funcionário só consulta: sem botão de edição nem
-        // formulário. A API também recusa POST/PATCH dele (403).
-        if (areaEsperada === 'dono') {
-            const acoes = criarElemento('div', 'acoes');
-            const botaoEditar = criarElemento('button', 'botao secundario', 'Editar');
-            botaoEditar.type = 'button';
-            botaoEditar.addEventListener('click', () => preencherFormularioServico(servico));
-            acoes.appendChild(botaoEditar);
-            cartao.appendChild(acoes);
+        const futuros = Number(servico.agendamentos_futuros) || 0;
+        if (futuros > 0) {
+            cartao.appendChild(criarElemento('p', 'ajuda',
+                futuros === 1
+                    ? '1 agendamento futuro marcado neste serviço.'
+                    : futuros +
+                      ' agendamentos futuros marcados neste serviço.'));
         }
+        if (servico.ativo === false) {
+            cartao.appendChild(criarElemento('p', 'ajuda',
+                'Inativo: fora do site, do Universo de cuidados, ' +
+                'do Clube e do agendamento. Os agendamentos já ' +
+                'marcados continuam valendo.'));
+        }
+
+        // Funcionário só consulta: sem botões de alteração.
+        // A API também recusa POST/PATCH/DELETE dele (403).
+        if (areaEsperada !== 'dono') {
+            cartao.appendChild(criarElemento('p', 'ajuda',
+                'Somente o proprietário pode alterar'));
+            return cartao;
+        }
+        const acoes = criarElemento('div', 'acoes');
+        const botaoEditar = criarElemento(
+            'button', 'botao secundario', 'Editar');
+        botaoEditar.type = 'button';
+        botaoEditar.addEventListener('click',
+            () => preencherFormularioServico(servico));
+        acoes.appendChild(botaoEditar);
+
+        const botaoStatus = criarElemento('button',
+            'botao secundario',
+            servico.ativo === false ? 'Reativar' : 'Inativar');
+        botaoStatus.type = 'button';
+        botaoStatus.addEventListener('click',
+            () => alterarStatusServico(servico, botaoStatus));
+        acoes.appendChild(botaoStatus);
+
+        const botaoExcluir = criarElemento(
+            'button', 'botao perigo', 'Excluir');
+        botaoExcluir.type = 'button';
+        botaoExcluir.addEventListener('click',
+            () => excluirServico(servico, botaoExcluir));
+        acoes.appendChild(botaoExcluir);
+        cartao.appendChild(acoes);
         return cartao;
     }
 
@@ -1976,6 +2606,115 @@
             lista.replaceChildren(...servicos.map(montarCartaoServico));
         } catch (erro) {
             estadoVazio(lista, 'Não foi possível carregar os serviços: ' + erro.message);
+        }
+    }
+
+    async function alterarStatusServico(servico, botao) {
+        const ativar = servico.ativo === false;
+        const nome = servico.nome || 'este serviço';
+        const futuros = Number(servico.agendamentos_futuros) || 0;
+        const paragrafos = ativar
+            ? ['"' + nome + '" volta a aparecer no site, no ' +
+               'Universo de cuidados, no Clube e no agendamento.']
+            : ['"' + nome + '" sai do site, do Universo de ' +
+               'cuidados, do Clube e do agendamento. Você pode ' +
+               'reativar quando quiser.'];
+        if (!ativar && futuros > 0) {
+            paragrafos.push(futuros === 1
+                ? 'Atenção: 1 agendamento futuro continua marcado ' +
+                  'neste serviço e não é cancelado ao inativar.'
+                : 'Atenção: ' + futuros + ' agendamentos futuros ' +
+                  'continuam marcados neste serviço e não são ' +
+                  'cancelados ao inativar.');
+        }
+        const confirmado = await confirmarDialogoEquipe({
+            titulo: (ativar ? 'Reativar ' : 'Inativar ') + nome + '?',
+            paragrafos,
+            rotuloConfirmar: ativar ? 'Reativar serviço'
+                : 'Inativar serviço'
+        });
+        if (!confirmado) return;
+        botao.disabled = true;
+        try {
+            const resultado = await chamarApi(
+                '/api/admin/servicos/' +
+                    encodeURIComponent(servico.id) + '/status',
+                { method: 'PATCH',
+                  body: JSON.stringify({ ativo: ativar }) });
+            const futurosResposta = Number(
+                (resultado.servico &&
+                    resultado.servico.agendamentos_futuros) ??
+                resultado.agendamentos_futuros) || 0;
+            let aviso = ativar
+                ? 'Serviço "' + nome + '" reativado.'
+                : 'Serviço "' + nome + '" inativado.';
+            if (!ativar && futurosResposta > 0) {
+                aviso += futurosResposta === 1
+                    ? ' 1 agendamento futuro continua marcado.'
+                    : ' ' + futurosResposta +
+                      ' agendamentos futuros continuam marcados.';
+            }
+            mostrarMensagem(aviso, 'sucesso');
+            await carregarServicosAdmin();
+        } catch (erro) {
+            mostrarMensagem(
+                'Não foi possível ' +
+                (ativar ? 'reativar' : 'inativar') + ' "' + nome +
+                '": ' + erro.message, 'erro');
+            botao.disabled = false;
+        }
+    }
+
+    async function excluirServico(servico, botao) {
+        const nome = servico.nome || 'este serviço';
+        const confirmado = await confirmarDialogoEquipe({
+            titulo: 'Excluir ' + nome + '?',
+            paragrafos: [
+                'O serviço "' + nome + '" some da loja: sai do ' +
+                'site, do Universo de cuidados, do Clube, do ' +
+                'agendamento e desta lista, e não volta pela ' +
+                'lista (para oferecer de novo, cadastre outra vez).',
+                'O histórico é preservado: agendamentos e ' +
+                'registros antigos continuam guardados.',
+                'Se a ideia é só pausar, prefira Inativar, que ' +
+                'pode ser desfeito com Reativar.'
+            ],
+            rotuloConfirmar: 'Excluir serviço',
+            perigo: true
+        });
+        if (!confirmado) return;
+        botao.disabled = true;
+        try {
+            await chamarApi(
+                '/api/admin/servicos/' +
+                    encodeURIComponent(servico.id),
+                { method: 'DELETE' });
+            mostrarMensagem(
+                'Serviço "' + nome + '" excluído.', 'sucesso');
+            if (document.getElementById('servico-id') &&
+                document.getElementById('servico-id').value ===
+                    String(servico.id)) {
+                limparFormularioServico();
+            }
+            await carregarServicosAdmin();
+        } catch (erro) {
+            const futuros = Number(
+                erro.dados && erro.dados.agendamentos_futuros) || 0;
+            if (erro.status === 409 && futuros > 0) {
+                mostrarMensagem(
+                    'Não foi possível excluir "' + nome + '": ' +
+                    (futuros === 1
+                        ? 'há 1 agendamento futuro marcado nele. '
+                        : 'há ' + futuros +
+                          ' agendamentos futuros marcados nele. ') +
+                    'Cancele ou remarque esses agendamentos, ou ' +
+                    'inative o serviço por enquanto.', 'erro');
+            } else {
+                mostrarMensagem(
+                    'Não foi possível excluir "' + nome + '": ' +
+                    erro.message, 'erro');
+            }
+            botao.disabled = false;
         }
     }
 
@@ -3177,6 +3916,25 @@
         }
     }
 
+    /* Plano real do cliente: campo da API (plano/plano_clube),
+       sem inventar Premium. Sem o campo, o plano real atual
+       é o Gratuito (assinatura Premium ainda não é vendida). */
+    function planoCliente(cliente) {
+        const bruto = String(
+            cliente.plano || cliente.plano_clube || 'gratis')
+            .toLowerCase();
+        return bruto.includes('premium') ? 'premium' : 'gratis';
+    }
+
+    function pontosCliente(cliente, campo, alternativo) {
+        const valor = cliente[campo] !== undefined &&
+            cliente[campo] !== null
+            ? cliente[campo] : cliente[alternativo];
+        if (valor === undefined || valor === null) return null;
+        const numero = Number(valor);
+        return Number.isFinite(numero) ? numero : null;
+    }
+
     function renderizarClientes() {
         const lista = document.getElementById('lista-clientes');
         if (!lista) return;
@@ -3185,13 +3943,16 @@
         const filtroPlano = document.getElementById('filtro-plano-cliente');
         const filtroSituacao = document.getElementById('filtro-situacao-cliente');
         const filtrados = clientesCache.filter(cliente => {
-            const combinaBusca = [cliente.full_name, cliente.email, cliente.whatsapp, cliente.cpf_mascarado]
+            const combinaBusca = [cliente.full_name, cliente.nome,
+                cliente.email, cliente.whatsapp, cliente.cpf_mascarado]
                 .filter(Boolean).join(' ').toLowerCase().includes(busca);
-            // Todos os clientes estão no plano gratuito; ninguém é
-            // Premium enquanto as assinaturas não existirem.
-            const combinaPlano = !filtroPlano || filtroPlano.value !== 'premium';
-            const combinaSituacao = !filtroSituacao || filtroSituacao.value === 'todos' ||
-                (filtroSituacao.value === 'ativo') === (cliente.ativo !== false);
+            const combinaPlano = !filtroPlano ||
+                filtroPlano.value === 'todos' ||
+                planoCliente(cliente) === filtroPlano.value;
+            const combinaSituacao = !filtroSituacao ||
+                filtroSituacao.value === 'todos' ||
+                (filtroSituacao.value === 'ativo') ===
+                    (cliente.ativo !== false);
             return combinaBusca && combinaPlano && combinaSituacao;
         });
         let itensClientes = filtrados;
@@ -3209,7 +3970,7 @@
         }
         if (!itensClientes.length) {
             estadoVazio(lista, clientesCache.length
-                ? 'Nenhum cliente encontrado para esta busca.'
+                ? 'Nenhum cliente encontrado para esta busca e filtros.'
                 : 'Nenhum cliente cadastrado ainda.');
             renderizarPaginacao('paginacao-clientes', 'clientes', () => {
                 if (clientesPaginadosServidor) carregarClientes();
@@ -3219,29 +3980,82 @@
         }
         lista.replaceChildren(...itensClientes.map(cliente => {
             const cartao = criarElemento('article', 'item');
-            cartao.appendChild(criarElemento('h4', null, nomeExibicao(cliente.full_name) || 'Cliente'));
-            const contato = [cliente.whatsapp, cliente.email].filter(Boolean).join(' · ');
-            if (contato) cartao.appendChild(criarElemento('p', null, contato));
+            const cabecalho = criarElemento(
+                'div', 'titulo-linha');
+            cabecalho.appendChild(criarElemento('h4', null,
+                nomeExibicao(cliente.full_name || cliente.nome) ||
+                'Cliente'));
+            cabecalho.appendChild(criarElemento('span',
+                'status ' + (cliente.ativo === false
+                    ? 'status-cancelado' : 'status-confirmado'),
+                cliente.ativo === false ? 'Inativo' : 'Ativo'));
+            cartao.appendChild(cabecalho);
+
+            const contato = [
+                cliente.whatsapp
+                    ? 'WhatsApp ' +
+                      formatarTelefoneEquipe(cliente.whatsapp)
+                    : null,
+                cliente.email || null
+            ].filter(Boolean).join(' · ');
+            cartao.appendChild(criarElemento('p', null,
+                contato || 'Contato não informado'));
+
             const detalhes = [];
-            if (cliente.cpf_mascarado) detalhes.push('CPF ' + cliente.cpf_mascarado);
-            const totalPets = Number(cliente.total_pets) || 0;
-            detalhes.push(totalPets === 1 ? '1 pet' : totalPets + ' pets');
-            if (cliente.created_at) {
-                const cadastro = new Date(cliente.created_at);
+            if (cliente.cpf_mascarado) {
+                detalhes.push('CPF ' + cliente.cpf_mascarado);
+            }
+            const totalPets = Number(
+                cliente.total_pets ?? cliente.pets) || 0;
+            detalhes.push(totalPets === 1
+                ? '1 pet' : totalPets + ' pets');
+            const cadastroBruto =
+                cliente.created_at || cliente.criado_em;
+            if (cadastroBruto) {
+                const cadastro = new Date(cadastroBruto);
                 if (!Number.isNaN(cadastro.getTime())) {
-                    detalhes.push('Cliente desde ' + cadastro.toLocaleDateString('pt-BR'));
+                    detalhes.push('Cliente desde ' +
+                        cadastro.toLocaleDateString('pt-BR'));
                 }
             }
-            cartao.appendChild(criarElemento('p', null, detalhes.join(' · ')));
-            // Sem backend de planos, todo cliente cadastrado está
-            // no plano gratuito do Clube — nunca "em breve".
-            cartao.appendChild(criarElemento('span', 'chip', 'Plano: Gratuito'));
-            if (cliente.ativo === false) {
-                cartao.appendChild(criarElemento('span', 'chip', 'Conta inativa'));
-            }
+            cartao.appendChild(criarElemento(
+                'p', null, detalhes.join(' · ')));
+
+            /* Pontos reais, separados: creditados (saldo) e
+               pendentes (ainda não somam). Campo ausente na
+               API vira "não informado", nunca zero fingido. */
+            const creditados = pontosCliente(cliente,
+                'pontos_creditados', 'pontos');
+            const pendentes = pontosCliente(cliente,
+                'pontos_pendentes', 'pontos_a_creditar');
+            const linhaPontos = criarElemento('p', null,
+                'Pontos creditados: ' +
+                (creditados === null
+                    ? 'não informado' : creditados) +
+                ' · Pontos pendentes: ' +
+                (pendentes === null
+                    ? 'não informado' : pendentes));
+            cartao.appendChild(linhaPontos);
+
+            const chips = criarElemento('div', 'chips-linha');
+            chips.appendChild(criarElemento('span', 'chip',
+                'Plano: ' + (planoCliente(cliente) === 'premium'
+                    ? 'Premium' : 'Gratuito')));
             if (cliente.email_verificado === false) {
-                cartao.appendChild(criarElemento(
+                chips.appendChild(criarElemento(
                     'span', 'chip', 'E-mail não verificado'));
+            }
+            cartao.appendChild(chips);
+
+            if (areaEsperada === 'dono') {
+                const acoes = criarElemento('div', 'acoes');
+                const botaoNome = criarElemento(
+                    'button', 'botao secundario', 'Editar nome');
+                botaoNome.type = 'button';
+                botaoNome.addEventListener('click',
+                    () => editarNomeCliente(cliente));
+                acoes.appendChild(botaoNome);
+                cartao.appendChild(acoes);
             }
             return cartao;
         }));
@@ -3251,26 +4065,138 @@
         });
     }
 
+    /* Editar nome do cliente (só proprietária; o funcionário
+       nem tem esta seção e a API recusa). Diálogo próprio com
+       Nome e Sobrenome; e-mail e CPF não mudam aqui. */
+    function editarNomeCliente(cliente) {
+        const nomeAtual = nomeExibicao(
+            cliente.full_name || cliente.nome || '');
+        const partes = nomeAtual.split(/\s+/).filter(Boolean);
+        const dialogo = criarElemento('dialog', 'dialogo-confirmacao');
+        dialogo.setAttribute('aria-labelledby',
+            'dialogo-nome-cliente-titulo');
+        const titulo = criarElemento('h3', null, 'Editar nome do cliente');
+        titulo.id = 'dialogo-nome-cliente-titulo';
+        dialogo.appendChild(titulo);
+        dialogo.appendChild(criarElemento('p', null,
+            'Corrija o nome e o sobrenome de ' +
+            (nomeAtual || 'este cliente') +
+            '. E-mail e CPF não mudam nesta tela.'));
+
+        const rotuloNome = criarElemento('label', null, 'Nome');
+        const campoNome = document.createElement('input');
+        campoNome.maxLength = 60;
+        campoNome.autocomplete = 'given-name';
+        campoNome.value = partes[0] || '';
+        rotuloNome.appendChild(campoNome);
+        dialogo.appendChild(rotuloNome);
+
+        const rotuloSobrenome = criarElemento('label', null, 'Sobrenome');
+        const campoSobrenome = document.createElement('input');
+        campoSobrenome.maxLength = 80;
+        campoSobrenome.autocomplete = 'family-name';
+        campoSobrenome.value = partes.slice(1).join(' ');
+        rotuloSobrenome.appendChild(campoSobrenome);
+        dialogo.appendChild(rotuloSobrenome);
+
+        const retorno = criarElemento('p', 'servico-retorno');
+        retorno.setAttribute('aria-live', 'polite');
+        dialogo.appendChild(retorno);
+
+        const acoes = criarElemento('div', 'dialogo-acoes');
+        const cancelar = criarElemento(
+            'button', 'botao secundario', 'Cancelar');
+        cancelar.type = 'button';
+        const salvar = criarElemento(
+            'button', 'botao', 'Salvar nome');
+        salvar.type = 'button';
+        acoes.append(cancelar, salvar);
+        dialogo.appendChild(acoes);
+        document.body.appendChild(dialogo);
+
+        function fechar() {
+            if (dialogo.open) dialogo.close();
+            dialogo.remove();
+        }
+        cancelar.addEventListener('click', fechar);
+        dialogo.addEventListener('cancel', evento => {
+            evento.preventDefault();
+            fechar();
+        });
+        dialogo.addEventListener('click', evento => {
+            if (evento.target === dialogo) fechar();
+        });
+        salvar.addEventListener('click', async () => {
+            const nome = campoNome.value.trim();
+            const sobrenome = campoSobrenome.value.trim();
+            if (!nome || !sobrenome) {
+                retorno.textContent =
+                    'Informe o nome e o sobrenome do cliente.';
+                (nome ? campoSobrenome : campoNome).focus();
+                return;
+            }
+            retorno.textContent = '';
+            salvar.disabled = true;
+            salvar.textContent = 'Salvando…';
+            try {
+                await chamarApi(
+                    '/api/admin/clientes/' +
+                        encodeURIComponent(cliente.id) + '/nome',
+                    { method: 'PATCH',
+                      body: JSON.stringify({ nome, sobrenome }) });
+                fechar();
+                mostrarMensagem('Nome do cliente atualizado para ' +
+                    nomeExibicao(nome + ' ' + sobrenome) + '.',
+                    'sucesso');
+                await carregarClientes();
+            } catch (erro) {
+                // Erro fica no diálogo, sem apagar o digitado.
+                retorno.textContent =
+                    'Não foi possível salvar: ' + erro.message;
+                salvar.disabled = false;
+                salvar.textContent = 'Salvar nome';
+            }
+        });
+        if (typeof dialogo.showModal === 'function') {
+            dialogo.showModal();
+        } else {
+            dialogo.setAttribute('open', '');
+        }
+        campoNome.focus();
+    }
+
     // Todos os clientes cadastrados vêm da rota do proprietário
     // (/api/admin/clientes), não dos agendamentos: quem acabou de se
     // cadastrar e ainda não agendou também precisa aparecer aqui.
     // Ordenação: cadastros mais recentes primeiro.
     // Indicadores da Visão geral a partir dos clientes reais:
-    // ativos = contas ativas; Clube Grátis = clientes no plano
-    // gratuito (hoje, todos os ativos); Premium = nenhum, até as
-    // assinaturas existirem.
+    // ativos, no plano gratuito e Premium conforme a lista.
+    // Com paginação no servidor sem a base inteira, o total
+    // devolvido pela API vale para ativos/gratuito e Premium
+    // só é contado quando a lista completa está no navegador.
     function atualizarIndicadoresClientes() {
-        /* Com paginação no servidor, a página atual não é a
-           base inteira: o indicador usa o total devolvido
-           pela API na consulta sem período/busca. */
-        const ativos = clientesPaginadosServidor &&
-            totalClientesServidor !== null
-            ? totalClientesServidor
-            : clientesCache.filter(
-                cliente => cliente.ativo !== false).length;
-        definirIndicador('indicador-clientes', ativos);
-        definirIndicador('indicador-clube-gratis', ativos);
-        definirIndicador('indicador-premium', 0);
+        if (clientesPaginadosServidor &&
+            totalClientesServidor !== null) {
+            definirIndicador('indicador-clientes',
+                totalClientesServidor);
+            const premiumNaPagina = clientesCache.filter(
+                cliente => planoCliente(cliente) === 'premium' &&
+                    cliente.ativo !== false).length;
+            definirIndicador('indicador-premium', premiumNaPagina);
+            definirIndicador('indicador-clube-gratis',
+                Math.max(0,
+                    totalClientesServidor - premiumNaPagina));
+            return;
+        }
+        const ativos = clientesCache.filter(
+            cliente => cliente.ativo !== false);
+        definirIndicador('indicador-clientes', ativos.length);
+        definirIndicador('indicador-clube-gratis',
+            ativos.filter(cliente =>
+                planoCliente(cliente) === 'gratis').length);
+        definirIndicador('indicador-premium',
+            ativos.filter(cliente =>
+                planoCliente(cliente) === 'premium').length);
     }
 
     async function carregarClientes() {
@@ -3311,6 +4237,9 @@
             renderizarClientes();
         } catch (erro) {
             estadoVazio(lista, 'Não foi possível carregar os clientes: ' + erro.message);
+            ['indicador-clientes', 'indicador-clube-gratis',
+             'indicador-premium'].forEach(id =>
+                definirIndicador(id, '—'));
         }
     }
 
@@ -3432,96 +4361,772 @@
         });
     }
 
+    /* ---------- Identidade da loja (só proprietário) ----------
+       GET /api/loja/identidade -> { nome, whatsapp, logo_url }
+       PUT /api/admin/loja/identidade { nome, whatsapp, logo_url }
+       Ao salvar, window.DengoIdentidade (loja/identidade.js)
+       reaplica nome/logo/WhatsApp na própria Central; site e
+       Clube leem a mesma rota ao abrir. Funcionário não tem
+       a seção Configurações. */
+    let logoIdentidadeAtual = null;
+
+    function atualizarPreviaLogoIdentidade() {
+        const previa = document.getElementById('identidade-logo-previa');
+        if (!previa) return;
+        previa.replaceChildren();
+        const logo = imagemServicoValida(logoIdentidadeAtual);
+        if (logo) {
+            const imagem = document.createElement('img');
+            imagem.src = logo;
+            imagem.alt = 'Foto ou logo atual da loja';
+            previa.appendChild(imagem);
+        } else {
+            const imagem = document.createElement('img');
+            imagem.src = '../img/logo.png';
+            imagem.alt = 'Logo atual da loja';
+            previa.appendChild(imagem);
+        }
+        const carregar = document.getElementById('botao-carregar-logo');
+        if (carregar) {
+            carregar.textContent = logo
+                ? 'Trocar foto ou logo' : 'Carregar foto ou logo';
+        }
+        const remover = document.getElementById('botao-remover-logo');
+        if (remover) remover.hidden = !logo;
+    }
+
+    async function carregarIdentidadeAdmin() {
+        const formulario = document.getElementById('formulario-identidade');
+        if (!formulario || areaEsperada !== 'dono') return;
+        const retorno = document.getElementById('identidade-retorno');
+        try {
+            const resultado = await chamarApi(
+                '/api/loja/identidade', { method: 'GET' });
+            const dados = resultado.identidade || resultado.loja ||
+                resultado || {};
+            document.getElementById('identidade-nome').value =
+                dados.nome || '';
+            document.getElementById('identidade-whatsapp').value =
+                dados.whatsapp
+                    ? formatarTelefoneEquipe(dados.whatsapp) : '';
+            logoIdentidadeAtual = imagemServicoValida(dados.logo_url);
+            atualizarPreviaLogoIdentidade();
+            if (retorno) retorno.textContent = '';
+        } catch (erro) {
+            /* Sem a rota ainda, o formulário mostra o padrão
+               atual (o mesmo do site) e avisa; nada é fingido
+               como salvo. */
+            const padrao = window.DengoIdentidade || {};
+            document.getElementById('identidade-nome').value =
+                padrao.nome || 'Dengo de Pata';
+            document.getElementById('identidade-whatsapp').value =
+                formatarTelefoneEquipe(padrao.whatsapp || '5574981119595');
+            logoIdentidadeAtual = null;
+            atualizarPreviaLogoIdentidade();
+            if (retorno) {
+                retorno.textContent =
+                    'Não foi possível carregar a identidade salva: ' +
+                    erro.message +
+                    ' Os campos mostram o padrão atual da loja.';
+            }
+        }
+    }
+
+    const formularioIdentidade =
+        document.getElementById('formulario-identidade');
+    if (formularioIdentidade && areaEsperada === 'dono') {
+        const arquivoLogo =
+            document.getElementById('identidade-logo-arquivo');
+        document.getElementById('botao-carregar-logo')
+            .addEventListener('click', () => arquivoLogo.click());
+        arquivoLogo.addEventListener('change', async () => {
+            const escolhido = arquivoLogo.files && arquivoLogo.files[0];
+            arquivoLogo.value = '';
+            if (!escolhido) return;
+            const erroLogo =
+                document.getElementById('identidade-logo-erro');
+            if (!/^image\/(jpeg|png|webp)$/.test(escolhido.type) ||
+                escolhido.size > 8 * 1024 * 1024) {
+                erroLogo.textContent =
+                    'Escolha uma imagem JPEG, PNG ou WebP de até 8 MB.';
+                return;
+            }
+            erroLogo.textContent = '';
+            try {
+                logoIdentidadeAtual =
+                    await comprimirFotoServico(escolhido);
+                atualizarPreviaLogoIdentidade();
+            } catch (erro) {
+                erroLogo.textContent =
+                    'Não foi possível usar esta imagem. Tente outra ' +
+                    'foto ou logo JPEG, PNG ou WebP.';
+                atualizarPreviaLogoIdentidade();
+            }
+        });
+        document.getElementById('botao-remover-logo')
+            .addEventListener('click', () => {
+                logoIdentidadeAtual = null;
+                document.getElementById('identidade-logo-erro')
+                    .textContent = '';
+                atualizarPreviaLogoIdentidade();
+            });
+        document.getElementById('identidade-whatsapp')
+            .addEventListener('input', evento => {
+                evento.target.value =
+                    mascaraTelefoneEquipe(evento.target.value);
+            });
+        atualizarPreviaLogoIdentidade();
+
+        formularioIdentidade.addEventListener('submit', async evento => {
+            evento.preventDefault();
+            const retorno =
+                document.getElementById('identidade-retorno');
+            retorno.textContent = '';
+            const nome = document.getElementById('identidade-nome')
+                .value.trim();
+            const whatsappDigitos = somenteDigitosEquipe(
+                document.getElementById('identidade-whatsapp').value);
+            if (!nome) {
+                retorno.textContent = 'Informe o nome da loja.';
+                document.getElementById('identidade-nome').focus();
+                return;
+            }
+            if (whatsappDigitos.length < 10 ||
+                whatsappDigitos.length > 11) {
+                retorno.textContent =
+                    'Informe o WhatsApp da loja com DDD ' +
+                    '(ex.: (74) 98111-9595).';
+                document.getElementById('identidade-whatsapp').focus();
+                return;
+            }
+            const whatsapp = whatsappDigitos.length === 11 ||
+                whatsappDigitos.length === 10
+                ? '55' + whatsappDigitos : whatsappDigitos;
+            const botao = document.getElementById(
+                'botao-salvar-identidade');
+            botao.disabled = true;
+            botao.textContent = 'Salvando…';
+            try {
+                const resultado = await chamarApi(
+                    '/api/admin/loja/identidade',
+                    { method: 'PUT',
+                      body: JSON.stringify({
+                          nome,
+                          whatsapp,
+                          logo_url: logoIdentidadeAtual
+                      }) });
+                const salvo = resultado.identidade ||
+                    resultado.loja || resultado || {};
+                /* Reaplica na Central na hora (marca, título e
+                   links) sem recarregar a página. */
+                if (window.DengoIdentidade) {
+                    window.DengoIdentidade.definir({
+                        nome: salvo.nome || nome,
+                        whatsapp: salvo.whatsapp || whatsapp,
+                        logo_url: salvo.logo_url !== undefined
+                            ? salvo.logo_url : logoIdentidadeAtual
+                    }, true);
+                }
+                mostrarMensagem(
+                    'Identidade da loja salva. Nome, logo e ' +
+                    'WhatsApp já valem no site e no Clube.',
+                    'sucesso');
+            } catch (erro) {
+                retorno.textContent =
+                    'Não foi possível salvar a identidade: ' +
+                    erro.message;
+                mostrarMensagem(erro.message, 'erro');
+            } finally {
+                botao.disabled = false;
+                botao.textContent = 'Salvar identidade';
+            }
+        });
+    }
+
+    /* ---------- Equipe e acessos (só proprietário) ----------
+       GET/POST /api/admin/equipe, PATCH /api/admin/equipe/:id,
+       PATCH /api/admin/equipe/:id/status { ativo } e
+       DELETE /api/admin/equipe/:id. CPF só viaja ao criar ou
+       trocar (campo vazio na edição mantém o atual) e só é
+       exibido mascarado (cpf_mascarado). Funcionário não tem
+       esta seção e a API recusa; colegas nunca veem estes
+       dados. */
+    let fotoFuncionarioAtual = null;
+    let funcionariosCache = [];
+
+    function enderecoFuncionario(funcionario) {
+        const endereco = funcionario.endereco &&
+            typeof funcionario.endereco === 'object'
+            ? funcionario.endereco : funcionario;
+        return {
+            cep: endereco.cep || funcionario.endereco_cep || '',
+            rua: endereco.rua || funcionario.endereco_rua || '',
+            numero: endereco.numero ||
+                funcionario.endereco_numero || '',
+            complemento: endereco.complemento ||
+                funcionario.endereco_complemento || '',
+            bairro: endereco.bairro ||
+                funcionario.endereco_bairro || '',
+            cidade: endereco.cidade ||
+                funcionario.endereco_cidade || '',
+            uf: endereco.uf || funcionario.endereco_uf || ''
+        };
+    }
+
+    function dataCampoEquipe(valor) {
+        if (!valor) return '';
+        const texto = String(valor).slice(0, 10);
+        return /^\d{4}-\d{2}-\d{2}$/.test(texto) ? texto : '';
+    }
+
+    function dataExibicaoEquipe(valor) {
+        const campo = dataCampoEquipe(valor);
+        if (!campo) return '';
+        const [ano, mes, dia] = campo.split('-');
+        return dia + '/' + mes + '/' + ano;
+    }
+
+    function atualizarPreviaFotoFuncionario() {
+        const previa =
+            document.getElementById('funcionario-foto-previa');
+        if (!previa) return;
+        previa.replaceChildren();
+        const foto = imagemServicoValida(fotoFuncionarioAtual);
+        if (foto) {
+            const imagem = document.createElement('img');
+            imagem.src = foto;
+            const nome = document.getElementById('funcionario-nome');
+            imagem.alt = 'Foto de ' +
+                (nome && nome.value.trim()
+                    ? nomeExibicao(nome.value) : 'funcionário');
+            previa.appendChild(imagem);
+        } else {
+            const nome = document.getElementById('funcionario-nome');
+            previa.textContent = nome && nome.value.trim()
+                ? iniciaisPessoaEquipe(nome.value) : '?';
+        }
+        const carregar = document.getElementById(
+            'botao-carregar-foto-funcionario');
+        if (carregar) {
+            carregar.textContent = foto ? 'Trocar foto' : 'Carregar foto';
+        }
+        const remover = document.getElementById(
+            'botao-remover-foto-funcionario');
+        if (remover) remover.hidden = !foto;
+    }
+
+    function limparFormularioFuncionario() {
+        const formulario =
+            document.getElementById('formulario-funcionario');
+        if (!formulario) return;
+        formulario.reset();
+        document.getElementById('funcionario-id').value = '';
+        document.getElementById('titulo-formulario-funcionario')
+            .textContent = 'Novo funcionário';
+        document.getElementById('botao-cadastrar-funcionario')
+            .textContent = 'Cadastrar funcionário';
+        document.getElementById('botao-cancelar-funcionario')
+            .hidden = true;
+        const senha = document.getElementById('funcionario-senha');
+        senha.required = true;
+        document.getElementById('funcionario-senha-ajuda')
+            .textContent = 'Mínimo de 8 caracteres. Combine a ' +
+                'troca no primeiro acesso.';
+        document.getElementById('funcionario-cpf-ajuda')
+            .textContent = 'Opcional. Fica protegido e só ' +
+                'aparece mascarado.';
+        document.getElementById('funcionario-retorno')
+            .textContent = '';
+        document.getElementById('funcionario-foto-erro')
+            .textContent = '';
+        document.getElementById('funcionario-cep-ajuda')
+            .textContent = 'Ao completar o CEP, buscamos rua, ' +
+                'bairro, cidade e UF para conferir.';
+        fotoFuncionarioAtual = null;
+        atualizarPreviaFotoFuncionario();
+    }
+
+    function preencherFormularioFuncionario(funcionario) {
+        const formulario =
+            document.getElementById('formulario-funcionario');
+        if (!formulario) return;
+        const endereco = enderecoFuncionario(funcionario);
+        const definir = (id, valor) => {
+            document.getElementById(id).value = valor || '';
+        };
+        definir('funcionario-id', funcionario.id);
+        definir('funcionario-nome',
+            nomeExibicao(funcionario.full_name || funcionario.nome));
+        definir('funcionario-email', funcionario.email);
+        definir('funcionario-whatsapp',
+            formatarTelefoneEquipe(funcionario.whatsapp));
+        /* CPF nunca pré-preenchido completo: campo vazio
+           mantém o atual; a ajuda mostra só o mascarado. */
+        definir('funcionario-cpf', '');
+        document.getElementById('funcionario-cpf-ajuda')
+            .textContent = funcionario.cpf_mascarado
+                ? 'CPF atual: ' + funcionario.cpf_mascarado +
+                  '. Deixe em branco para manter, ou digite um ' +
+                  'novo CPF para trocar.'
+                : 'Nenhum CPF cadastrado. Opcional; fica ' +
+                  'protegido e só aparece mascarado.';
+        definir('funcionario-nascimento',
+            dataCampoEquipe(funcionario.data_nascimento));
+        definir('funcionario-cargo', funcionario.cargo);
+        definir('funcionario-inicio',
+            dataCampoEquipe(funcionario.data_inicio));
+        const senha = document.getElementById('funcionario-senha');
+        senha.value = '';
+        senha.required = false;
+        document.getElementById('funcionario-senha-ajuda')
+            .textContent = 'Deixe em branco para manter a senha ' +
+                'atual. Preencha só para redefinir (mínimo de ' +
+                '8 caracteres).';
+        definir('funcionario-cep', mascaraCepEquipe(endereco.cep));
+        definir('funcionario-rua', endereco.rua);
+        definir('funcionario-numero', endereco.numero);
+        definir('funcionario-complemento', endereco.complemento);
+        definir('funcionario-bairro', endereco.bairro);
+        definir('funcionario-cidade', endereco.cidade);
+        definir('funcionario-uf', endereco.uf);
+        definir('funcionario-emergencia-nome',
+            funcionario.contato_emergencia_nome);
+        definir('funcionario-emergencia-telefone',
+            formatarTelefoneEquipe(
+                funcionario.contato_emergencia_telefone));
+        definir('funcionario-observacoes',
+            funcionario.observacoes_internas);
+        document.getElementById('titulo-formulario-funcionario')
+            .textContent = 'Editar funcionário';
+        document.getElementById('botao-cadastrar-funcionario')
+            .textContent = 'Salvar funcionário';
+        document.getElementById('botao-cancelar-funcionario')
+            .hidden = false;
+        document.getElementById('funcionario-retorno')
+            .textContent = '';
+        fotoFuncionarioAtual =
+            imagemServicoValida(funcionario.foto_url);
+        atualizarPreviaFotoFuncionario();
+        formulario.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        document.getElementById('funcionario-nome').focus();
+    }
+
+    function montarCartaoFuncionario(funcionario) {
+        const nome = nomeExibicao(
+            funcionario.full_name || funcionario.nome) ||
+            'Funcionário';
+        const cartao = criarElemento('article',
+            'item' + (funcionario.ativo === false
+                ? ' funcionario-inativo' : ''));
+        const cabecalho = criarElemento(
+            'div', 'cartao-pessoa-cabecalho');
+        cabecalho.appendChild(
+            avatarPessoaEquipe(nome, funcionario.foto_url));
+        const titulos = criarElemento('div');
+        titulos.appendChild(criarElemento('h4', null, nome));
+        titulos.appendChild(criarElemento('p', null,
+            funcionario.cargo || 'Cargo não informado'));
+        cabecalho.appendChild(titulos);
+        const selo = criarElemento('span',
+            'status ' + (funcionario.ativo === false
+                ? 'status-cancelado' : 'status-confirmado'),
+            funcionario.ativo === false ? 'Inativo' : 'Ativo');
+        selo.style.marginLeft = 'auto';
+        cabecalho.appendChild(selo);
+        cartao.appendChild(cabecalho);
+
+        const endereco = enderecoFuncionario(funcionario);
+        const enderecoTexto = [
+            [endereco.rua, endereco.numero].filter(Boolean).join(', '),
+            endereco.complemento,
+            endereco.bairro,
+            [endereco.cidade, endereco.uf].filter(Boolean).join('/'),
+            endereco.cep ? 'CEP ' + mascaraCepEquipe(endereco.cep) : ''
+        ].filter(Boolean).join(' · ');
+        const linhas = [
+            'E-mail: ' + (funcionario.email || 'Não informado'),
+            'WhatsApp: ' + (funcionario.whatsapp
+                ? formatarTelefoneEquipe(funcionario.whatsapp)
+                : 'Não informado'),
+            'CPF: ' + (funcionario.cpf_mascarado || 'Não informado'),
+            'Nascimento: ' +
+                (dataExibicaoEquipe(funcionario.data_nascimento) ||
+                 'Não informado'),
+            'Início na loja: ' +
+                (dataExibicaoEquipe(funcionario.data_inicio) ||
+                 'Não informado'),
+            'Endereço: ' + (enderecoTexto || 'Não informado'),
+            'Emergência: ' + ([
+                funcionario.contato_emergencia_nome,
+                funcionario.contato_emergencia_telefone
+                    ? formatarTelefoneEquipe(
+                        funcionario.contato_emergencia_telefone)
+                    : ''
+            ].filter(Boolean).join(' · ') || 'Não informado')
+        ];
+        const lista = criarElemento('ul', 'detalhes-pessoa');
+        linhas.forEach(linha => {
+            lista.appendChild(criarElemento('li', null, linha));
+        });
+        cartao.appendChild(lista);
+        if (funcionario.observacoes_internas) {
+            cartao.appendChild(criarElemento('p', 'ajuda',
+                'Observações internas (só a proprietária vê): ' +
+                funcionario.observacoes_internas));
+        }
+
+        const acoes = criarElemento('div', 'acoes');
+        const botaoEditar = criarElemento(
+            'button', 'botao secundario', 'Editar');
+        botaoEditar.type = 'button';
+        botaoEditar.addEventListener('click',
+            () => preencherFormularioFuncionario(funcionario));
+        acoes.appendChild(botaoEditar);
+
+        const ativar = funcionario.ativo === false;
+        const botaoStatus = criarElemento('button',
+            'botao secundario', ativar ? 'Ativar' : 'Desativar');
+        botaoStatus.type = 'button';
+        botaoStatus.addEventListener('click', async () => {
+            const confirmado = await confirmarDialogoEquipe({
+                titulo: (ativar ? 'Ativar ' : 'Desativar ') + nome + '?',
+                paragrafos: [ativar
+                    ? nome + ' volta a acessar a Central como ' +
+                      'funcionário.'
+                    : nome + ' perde o acesso à Central até ser ' +
+                      'ativado de novo. O cadastro e o histórico ' +
+                      'continuam guardados (desativar é reversível).'],
+                rotuloConfirmar: ativar
+                    ? 'Ativar funcionário' : 'Desativar funcionário'
+            });
+            if (!confirmado) return;
+            botaoStatus.disabled = true;
+            try {
+                await chamarApi(
+                    '/api/admin/equipe/' +
+                        encodeURIComponent(funcionario.id) + '/status',
+                    { method: 'PATCH',
+                      body: JSON.stringify({ ativo: ativar }) });
+                mostrarMensagem(
+                    'Funcionário "' + nome + '" ' +
+                    (ativar ? 'ativado.' : 'desativado.'), 'sucesso');
+                await carregarFuncionarios();
+            } catch (erro) {
+                mostrarMensagem(
+                    'Não foi possível atualizar "' + nome + '": ' +
+                    erro.message, 'erro');
+                botaoStatus.disabled = false;
+            }
+        });
+        acoes.appendChild(botaoStatus);
+
+        const botaoExcluir = criarElemento(
+            'button', 'botao perigo', 'Excluir');
+        botaoExcluir.type = 'button';
+        botaoExcluir.addEventListener('click',
+            () => excluirFuncionario(funcionario, botaoExcluir));
+        acoes.appendChild(botaoExcluir);
+        cartao.appendChild(acoes);
+        return cartao;
+    }
+
+    /* Excluir funcionário: confirmação forte, diferente de
+       Desativar (reversível). Bloqueios do backend (excluir a
+       si mesma, a proprietária ou um veterinário) aparecem
+       com a mensagem dele, sem fingir exclusão. */
+    async function excluirFuncionario(funcionario, botao) {
+        const nome = nomeExibicao(
+            funcionario.full_name || funcionario.nome) ||
+            'este funcionário';
+        const confirmado = await confirmarDialogoEquipe({
+            titulo: 'Excluir ' + nome + '?',
+            paragrafos: [
+                'Você está excluindo ' + nome +
+                (funcionario.email
+                    ? ' (' + funcionario.email + ')' : '') + '.',
+                'O funcionário sai desta lista, o login é ' +
+                'bloqueado, as sessões abertas são encerradas e ' +
+                'os dados pessoais do cadastro são apagados.',
+                'O histórico operacional é preservado: pedidos, ' +
+                'agendamentos e registros antigos continuam ' +
+                'guardados.',
+                'Isto é diferente de Desativar, que é reversível ' +
+                'e mantém o cadastro. A exclusão não pode ser ' +
+                'desfeita pela lista.'
+            ],
+            rotuloConfirmar: 'Excluir funcionário',
+            perigo: true
+        });
+        if (!confirmado) return;
+        botao.disabled = true;
+        try {
+            await chamarApi(
+                '/api/admin/equipe/' +
+                    encodeURIComponent(funcionario.id),
+                { method: 'DELETE' });
+            mostrarMensagem(
+                'Funcionário "' + nome + '" excluído.', 'sucesso');
+            if (document.getElementById('funcionario-id') &&
+                document.getElementById('funcionario-id').value ===
+                    String(funcionario.id)) {
+                limparFormularioFuncionario();
+            }
+            await carregarFuncionarios();
+        } catch (erro) {
+            mostrarMensagem(
+                'Não foi possível excluir "' + nome + '": ' +
+                erro.message, 'erro');
+            botao.disabled = false;
+        }
+    }
+
     async function carregarFuncionarios() {
         const lista = document.getElementById('lista-funcionarios');
         if (!lista) return;
         estadoVazio(lista, 'Carregando funcionários…');
         try {
             const resultado = await chamarApi(
-                '/api/admin/funcionarios?pagina=1&por_pagina=100',
+                '/api/admin/equipe?pagina=1&por_pagina=100',
                 { method: 'GET' });
-            const funcionarios = resultado.funcionarios || [];
-            if (!funcionarios.length) {
+            funcionariosCache = resultado.equipe ||
+                resultado.funcionarios || [];
+            if (!funcionariosCache.length) {
                 estadoVazio(lista, 'Nenhum funcionário cadastrado ainda.');
                 return;
             }
-            lista.replaceChildren(...funcionarios.map(funcionario => {
-                const cartao = criarElemento('article', 'item');
-                cartao.appendChild(criarElemento('h3', null,
-                    nomeExibicao(funcionario.full_name || funcionario.nome) || 'Funcionário'));
-                const contato = [funcionario.email, funcionario.whatsapp]
-                    .filter(Boolean).join(' · ');
-                if (contato) cartao.appendChild(criarElemento('p', null, contato));
-                const linhaStatus = criarElemento('p');
-                linhaStatus.appendChild(criarElemento('span',
-                    'status ' + (funcionario.ativo === false
-                        ? 'status-cancelado' : 'status-confirmado'),
-                    funcionario.ativo === false ? 'Desativado' : 'Ativo'));
-                cartao.appendChild(linhaStatus);
-
-                const acoes = criarElemento('div', 'acoes');
-                const botao = criarElemento('button', 'botao secundario',
-                    funcionario.ativo === false ? 'Ativar' : 'Desativar');
-                botao.type = 'button';
-                botao.addEventListener('click', async () => {
-                    const ativar = funcionario.ativo === false;
-                    if (!window.confirm(
-                        (ativar ? 'Ativar' : 'Desativar') + ' este funcionário?')) return;
-                    try {
-                        await chamarApi(
-                            '/api/admin/funcionarios/' + encodeURIComponent(funcionario.id),
-                            { method: 'PATCH', body: JSON.stringify({ ativo: ativar }) }
-                        );
-                        mostrarMensagem('Funcionário atualizado.', 'sucesso');
-                        await carregarFuncionarios();
-                    } catch (erro) {
-                        mostrarMensagem(erro.message, 'erro');
-                    }
-                });
-                acoes.appendChild(botao);
-                cartao.appendChild(acoes);
-                return cartao;
-            }));
+            lista.replaceChildren(
+                ...funcionariosCache.map(montarCartaoFuncionario));
         } catch (erro) {
-            estadoVazio(lista, 'Não foi possível carregar os funcionários: ' + erro.message);
+            estadoVazio(lista,
+                'Não foi possível carregar os funcionários: ' +
+                erro.message);
         }
     }
 
-    const formularioFuncionario = document.getElementById('formulario-funcionario');
-    if (formularioFuncionario) {
-        formularioFuncionario.addEventListener('submit', async evento => {
-            evento.preventDefault();
-            const dados = {
-                nome: document.getElementById('funcionario-nome').value.trim(),
-                email: document.getElementById('funcionario-email').value.trim(),
-                whatsapp: document.getElementById('funcionario-whatsapp').value.trim(),
-                senha: document.getElementById('funcionario-senha').value
-            };
-            const retorno = document.getElementById('funcionario-retorno');
-            if (retorno) retorno.textContent = '';
-            if (!dados.nome || !dados.email || !dados.whatsapp || dados.senha.length < 8) {
-                const aviso = 'Preencha nome, e-mail, WhatsApp e uma senha inicial com pelo menos 8 caracteres.';
-                if (retorno) retorno.textContent = aviso;
-                mostrarMensagem(aviso, 'erro');
+    const formularioFuncionario =
+        document.getElementById('formulario-funcionario');
+    if (formularioFuncionario && areaEsperada === 'dono') {
+        const arquivoFoto =
+            document.getElementById('funcionario-foto-arquivo');
+        document.getElementById('botao-carregar-foto-funcionario')
+            .addEventListener('click', () => arquivoFoto.click());
+        arquivoFoto.addEventListener('change', async () => {
+            const escolhido = arquivoFoto.files && arquivoFoto.files[0];
+            arquivoFoto.value = '';
+            if (!escolhido) return;
+            const erroFoto =
+                document.getElementById('funcionario-foto-erro');
+            if (!/^image\/(jpeg|png|webp)$/.test(escolhido.type) ||
+                escolhido.size > 8 * 1024 * 1024) {
+                erroFoto.textContent =
+                    'Escolha uma imagem JPEG, PNG ou WebP de até 8 MB.';
                 return;
             }
-            const botao = document.getElementById('botao-cadastrar-funcionario');
-            if (botao) botao.disabled = true;
+            erroFoto.textContent = '';
             try {
-                await chamarApi('/api/admin/funcionarios', {
-                    method: 'POST',
-                    body: JSON.stringify(dados)
+                fotoFuncionarioAtual =
+                    await comprimirFotoServico(escolhido);
+                atualizarPreviaFotoFuncionario();
+            } catch (erro) {
+                erroFoto.textContent =
+                    'Não foi possível usar esta foto. Tente outra ' +
+                    'imagem JPEG, PNG ou WebP.';
+                atualizarPreviaFotoFuncionario();
+            }
+        });
+        document.getElementById('botao-remover-foto-funcionario')
+            .addEventListener('click', () => {
+                fotoFuncionarioAtual = null;
+                document.getElementById('funcionario-foto-erro')
+                    .textContent = '';
+                atualizarPreviaFotoFuncionario();
+            });
+        document.getElementById('funcionario-nome')
+            .addEventListener('input', atualizarPreviaFotoFuncionario);
+        document.getElementById('botao-cancelar-funcionario')
+            .addEventListener('click', limparFormularioFuncionario);
+
+        /* Máscaras de digitação: WhatsApp, CPF e CEP. */
+        ['funcionario-whatsapp',
+         'funcionario-emergencia-telefone'].forEach(id => {
+            document.getElementById(id)
+                .addEventListener('input', evento => {
+                    evento.target.value =
+                        mascaraTelefoneEquipe(evento.target.value);
                 });
-                mostrarMensagem('Funcionário cadastrado: ' + dados.nome + '.', 'sucesso');
-                // Sucesso limpa o formulário, inclusive a senha inicial.
-                formularioFuncionario.reset();
+        });
+        document.getElementById('funcionario-cpf')
+            .addEventListener('input', evento => {
+                evento.target.value =
+                    mascaraCpfEquipe(evento.target.value);
+            });
+        document.getElementById('funcionario-uf')
+            .addEventListener('input', evento => {
+                evento.target.value = evento.target.value
+                    .replace(/[^a-zA-Z]/g, '').slice(0, 2)
+                    .toUpperCase();
+            });
+
+        /* Busca por CEP no mesmo padrão seguro do site
+           (BrasilAPI, como na cotação de frete): preenche só
+           o que voltar; em falha, nada é inventado e a
+           proprietária digita o endereço. */
+        const campoCep = document.getElementById('funcionario-cep');
+        if (window.DengoCep) {
+            window.DengoCep.ligarCampo(campoCep, {
+                rua: document.getElementById('funcionario-rua'),
+                bairro: document.getElementById('funcionario-bairro'),
+                cidade: document.getElementById('funcionario-cidade'),
+                uf: document.getElementById('funcionario-uf')
+            }, {
+                aoEncontrar: () => {
+                    document.getElementById('funcionario-cep-ajuda')
+                        .textContent =
+                        'Endereço encontrado pelo CEP. Confira e ' +
+                        'complete número e complemento.';
+                },
+                aoErro: (codigo, mensagem) => {
+                    /* Falha não apaga rua/bairro/cidade/UF nem
+                       número/complemento já digitados. */
+                    document.getElementById('funcionario-cep-ajuda')
+                        .textContent = mensagem +
+                        ' Digite o endereço manualmente.';
+                }
+            });
+        }
+
+        atualizarPreviaFotoFuncionario();
+
+        formularioFuncionario.addEventListener('submit', async evento => {
+            evento.preventDefault();
+            const retorno =
+                document.getElementById('funcionario-retorno');
+            retorno.textContent = '';
+            const valor = id =>
+                document.getElementById(id).value.trim();
+            const id = valor('funcionario-id');
+            const nome = valor('funcionario-nome');
+            const email = valor('funcionario-email');
+            const whatsappDigitos =
+                somenteDigitosEquipe(valor('funcionario-whatsapp'));
+            const senha = document.getElementById(
+                'funcionario-senha').value;
+            const cpfDigitos =
+                somenteDigitosEquipe(valor('funcionario-cpf'));
+            const emergenciaDigitos = somenteDigitosEquipe(
+                valor('funcionario-emergencia-telefone'));
+            const cepDigitos =
+                somenteDigitosEquipe(valor('funcionario-cep'));
+
+            function recusar(mensagem, idCampo) {
+                retorno.textContent = mensagem;
+                mostrarMensagem(mensagem, 'erro');
+                if (idCampo) document.getElementById(idCampo).focus();
+            }
+            if (!nome) {
+                recusar('Informe o nome completo do funcionário.',
+                    'funcionario-nome');
+                return;
+            }
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                recusar('Informe um e-mail válido para o acesso.',
+                    'funcionario-email');
+                return;
+            }
+            if (whatsappDigitos.length < 10 ||
+                whatsappDigitos.length > 11) {
+                recusar('Informe o WhatsApp com DDD ' +
+                    '(ex.: (74) 99999-9999).', 'funcionario-whatsapp');
+                return;
+            }
+            if (cpfDigitos && !cpfValidoEquipe(cpfDigitos)) {
+                recusar('Confira o CPF: os dígitos não fecham.',
+                    'funcionario-cpf');
+                return;
+            }
+            if (!id && senha.length < 8) {
+                recusar('Defina uma senha inicial com pelo menos ' +
+                    '8 caracteres.', 'funcionario-senha');
+                return;
+            }
+            if (id && senha && senha.length < 8) {
+                recusar('A nova senha precisa de pelo menos ' +
+                    '8 caracteres, ou deixe em branco para manter ' +
+                    'a atual.', 'funcionario-senha');
+                return;
+            }
+            if (cepDigitos && cepDigitos.length !== 8) {
+                recusar((window.DengoCep
+                    ? window.DengoCep.mensagemErro('cep_incompleto')
+                    : 'Confira o CEP: são 8 dígitos.') +
+                    ' Ou deixe em branco.', 'funcionario-cep');
+                return;
+            }
+            if (emergenciaDigitos &&
+                (emergenciaDigitos.length < 10 ||
+                 emergenciaDigitos.length > 11)) {
+                recusar('Confira o telefone de emergência com DDD, ' +
+                    'ou deixe em branco.',
+                    'funcionario-emergencia-telefone');
+                return;
+            }
+
+            const dados = {
+                nome,
+                email,
+                whatsapp: '55' + whatsappDigitos,
+                foto_url: fotoFuncionarioAtual,
+                data_nascimento:
+                    valor('funcionario-nascimento') || null,
+                cargo: valor('funcionario-cargo') || null,
+                data_inicio: valor('funcionario-inicio') || null,
+                endereco: {
+                    cep: cepDigitos || null,
+                    rua: valor('funcionario-rua') || null,
+                    numero: valor('funcionario-numero') || null,
+                    complemento:
+                        valor('funcionario-complemento') || null,
+                    bairro: valor('funcionario-bairro') || null,
+                    cidade: valor('funcionario-cidade') || null,
+                    uf: valor('funcionario-uf').toUpperCase() || null
+                },
+                contato_emergencia_nome:
+                    valor('funcionario-emergencia-nome') || null,
+                contato_emergencia_telefone: emergenciaDigitos
+                    ? '55' + emergenciaDigitos : null,
+                observacoes_internas:
+                    valor('funcionario-observacoes') || null
+            };
+            /* CPF só vai quando digitado (criar ou trocar);
+               vazio na edição mantém o atual no backend. */
+            if (cpfDigitos) dados.cpf = cpfDigitos;
+            if (senha) dados.senha = senha;
+
+            const botao = document.getElementById(
+                'botao-cadastrar-funcionario');
+            botao.disabled = true;
+            try {
+                await chamarApi(
+                    id ? '/api/admin/equipe/' + encodeURIComponent(id)
+                       : '/api/admin/equipe',
+                    { method: id ? 'PATCH' : 'POST',
+                      body: JSON.stringify(dados) });
+                mostrarMensagem(id
+                    ? 'Funcionário "' + nomeExibicao(nome) +
+                      '" atualizado.'
+                    : 'Funcionário cadastrado: ' +
+                      nomeExibicao(nome) + '.', 'sucesso');
+                limparFormularioFuncionario();
                 await carregarFuncionarios();
             } catch (erro) {
-                // Erro honesto, sem apagar o que foi digitado.
-                if (retorno) retorno.textContent = 'Não foi possível cadastrar: ' + erro.message;
+                /* Erro honesto (inclusive duplicidade de
+                   e-mail/CPF, sem vazar dado de outra conta):
+                   o formulário fica como está para corrigir. */
+                retorno.textContent = 'Não foi possível salvar: ' +
+                    erro.message;
                 mostrarMensagem(erro.message, 'erro');
             } finally {
-                if (botao) botao.disabled = false;
+                botao.disabled = false;
             }
         });
     }
@@ -3536,6 +5141,7 @@
         carregarPedidosAdmin();
         carregarPedidosAguardando();
         carregarConfigEntregas();
+        carregarConfigCorreios();
         carregarServicosAdmin();
         carregarVeterinariosAdmin();
         carregarAgendamentosHoje();
@@ -3546,6 +5152,7 @@
             carregarClientes();
             carregarFuncionarios();
             carregarAuditoria();
+            carregarIdentidadeAdmin();
         }
     })();
 })();

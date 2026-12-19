@@ -15,6 +15,7 @@
     <link rel="icon" type="image/png" href="../img/favicon.png">
     <link rel="stylesheet" href="clube-dengo.css">
 
+    <script src="../loja/identidade.js" defer></script>
     <script src="clube-dengo.js" defer></script>
 </head>
 
@@ -29,12 +30,12 @@
             <div class="clube-brand">
 
                 <a href="../index.html" class="clube-logo">
-                    <img src="../img/logo.png" alt="Dengo de Pata">
+                    <img src="../img/logo.png" alt="Logo Dengo de Pata" data-loja-logo>
                 </a>
 
                 <span class="texto-logo">
                     <strong>Clube Dengo</strong>
-                    <small>dengo de pata</small>
+                    <small data-loja-nome-minusculo>dengo de pata</small>
                 </span>
 
             </div>
@@ -1241,12 +1242,35 @@
 
                 <form id="personalDataForm" novalidate>
 
-                    <label for="customerFullName">Nome completo</label>
+                    <label for="customerFirstName">Nome</label>
                     <input
                         type="text"
-                        id="customerFullName"
-                        readonly
+                        id="customerFirstName"
+                        autocomplete="given-name"
+                        maxlength="60"
+                        required
                     >
+
+                    <label for="customerLastName">Sobrenome</label>
+                    <input
+                        type="text"
+                        id="customerLastName"
+                        autocomplete="family-name"
+                        maxlength="80"
+                        required
+                    >
+
+                    <p class="personal-data-note">
+                        Aqui você corrige seu nome e sobrenome.
+                        E-mail, WhatsApp e CPF não mudam nesta tela.
+                    </p>
+
+                    <p
+                        class="personal-data-status"
+                        id="personalDataStatus"
+                        role="status"
+                        aria-live="polite"
+                    ></p>
 
                     <label for="customerEmail">E-mail</label>
                     <input
@@ -1304,8 +1328,9 @@
                     <button
                         type="submit"
                         class="primary-button"
+                        id="savePersonalDataButton"
                     >
-                        Salvar alterações
+                        Salvar nome
                     </button>
 
                 </form>
@@ -1676,6 +1701,7 @@
 
                     <a
                         href="https://wa.me/5574981119595?text=Ol%C3%A1%21%20Preciso%20de%20ajuda%20com%20minha%20conta%20no%20Clube%20Dengo."
+                        data-whatsapp-loja
                         target="_blank"
                         rel="noopener noreferrer"
                         class="whatsapp-button"

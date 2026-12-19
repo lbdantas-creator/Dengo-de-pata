@@ -45,17 +45,35 @@
                 ? 'https://landing-pet.onrender.com'
                 : '';
 
-    // Número atual do WhatsApp da loja. Começa na constante do
-    // script.js e é substituído se a configuração da API
-    // devolver whatsapp_loja válido.
+    // Número atual do WhatsApp da loja. A fonte é a
+    // identidade editável na Central (loja/identidade.js);
+    // começa no padrão e acompanha quando ela carrega. A
+    // configuração de entregas só entra como reserva se a
+    // identidade não vier da API.
     let whatsappLojaAtual =
-        typeof WHATSAPP_LOJA === 'string' ? WHATSAPP_LOJA : '5574981119595';
+        (window.DengoIdentidade && window.DengoIdentidade.whatsapp) ||
+        (typeof WHATSAPP_LOJA === 'string'
+            ? WHATSAPP_LOJA : '5574981119595');
+    let nomeLojaAtual =
+        (window.DengoIdentidade && window.DengoIdentidade.nome) ||
+        'Dengo de Pata';
+    if (window.DengoIdentidade) {
+        window.DengoIdentidade.aoAtualizar(identidade => {
+            nomeLojaAtual = identidade.nome || nomeLojaAtual;
+            atualizarWhatsappLoja(identidade.whatsapp);
+        });
+    }
 
     let clienteAtual = null;
     // verificando | cliente | deslogado | equipe | erro
     let estadoIdentificacao = 'verificando';
     let configEntregas = null;
     let cotacaoAtual = null; // { cep, frete_centavos, distancia_km, prazo_min, frete, origem }
+    /* Cotação Correios: só preço/prazo oficiais vindos do
+       backend (integração Correios). Sem integração, a opção
+       nacional fica indisponível com aviso honesto. */
+    let cotacaoCorreios = null; // { cep, opcoes, servico }
+    let correiosIndisponivel = false;
     let retornoAposLogin = null; // 'checkout' ou 'meus-pedidos'
     let enviandoPedido = false;
     /* Idempotência do pedido: uma chave por tentativa de
@@ -162,9 +180,11 @@
         const resultado = await resposta.json().catch(() => null);
         if (!resposta.ok) {
             const falha = new Error(
-                (resultado && resultado.mensagem) ||
+                (resultado &&
+                    (resultado.mensagem || resultado.erro)) ||
                 'Não foi possível concluir a operação. Tente novamente.');
             falha.status = resposta.status;
+            falha.dados = resultado || {};
             throw falha;
         }
         return resultado || {};
@@ -184,10 +204,35 @@
         preparando: 'Preparando',
         pronto_retirada: 'Pronto para retirada',
         saiu_entrega: 'Saiu para entrega',
+        enviado: 'Enviado pelos Correios',
         concluido: 'Concluído',
         recusado: 'Recusado pela loja',
         cancelado: 'Cancelado'
     };
+
+    const ROTULOS_METODO_PEDIDO = {
+        correios_pac: 'Correios PAC',
+        correios_sedex: 'Correios SEDEX'
+    };
+
+    function metodoCorreiosPedido(pedido) {
+        if (ROTULOS_METODO_PEDIDO[pedido.metodo]) return pedido.metodo;
+        if (pedido.recebimento === 'correios_pac' ||
+            pedido.recebimento === 'correios_sedex') {
+            return pedido.recebimento;
+        }
+        return null;
+    }
+
+    /* Código de rastreio válido (formato Correios/UPU:
+       2 letras + 9 dígitos + 2 letras) vira link oficial;
+       fora do formato, mostra só o código, sem linkar. */
+    function linkRastreioCorreios(codigo) {
+        const limpo = String(codigo || '').trim().toUpperCase();
+        if (!/^[A-Z]{2}\d{9}[A-Z]{2}$/.test(limpo)) return null;
+        return 'https://rastreamento.correios.com.br/app/index.php' +
+            '?objeto=' + encodeURIComponent(limpo);
+    }
 
     const ROTULOS_PAGAMENTO = {
         pix_apos_confirmacao: 'Pix após a loja confirmar',
@@ -209,11 +254,13 @@
         if (!endereco) return '';
         if (typeof endereco === 'string') return endereco;
         const linha = [
+            endereco.destinatario || null,
             [endereco.rua, endereco.numero].filter(Boolean).join(', '),
             endereco.complemento,
             endereco.bairro,
-            endereco.cidade,
-            endereco.cep ? 'CEP ' + formatarCep(endereco.cep) : null
+            [endereco.cidade, endereco.uf].filter(Boolean).join('/'),
+            endereco.cep ? 'CEP ' + formatarCep(endereco.cep) : null,
+            endereco.referencia || null
         ].filter(Boolean);
         return linha.join(' · ');
     }
@@ -224,15 +271,17 @@
         const digitos = somenteDigitos(numero);
         if (digitos.length < 10 || digitos.length > 15) return;
         whatsappLojaAtual = digitos;
-        document.querySelectorAll('[data-whatsapp-loja]').forEach(link => {
-            link.href = 'https://wa.me/' + whatsappLojaAtual +
-                '?text=' + encodeURIComponent('Olá! Quero conhecer a Dengo de Pata.');
-        });
+        /* Os links marcados são reaplicados por
+           loja/identidade.js (mantendo a mensagem de cada
+           um); aqui só guardamos o número para o checkout. */
+        if (window.DengoIdentidade) {
+            window.DengoIdentidade.aplicar();
+        }
     }
 
     function linkWhatsappPedido(pedido, itens, cliente) {
         const linhas = [
-            '*Dengo de Pata — novo pedido*',
+            '*' + nomeLojaAtual + ' — novo pedido*',
             '',
             '*Pedido:* #' + pedido.id,
             '*Cliente:* ' + (cliente.full_name || cliente.nome || cliente.email || ''),
@@ -247,8 +296,23 @@
                 (detalhe ? ' (' + detalhe + ')' : ''));
         });
         linhas.push('');
-        if (pedido.recebimento === 'entrega') {
-            linhas.push('*Recebimento:* Entrega');
+        const metodoCorreios = metodoCorreiosPedido(pedido);
+        if (metodoCorreios || pedido.recebimento === 'correios') {
+            linhas.push('*Recebimento:* ' +
+                (ROTULOS_METODO_PEDIDO[metodoCorreios] ||
+                 'Envio pelos Correios'));
+            const enderecoEnvio = enderecoTexto(
+                pedido.endereco_envio || pedido.endereco);
+            if (enderecoEnvio) {
+                linhas.push('*Endereço de envio:* ' + enderecoEnvio);
+            }
+            if (pedido.frete_centavos !== undefined &&
+                pedido.frete_centavos !== null) {
+                linhas.push('*Frete:* ' +
+                    formatarCentavos(pedido.frete_centavos));
+            }
+        } else if (pedido.recebimento === 'entrega') {
+            linhas.push('*Recebimento:* Entrega em Salvador');
             const endereco = enderecoTexto(pedido.endereco);
             if (endereco) linhas.push('*Endereço:* ' + endereco);
             if (pedido.frete_centavos !== undefined && pedido.frete_centavos !== null) {
@@ -276,7 +340,9 @@
     async function carregarConfigEntregas() {
         try {
             configEntregas = await chamarApi('/api/entregas/config', { method: 'GET' });
-            if (configEntregas.whatsapp_loja) {
+            if (configEntregas.whatsapp_loja &&
+                !(window.DengoIdentidade &&
+                  window.DengoIdentidade.carregadaDaApi)) {
                 atualizarWhatsappLoja(configEntregas.whatsapp_loja);
             }
             aplicarConfigRetirada();
@@ -325,12 +391,12 @@
             frete.base_centavos !== null &&
             frete.por_km_centavos !== undefined &&
             frete.por_km_centavos !== null) {
-            info.textContent = 'Somente em Salvador: ' +
+            info.textContent = 'Entrega local em Salvador: ' +
                 formatarCentavos(frete.base_centavos) + ' de base + ' +
                 formatarCentavos(frete.por_km_centavos) +
                 ' por km a partir do Shopping Barra, calculado pelo CEP.';
         } else {
-            info.textContent = 'Somente em Salvador: frete calculado ' +
+            info.textContent = 'Entrega local em Salvador: frete calculado ' +
                 'pela distância a partir do Shopping Barra, pelo CEP.';
         }
     }
@@ -455,8 +521,19 @@
         return marcado ? marcado.value : 'pix_apos_confirmacao';
     }
 
+    function opcaoCorreiosSelecionada() {
+        if (!cotacaoCorreios) return null;
+        return cotacaoCorreios.opcoes.find(opcao =>
+            opcao.servico === cotacaoCorreios.servico) || null;
+    }
+
     function freteAtualCentavos() {
-        if (recebimentoSelecionado() === 'retirada') return 0;
+        const recebimento = recebimentoSelecionado();
+        if (recebimento === 'retirada') return 0;
+        if (recebimento === 'correios') {
+            const opcao = opcaoCorreiosSelecionada();
+            return opcao ? Number(opcao.preco_centavos || 0) : null;
+        }
         return cotacaoAtual ? Number(cotacaoAtual.frete_centavos || 0) : null;
     }
 
@@ -485,7 +562,12 @@
         const frete = freteAtualCentavos();
         document.getElementById('subtotal-checkout').textContent = formatarCentavos(subtotal);
         document.getElementById('frete-checkout').textContent =
-            frete === null ? 'Calcular pelo CEP' : (frete === 0 ? 'Grátis' : formatarCentavos(frete));
+            frete === null
+                ? (recebimentoSelecionado() === 'correios' &&
+                   correiosIndisponivel
+                    ? 'Indisponível no momento'
+                    : 'Calcular pelo CEP')
+                : (frete === 0 ? 'Grátis' : formatarCentavos(frete));
         const linhaDistancia = document.getElementById('linha-distancia-checkout');
         if (linhaDistancia) {
             const kmResumo = recebimentoSelecionado() === 'entrega' && cotacaoAtual
@@ -497,20 +579,30 @@
             }
         }
         document.getElementById('total-checkout').textContent =
-            frete === null ? formatarCentavos(subtotal) + ' + frete' : formatarCentavos(subtotal + frete);
+            frete === null
+                ? (recebimentoSelecionado() === 'correios' &&
+                   correiosIndisponivel
+                    ? formatarCentavos(subtotal) +
+                      ' (sem envio nacional)'
+                    : formatarCentavos(subtotal) + ' + frete')
+                : formatarCentavos(subtotal + frete);
         atualizarBotaoEnviarPedido();
     }
 
     function atualizarRecebimento() {
-        const entrega = recebimentoSelecionado() === 'entrega';
+        const recebimento = recebimentoSelecionado();
+        const entrega = recebimento === 'entrega';
+        const correios = recebimento === 'correios';
         document.getElementById('campos-entrega').hidden = !entrega;
+        const camposCorreios = document.getElementById('campos-correios');
+        if (camposCorreios) camposCorreios.hidden = !correios;
 
         // Pagar na retirada só faz sentido retirando.
         const radioPagarRetirada = document.querySelector(
             'input[name="pagamento"][value="pagar_na_retirada"]');
         if (radioPagarRetirada) {
-            radioPagarRetirada.disabled = entrega;
-            if (entrega && radioPagarRetirada.checked) {
+            radioPagarRetirada.disabled = entrega || correios;
+            if ((entrega || correios) && radioPagarRetirada.checked) {
                 document.querySelector(
                     'input[name="pagamento"][value="pix_apos_confirmacao"]').checked = true;
             }
@@ -522,22 +614,61 @@
         radio.addEventListener('change', atualizarRecebimento);
     });
 
+    /* CEP no padrão único (loja/cep.js): máscara, busca de
+       endereço sem apagar número/complemento e erro
+       específico por codigo. */
     const campoCep = document.getElementById('checkout-cep');
-    campoCep.addEventListener('input', () => {
-        campoCep.value = formatarCep(campoCep.value);
-        if (cotacaoAtual && somenteDigitos(campoCep.value) !== cotacaoAtual.cep) {
-            cotacaoAtual = null;
-            document.getElementById('resultado-frete').textContent =
-                'CEP alterado: calcule o frete novamente.';
-            atualizarResumoCheckout();
-        }
-    });
+    if (window.DengoCep) {
+        window.DengoCep.ligarCampo(campoCep, {
+            rua: document.getElementById('checkout-rua'),
+            bairro: document.getElementById('checkout-bairro'),
+            cidade: document.getElementById('checkout-cidade')
+        }, {
+            contexto: 'local',
+            aoDigitar: () => {
+                if (cotacaoAtual &&
+                    somenteDigitos(campoCep.value) !== cotacaoAtual.cep) {
+                    cotacaoAtual = null;
+                    document.getElementById('resultado-frete')
+                        .textContent =
+                        'CEP alterado: calcule o frete novamente.';
+                    atualizarResumoCheckout();
+                }
+            },
+            aoErro: (codigo, mensagem) => {
+                document.getElementById('resultado-frete')
+                    .textContent = mensagem;
+            }
+        });
+    }
+
+    function oferecerCorreios(resultadoFrete, cep) {
+        const botao = criar('button', 'botao-secundario-checkout',
+            'Usar envio pelos Correios PAC/SEDEX');
+        botao.type = 'button';
+        botao.addEventListener('click', () => {
+            const radio = document.querySelector(
+                'input[name="recebimento"][value="correios"]');
+            if (radio) radio.checked = true;
+            if (campoCepCorreios && cep) {
+                campoCepCorreios.value = formatarCep(cep);
+                campoCepCorreios.dispatchEvent(
+                    new Event('input', { bubbles: true }));
+            }
+            atualizarRecebimento();
+            const cotar = document.getElementById('cotar-correios');
+            if (cotar) cotar.focus();
+        });
+        resultadoFrete.append(document.createTextNode(' '), botao);
+    }
 
     document.getElementById('cotar-entrega').addEventListener('click', async () => {
         const cep = somenteDigitos(campoCep.value);
         const resultadoFrete = document.getElementById('resultado-frete');
         if (cep.length !== 8) {
-            resultadoFrete.textContent = 'Informe um CEP válido com 8 dígitos.';
+            resultadoFrete.textContent = window.DengoCep
+                ? window.DengoCep.mensagemErro('cep_incompleto')
+                : 'Confira o CEP: são 8 dígitos, no formato 00000-000.';
             campoCep.focus();
             return;
         }
@@ -548,10 +679,21 @@
                 body: JSON.stringify({ cep })
             });
             if (!resultado.atende) {
-                // Fora da área: mensagem da API, como veio.
+                /* Erro específico por codigo do backend:
+                   CEP inexistente não é "fora da área", e
+                   fora de Salvador oferece Correios. */
                 cotacaoAtual = null;
-                resultadoFrete.textContent = resultado.mensagem ||
-                    'Ainda não entregamos nesse CEP. Você pode retirar na loja.';
+                const codigo = resultado.codigo || resultado.code;
+                resultadoFrete.textContent =
+                    (window.DengoCep &&
+                     window.DengoCep.mensagemErro(codigo, 'local')) ||
+                    resultado.mensagem || resultado.erro ||
+                    'A entrega local não atende este CEP. Você ' +
+                    'pode retirar no Shopping Barra ou usar o ' +
+                    'envio nacional pelos Correios quando ativado.';
+                if (codigo && codigo.includes('fora')) {
+                    oferecerCorreios(resultadoFrete, cep);
+                }
             } else {
                 cotacaoAtual = {
                     cep,
@@ -570,13 +712,182 @@
                 resultadoFrete.textContent = textoComposicaoFrete(resultado);
             }
         } catch (erro) {
-            // Inclui o 503 de cotação indisponível: a mensagem
-            // da API orienta conferir o frete pelo WhatsApp.
             cotacaoAtual = null;
-            resultadoFrete.textContent = erro.message;
+            const codigo = erro.dados &&
+                (erro.dados.codigo || erro.dados.code);
+            resultadoFrete.textContent =
+                (window.DengoCep &&
+                 window.DengoCep.mensagemErro(codigo, 'local')) ||
+                erro.message;
+            if (codigo && codigo.includes('fora')) {
+                oferecerCorreios(resultadoFrete, cep);
+            }
         }
         atualizarResumoCheckout();
     });
+
+    /* ---------- Envio nacional pelos Correios ----------
+       POST /api/entregas/correios/cotacao { cep_destino,
+       itens } -> { integracao_configurada, opcoes: [{ servico,
+       preco_centavos, prazo_dias_uteis, data_prevista }] }.
+       Preço e prazo são só os oficiais devolvidos pelo
+       backend; sem integração configurada, a opção nacional
+       aparece indisponível, sem frete inventado. CEP fora de
+       Salvador não trava aqui: quem decide é a cotação. */
+    const campoCepCorreios = document.getElementById('correios-cep');
+    if (campoCepCorreios && window.DengoCep) {
+        window.DengoCep.ligarCampo(campoCepCorreios, {
+            rua: document.getElementById('correios-rua'),
+            bairro: document.getElementById('correios-bairro'),
+            cidade: document.getElementById('correios-cidade'),
+            uf: document.getElementById('correios-uf')
+        }, {
+            aoDigitar: () => {
+                if (cotacaoCorreios &&
+                    somenteDigitos(campoCepCorreios.value) !==
+                        cotacaoCorreios.cep) {
+                    cotacaoCorreios = null;
+                    document.getElementById('opcoes-correios')
+                        .replaceChildren();
+                    document.getElementById('resultado-correios')
+                        .textContent =
+                        'CEP alterado: calcule PAC e SEDEX novamente.';
+                    atualizarResumoCheckout();
+                }
+            },
+            aoErro: (codigo, mensagem) => {
+                document.getElementById('resultado-correios')
+                    .textContent = mensagem;
+            }
+        });
+    }
+
+    const botaoCotarCorreios = document.getElementById('cotar-correios');
+    if (botaoCotarCorreios) {
+        botaoCotarCorreios.addEventListener('click', async () => {
+            const cep = somenteDigitos(campoCepCorreios.value);
+            const resultadoCaixa =
+                document.getElementById('resultado-correios');
+            const caixaOpcoes = document.getElementById('opcoes-correios');
+            if (cep.length !== 8) {
+                resultadoCaixa.textContent = window.DengoCep
+                    ? window.DengoCep.mensagemErro('cep_incompleto')
+                    : 'Confira o CEP de destino: são 8 dígitos, ' +
+                      'no formato 00000-000.';
+                campoCepCorreios.focus();
+                return;
+            }
+            const itens = window.DengoLoja.obterCarrinho();
+            if (!itens.length) {
+                resultadoCaixa.textContent =
+                    'Sua sacola está vazia.';
+                return;
+            }
+            resultadoCaixa.textContent =
+                'Calculando PAC e SEDEX nos Correios…';
+            botaoCotarCorreios.disabled = true;
+            try {
+                const resultado = await chamarApi(
+                    '/api/entregas/correios/cotacao', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                            cep_destino: cep,
+                            itens: itens.map(item => ({
+                                produto_id: item.produto_id,
+                                quantidade: item.quantidade
+                            }))
+                        })
+                    });
+                /* Somente Correios PAC e SEDEX da cotação
+                   (via Frenet): nenhuma outra transportadora
+                   entra no checkout. */
+                const opcoesCorreios = Array.isArray(resultado.opcoes)
+                    ? resultado.opcoes.filter(opcao =>
+                        opcao && (opcao.servico === 'PAC' ||
+                                  opcao.servico === 'SEDEX'))
+                    : [];
+                if (resultado.integracao_configurada === false ||
+                    !opcoesCorreios.length) {
+                    cotacaoCorreios = null;
+                    correiosIndisponivel = true;
+                    caixaOpcoes.replaceChildren();
+                    resultadoCaixa.textContent =
+                        resultado.mensagem || resultado.erro ||
+                        'O envio nacional pelos Correios ainda não ' +
+                        'está disponível nesta loja. Você pode ' +
+                        'retirar no Shopping Barra ou, em Salvador, ' +
+                        'usar a entrega local.';
+                    atualizarResumoCheckout();
+                    return;
+                }
+                correiosIndisponivel = false;
+                cotacaoCorreios = {
+                    cep,
+                    opcoes: opcoesCorreios,
+                    servico: opcoesCorreios[0].servico
+                };
+                caixaOpcoes.replaceChildren(
+                    ...opcoesCorreios.map(opcao => {
+                        const rotulo = criar('label', 'opcao-checkout');
+                        const radio = document.createElement('input');
+                        radio.type = 'radio';
+                        radio.name = 'servico-correios';
+                        radio.value = opcao.servico;
+                        radio.checked =
+                            opcao.servico === cotacaoCorreios.servico;
+                        radio.addEventListener('change', () => {
+                            cotacaoCorreios.servico = opcao.servico;
+                            atualizarResumoCheckout();
+                        });
+                        const prazo = opcao.prazo_dias_uteis
+                            ? opcao.prazo_dias_uteis +
+                              (opcao.prazo_dias_uteis === 1
+                                  ? ' dia útil' : ' dias úteis')
+                            : 'prazo a confirmar';
+                        const prevista = opcao.data_prevista
+                            ? ' · previsão ' +
+                              new Date(opcao.data_prevista +
+                                  'T12:00:00')
+                                  .toLocaleDateString('pt-BR')
+                            : '';
+                        const texto = criar('span');
+                        texto.append(
+                            criar('strong', null,
+                                'Correios ' + opcao.servico),
+                            criar('small', null,
+                                formatarCentavos(
+                                    opcao.preco_centavos) +
+                                ' · ' + prazo + prevista));
+                        rotulo.append(radio, texto);
+                        return rotulo;
+                    }));
+                resultadoCaixa.textContent =
+                    'Escolha PAC ou SEDEX. O valor final é ' +
+                    'recalculado pela loja ao confirmar o pedido.';
+            } catch (erro) {
+                cotacaoCorreios = null;
+                const codigoCep = erro.dados &&
+                    (erro.dados.codigo || erro.dados.code);
+                const mensagemCep = window.DengoCep &&
+                    window.DengoCep.mensagemErro(codigoCep);
+                correiosIndisponivel =
+                    erro.dados &&
+                    erro.dados.integracao_configurada === false;
+                caixaOpcoes.replaceChildren();
+                resultadoCaixa.textContent = mensagemCep ||
+                    (correiosIndisponivel
+                    ? 'O envio nacional pelos Correios ainda não ' +
+                      'está disponível nesta loja. Você pode ' +
+                      'retirar no Shopping Barra ou, em Salvador, ' +
+                      'usar a entrega local.'
+                    : 'Não foi possível calcular o envio agora: ' +
+                      erro.message);
+            } finally {
+                botaoCotarCorreios.disabled = false;
+                atualizarResumoCheckout();
+            }
+        });
+    }
 
     // ---------- Abrir/fechar checkout ----------
 
@@ -680,6 +991,59 @@
                 }
             }
 
+            if (recebimento === 'correios') {
+                const cep = somenteDigitos(campoCepCorreios.value);
+                const opcao = opcaoCorreiosSelecionada();
+                if (correiosIndisponivel) {
+                    mostrarMensagem('mensagem-checkout',
+                        'O envio nacional pelos Correios ainda não ' +
+                        'está disponível. Escolha retirada ou ' +
+                        'entrega em Salvador.', 'erro');
+                    return;
+                }
+                if (cep.length !== 8 || !cotacaoCorreios ||
+                    cotacaoCorreios.cep !== cep || !opcao) {
+                    mostrarMensagem('mensagem-checkout',
+                        'Calcule PAC e SEDEX desse CEP e escolha ' +
+                        'uma opção antes de enviar o pedido.', 'erro');
+                    document.getElementById('cotar-correios').focus();
+                    return;
+                }
+                const enderecoEnvio = {
+                    destinatario: document.getElementById(
+                        'correios-destinatario').value.trim(),
+                    cep,
+                    rua: document.getElementById('correios-rua')
+                        .value.trim(),
+                    numero: document.getElementById('correios-numero')
+                        .value.trim(),
+                    complemento: document.getElementById(
+                        'correios-complemento').value.trim() || null,
+                    bairro: document.getElementById('correios-bairro')
+                        .value.trim(),
+                    cidade: document.getElementById('correios-cidade')
+                        .value.trim(),
+                    uf: document.getElementById('correios-uf')
+                        .value.trim().toUpperCase(),
+                    referencia: document.getElementById(
+                        'correios-referencia').value.trim() || null
+                };
+                if (!enderecoEnvio.destinatario ||
+                    !enderecoEnvio.rua || !enderecoEnvio.numero ||
+                    !enderecoEnvio.bairro || !enderecoEnvio.cidade ||
+                    !/^[A-Z]{2}$/.test(enderecoEnvio.uf)) {
+                    mostrarMensagem('mensagem-checkout',
+                        'Preencha quem recebe, rua, número, bairro, ' +
+                        'cidade e UF para o envio pelos Correios.',
+                        'erro');
+                    return;
+                }
+                dados.metodo = opcao.servico === 'SEDEX'
+                    ? 'correios_sedex' : 'correios_pac';
+                dados.endereco_envio = enderecoEnvio;
+                dados.endereco = enderecoEnvio;
+            }
+
             enviandoPedido = true;
             atualizarResumoCheckout();
             try {
@@ -705,6 +1069,7 @@
                 // Só limpa a sacola depois do sucesso confirmado.
                 window.DengoLoja.limparCarrinho();
                 cotacaoAtual = null;
+                cotacaoCorreios = null;
                 // Próxima compra é outra tentativa: chave nova.
                 chaveIdempotenciaPedido = null;
                 assinaturaPedidoAtual = null;
@@ -781,14 +1146,60 @@
         });
         if (listaItens.children.length) cartao.appendChild(listaItens);
 
+        const metodoCorreios = metodoCorreiosPedido(pedido);
         cartao.appendChild(criar('p', null,
-            pedido.recebimento === 'entrega'
-                ? 'Entrega' + (enderecoTexto(pedido.endereco)
-                    ? ' · ' + enderecoTexto(pedido.endereco) : '')
-                : 'Retirada na loja'));
+            metodoCorreios || pedido.recebimento === 'correios'
+                ? (ROTULOS_METODO_PEDIDO[metodoCorreios] ||
+                   'Envio pelos Correios') +
+                  (enderecoTexto(
+                      pedido.endereco_envio || pedido.endereco)
+                      ? ' · ' + enderecoTexto(
+                          pedido.endereco_envio || pedido.endereco)
+                      : '')
+                : pedido.recebimento === 'entrega'
+                    ? 'Entrega em Salvador' +
+                      (enderecoTexto(pedido.endereco)
+                          ? ' · ' + enderecoTexto(pedido.endereco)
+                          : '')
+                    : 'Retirada na loja'));
+        const prazoCorreios = pedido.prazo_dias_uteis ||
+            pedido.frete_prazo_dias_uteis;
+        const dataPrevista = pedido.data_prevista ||
+            pedido.frete_data_prevista;
+        if ((metodoCorreios || pedido.recebimento === 'correios') &&
+            (prazoCorreios || dataPrevista)) {
+            cartao.appendChild(criar('p', null,
+                'Prazo dos Correios: ' +
+                (prazoCorreios
+                    ? prazoCorreios +
+                      (prazoCorreios === 1
+                          ? ' dia útil' : ' dias úteis')
+                    : '') +
+                (dataPrevista
+                    ? (prazoCorreios ? ' · ' : '') + 'previsão ' +
+                      new Date(dataPrevista + 'T12:00:00')
+                          .toLocaleDateString('pt-BR')
+                    : '')));
+        }
+        if (pedido.codigo_rastreio) {
+            const linhaRastreio = criar('p', null,
+                'Código de rastreio: ' + pedido.codigo_rastreio + ' ');
+            const link = linkRastreioCorreios(pedido.codigo_rastreio);
+            if (link) {
+                const ancora = criar('a', null,
+                    'Rastrear nos Correios');
+                ancora.href = link;
+                ancora.target = '_blank';
+                ancora.rel = 'noopener noreferrer';
+                linhaRastreio.appendChild(ancora);
+            }
+            cartao.appendChild(linhaRastreio);
+        }
         cartao.appendChild(criar('p', null,
             'Pagamento: ' + (ROTULOS_PAGAMENTO[pedido.pagamento] || pedido.pagamento || 'A combinar')));
-        if (pedido.recebimento === 'entrega' &&
+        if ((pedido.recebimento === 'entrega' ||
+             metodoCorreiosPedido(pedido) ||
+             pedido.recebimento === 'correios') &&
             pedido.frete_centavos !== undefined && pedido.frete_centavos !== null) {
             const kmMeuPedido = formatarKm(pedido.distancia_entrega_km);
             cartao.appendChild(criar('p', null,

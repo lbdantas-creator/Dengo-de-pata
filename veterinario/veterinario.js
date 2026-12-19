@@ -17,10 +17,40 @@
     let petFichaId = null;
 
     const elementoMensagem = document.getElementById('mensagem');
+    /* Mesmo padrão da Central: aviso temporário, fecha no
+       botão, some sozinho e é limpo ao trocar de aba. */
+    let temporizadorMensagem = null;
+    function limparMensagem() {
+        if (temporizadorMensagem !== null) {
+            window.clearTimeout(temporizadorMensagem);
+            temporizadorMensagem = null;
+        }
+        if (elementoMensagem) {
+            elementoMensagem.hidden = true;
+            elementoMensagem.replaceChildren();
+        }
+    }
     function mostrarMensagem(texto, tipo) {
-        elementoMensagem.textContent = texto || '';
+        if (!elementoMensagem) return;
+        if (temporizadorMensagem !== null) {
+            window.clearTimeout(temporizadorMensagem);
+            temporizadorMensagem = null;
+        }
+        if (!texto) { limparMensagem(); return; }
+        const fechar = criar('button', 'mensagem-fechar');
+        fechar.type = 'button';
+        fechar.setAttribute('aria-label', 'Fechar aviso');
+        fechar.innerHTML = '<svg class="icone-svg" viewBox="0 0 24 24" ' +
+            'fill="none" stroke="currentColor" stroke-width="2" ' +
+            'stroke-linecap="round" aria-hidden="true" ' +
+            'focusable="false"><path d="M6 6l12 12"/>' +
+            '<path d="M18 6L6 18"/></svg>';
+        fechar.addEventListener('click', limparMensagem);
+        elementoMensagem.replaceChildren(
+            criar('span', 'mensagem-texto', texto), fechar);
         elementoMensagem.className = 'mensagem' + (tipo ? ' ' + tipo : '');
-        elementoMensagem.hidden = !texto;
+        elementoMensagem.hidden = false;
+        temporizadorMensagem = window.setTimeout(limparMensagem, 5500);
     }
     async function chamarApi(caminho, opcoes) {
         const resposta = await fetch(API_BASE_URL + caminho, {
@@ -167,6 +197,7 @@
         if (evento.key === 'Escape') fecharMenu();
     });
     function irParaSecao(chave) {
+        limparMensagem();
         fecharMenu();
         document.querySelectorAll('[data-secao-alvo]').forEach(botao => {
             botao.setAttribute('aria-pressed', String(botao.dataset.secaoAlvo === chave));

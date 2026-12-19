@@ -3446,3 +3446,8 @@ textarea[aria-invalid="true"] {
     #areaImpressaoClube h1 { font-family: 'Barlow Condensed', Arial, sans-serif; }
     #areaImpressaoClube .clinico-detalhe { white-space: pre-wrap; }
 }
+
+/* Editar nome e sobrenome em Meus dados */
+.personal-data-note { color: var(--muted, #6f6357); font-size: 14px; margin: 4px 0 10px; }
+.personal-data-status { font-weight: 700; margin: 6px 0 12px; overflow-wrap: anywhere; }
+.personal-data-status:empty { display: none; }
