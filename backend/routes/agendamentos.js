@@ -64,6 +64,13 @@ const {
     validarModalidadeConsulta
 } = require('../utils/veterinarios');
 const { valorAgendamentoCentavos } = require('../utils/pontos');
+const {
+    linkTeleconsultaEfetivo
+} = require('../utils/clinico');
+const {
+    confirmarPresenca,
+    cancelarLembretesPendentes
+} = require('../utils/whatsapp');
 
 // Teto anti-abuso: agendamentos futuros ativos por conta
 // (aguardando confirmação ou confirmados, ainda por acontecer).
@@ -80,6 +87,10 @@ const COLUNAS_AGENDAMENTO = `
     appointments.valor_consulta_centavos,
     appointments.valor_servico_centavos,
     appointments.modalidade_consulta,
+    appointments.link_teleconsulta,
+    appointments.presenca_confirmada_em,
+    appointments.presenca_confirmada_via,
+    appointments.lembretes_whatsapp_consentidos,
     appointments.created_at,
     appointments.updated_at
 `;
@@ -127,7 +138,11 @@ async function buscarPrecosServico(pool, nome) {
     }
 }
 
-function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
+function criarRotasAgendamentos({
+    pool,
+    exigirAutenticacao,
+    whatsappEnv = process.env
+}) {
     const router = express.Router();
 
     const limitarDisponibilidade = rateLimit({
@@ -363,6 +378,14 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
             });
         }
 
+        if (req.body.lembretes_whatsapp !== undefined &&
+            typeof req.body.lembretes_whatsapp !== 'boolean') {
+            return res.status(400).json({
+                mensagem: 'Informe se autoriza os lembretes por ' +
+                    'WhatsApp (true/false).'
+            });
+        }
+
         const horario = validarHorarioAgendamento(req.body.data_hora);
 
         if (horario.erro) {
@@ -417,7 +440,8 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
 
                     const encontrado = await pool.query(
                         `SELECT id, nome, valor_consulta_centavos, ativo,
-                                modalidade, horarios
+                                modalidade, horarios,
+                                link_teleconsulta_padrao
                          FROM veterinarians
                          WHERE id = $1`,
                         [veterinarioId]
@@ -588,19 +612,33 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                     ...(precos || {})
                 });
 
+            // Consentimento dos lembretes por WhatsApp: só a
+            // consulta grava (padrão false); nos outros serviços o
+            // campo é ignorado. O carimbo registra quando o tutor
+            // autorizou (LGPD).
+            const lembretesConsentidos =
+                servico === SERVICO_CONSULTA &&
+                req.body.lembretes_whatsapp === true;
+
             const resultado = await pool.query(
                 `INSERT INTO appointments
                     (customer_id, pet_id, servico, data_hora, status,
                      observacoes, veterinario_id,
                      valor_consulta_centavos, modalidade_consulta,
-                     valor_servico_centavos)
+                     valor_servico_centavos,
+                     lembretes_whatsapp_consentidos,
+                     lembretes_whatsapp_consentimento_em)
                  VALUES ($1, $2, $3, $4, 'aguardando_confirmacao', $5,
-                         $6, $7, $8, $9)
+                         $6, $7, $8, $9, $10, $11)
                  RETURNING id, pet_id, servico, data_hora, status,
                            observacoes, veterinario_id,
                            valor_consulta_centavos,
                            valor_servico_centavos,
                            modalidade_consulta,
+                           link_teleconsulta,
+                           presenca_confirmada_em,
+                           presenca_confirmada_via,
+                           lembretes_whatsapp_consentidos,
                            created_at, updated_at`,
                 [
                     req.cliente.id,
@@ -616,7 +654,9 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                         ? veterinario.valor_consulta_centavos
                         : null,
                     modalidadeConsulta,
-                    valorServicoCentavos
+                    valorServicoCentavos,
+                    lembretesConsentidos,
+                    lembretesConsentidos ? new Date() : null
                 ]
             );
 
@@ -643,7 +683,15 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                     ...resultado.rows[0],
                     veterinario_nome: veterinario
                         ? veterinario.nome
-                        : null
+                        : null,
+                    link_teleconsulta_efetivo:
+                        linkTeleconsultaEfetivo(
+                            resultado.rows[0],
+                            veterinario
+                                ? veterinario
+                                    .link_teleconsulta_padrao
+                                : null
+                        )
                 }
             });
 
@@ -684,7 +732,9 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                         pets.especie AS pet_especie,
                         pets.foto_url AS pet_foto_url,
                         pets.avatar_modelo AS pet_avatar_modelo,
-                        veterinarians.nome AS veterinario_nome
+                        veterinarians.nome AS veterinario_nome,
+                        veterinarians.link_teleconsulta_padrao
+                            AS veterinario_link_padrao
                  FROM appointments
                  INNER JOIN pets ON pets.id = appointments.pet_id
                  LEFT JOIN veterinarians
@@ -716,6 +766,17 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                 valor_servico_centavos:
                     linha.valor_servico_centavos ?? null,
                 modalidade_consulta: linha.modalidade_consulta ?? null,
+                link_teleconsulta: linha.link_teleconsulta ?? null,
+                link_teleconsulta_efetivo:
+                    linkTeleconsultaEfetivo(
+                        linha, linha.veterinario_link_padrao
+                    ),
+                presenca_confirmada_em:
+                    linha.presenca_confirmada_em ?? null,
+                presenca_confirmada_via:
+                    linha.presenca_confirmada_via ?? null,
+                lembretes_whatsapp_consentidos:
+                    linha.lembretes_whatsapp_consentidos === true,
                 created_at: linha.created_at,
                 updated_at: linha.updated_at
             }));
@@ -789,6 +850,10 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                            valor_consulta_centavos,
                            valor_servico_centavos,
                            modalidade_consulta,
+                           link_teleconsulta,
+                           presenca_confirmada_em,
+                           presenca_confirmada_via,
+                           lembretes_whatsapp_consentidos,
                            created_at, updated_at`,
                 [id, req.cliente.id]
             );
@@ -798,6 +863,8 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
                     mensagem: 'Este agendamento não pode mais ser cancelado.'
                 });
             }
+
+            await cancelarLembretesPendentes(pool, id);
 
             // Registro no coração de quem cancelou: o próprio
             // cliente. Repetir o cancelamento responde 409 acima,
@@ -820,7 +887,10 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
 
             return res.status(200).json({
                 mensagem: 'Agendamento cancelado.',
-                agendamento: atualizado.rows[0]
+                agendamento: {
+                    ...atualizado.rows[0],
+                    link_teleconsulta_efetivo: null
+                }
             });
 
         } catch (erro) {
@@ -831,6 +901,81 @@ function criarRotasAgendamentos({ pool, exigirAutenticacao }) {
             });
         }
     });
+
+    // CONFIRMAR PRESENÇA na consulta (botão do Clube). Idempotente:
+    // repetir não duplica alerta nem aviso. Só o tutor dono do
+    // agendamento; de outra pessoa responde 404.
+    router.post(
+        '/:id/confirmar-presenca',
+        verificarOrigem,
+        async (req, res) => {
+            const id = idValido(req.params.id);
+            if (!id) {
+                return res.status(404).json({
+                    mensagem: 'Agendamento não encontrado.'
+                });
+            }
+
+            try {
+                const meu = await pool.query(
+                    `SELECT id, data_hora, status
+                     FROM appointments
+                     WHERE id = $1 AND customer_id = $2`,
+                    [id, req.cliente.id]
+                );
+                if (meu.rows.length === 0) {
+                    return res.status(404).json({
+                        mensagem: 'Agendamento não encontrado.'
+                    });
+                }
+
+                const resultado = await confirmarPresenca(pool, {
+                    appointmentId: id,
+                    via: 'clube',
+                    env: whatsappEnv,
+                    ator: req.cliente
+                });
+
+                if (resultado.estado === 'nao_encontrado') {
+                    return res.status(404).json({
+                        mensagem: 'Agendamento não encontrado.'
+                    });
+                }
+                if (resultado.estado === 'status_invalido') {
+                    return res.status(409).json({
+                        mensagem: 'Este agendamento não está ' +
+                            'mais ativo, então não dá para ' +
+                            'confirmar presença.'
+                    });
+                }
+
+                const consulta = resultado.consulta;
+                return res.status(200).json({
+                    mensagem: resultado.estado === 'ja_confirmada'
+                        ? 'Sua presença já estava confirmada.'
+                        : 'Presença confirmada. Até lá!',
+                    confirmada: true,
+                    ja_confirmada:
+                        resultado.estado === 'ja_confirmada',
+                    agendamento: {
+                        id: String(consulta.agendamento_id),
+                        presenca_confirmada_em:
+                            consulta.presenca_confirmada_em,
+                        presenca_confirmada_via:
+                            consulta.presenca_confirmada_via
+                    }
+                });
+            } catch (erro) {
+                console.error(
+                    'Erro ao confirmar presença:', erro.message
+                );
+                return res.status(500).json({
+                    mensagem: 'Não foi possível confirmar a ' +
+                        'presença agora. Tente de novo.'
+                });
+            }
+        }
+    );
 
     return router;
 }

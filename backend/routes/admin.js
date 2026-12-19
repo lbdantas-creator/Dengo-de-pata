@@ -28,17 +28,10 @@ const {
 } = require('../utils/validacao');
 const { protegerCpf, cpfMascarado } = require('../utils/cpf-protegido');
 const {
-    notificacaoAgendamentoStatus,
-    nomeDoVeterinario,
-    notificarCliente
-} = require('../utils/notificacoes');
-const {
     STATUS_AGENDAMENTO,
-    TRANSICOES_STATUS,
     limitesDoDia,
     hojeEmSalvador
 } = require('../utils/agendamento');
-const { creditarPontosAgendamento } = require('../utils/pontos');
 const {
     analisarPaginacao,
     analisarPeriodo,
@@ -48,6 +41,14 @@ const {
     registrarAuditoria,
     registrarAuditoriaNaTransacao
 } = require('../utils/auditoria');
+const {
+    mudarStatusAgendamento
+} = require('../utils/agendamento-status');
+const {
+    validarLinkTeleconsulta,
+    linkTeleconsultaEfetivo,
+    idTexto
+} = require('../utils/clinico');
 
 function criarRotasAdmin({ pool, exigirAutenticacao }) {
     const router = express.Router();
@@ -145,7 +146,13 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                     appointments.valor_consulta_centavos,
                     appointments.valor_servico_centavos,
                     appointments.modalidade_consulta,
+                    appointments.link_teleconsulta,
+                    appointments.presenca_confirmada_em,
+                    appointments.presenca_confirmada_via,
+                    appointments.lembretes_whatsapp_consentidos,
                     veterinarians.nome AS veterinario_nome,
+                    veterinarians.link_teleconsulta_padrao
+                        AS veterinario_link_padrao,
                     pets.id AS pet_id,
                     pets.nome AS pet_nome,
                     pets.especie AS pet_especie,
@@ -191,6 +198,17 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                 valor_servico_centavos:
                     linha.valor_servico_centavos ?? null,
                 modalidade_consulta: linha.modalidade_consulta ?? null,
+                link_teleconsulta: linha.link_teleconsulta ?? null,
+                link_teleconsulta_efetivo:
+                    linkTeleconsultaEfetivo(
+                        linha, linha.veterinario_link_padrao
+                    ),
+                presenca_confirmada_em:
+                    linha.presenca_confirmada_em ?? null,
+                presenca_confirmada_via:
+                    linha.presenca_confirmada_via ?? null,
+                lembretes_whatsapp_consentidos:
+                    linha.lembretes_whatsapp_consentidos === true,
                 pet: {
                     id: linha.pet_id,
                     nome: linha.pet_nome,
@@ -223,7 +241,11 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
         }
     });
 
-    // MUDAR O STATUS DE UM AGENDAMENTO (confirmar/concluir/cancelar)
+    // MUDAR O STATUS DE UM AGENDAMENTO (confirmar/concluir/
+    // cancelar). Transições, pontos, notificação, auditoria e
+    // cancelamento dos lembretes de WhatsApp moram em
+    // utils/agendamento-status.js, compartilhado com a área do
+    // veterinário.
     router.patch(
         '/agendamentos/:id/status',
         verificarOrigem,
@@ -237,7 +259,9 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                 });
             }
 
-            const novoStatus = corpoValido(req.body) ? req.body.status : null;
+            const novoStatus = corpoValido(req.body)
+                ? req.body.status
+                : null;
 
             if (!STATUS_AGENDAMENTO.includes(novoStatus)) {
                 return res.status(400).json({
@@ -246,160 +270,162 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
                 });
             }
 
-            // Status e pontos do serviço mudam na mesma
-            // transação: concluir o agendamento credita os
-            // pontos do Clube (migração 014) junto da mudança
-            // de status, ou nada muda. A trava na linha
-            // (FOR UPDATE) serializa duas pessoas da equipe
-            // concluindo ao mesmo tempo.
-            let client;
-            let transacaoIniciada = false;
-
-            const desfazer = async () => {
-                if (client && transacaoIniciada) {
-                    transacaoIniciada = false;
-                    await client.query('ROLLBACK');
-                }
-            };
-
             try {
-                client = await pool.connect();
-                await client.query('BEGIN');
-                transacaoIniciada = true;
-
-                const atual = await client.query(
-                    `SELECT id, status FROM appointments
-                     WHERE id = $1
-                     FOR UPDATE`,
-                    [id]
+                const resultado = await mudarStatusAgendamento(
+                    pool,
+                    { id, novoStatus, ator: req.cliente }
                 );
 
-                if (atual.rows.length === 0) {
-                    await desfazer();
+                if (resultado.estado === 'nao_encontrado') {
                     return res.status(404).json({
                         mensagem: 'Agendamento não encontrado.'
                     });
                 }
-
-                const statusAtual = atual.rows[0].status;
-
-                if (statusAtual === novoStatus) {
-                    await desfazer();
+                if (resultado.estado === 'mesmo_status') {
                     return res.status(409).json({
-                        mensagem: 'O agendamento já está neste status.'
+                        mensagem: 'O agendamento já está neste ' +
+                            'status.'
                     });
                 }
-
-                if (!TRANSICOES_STATUS[statusAtual].includes(novoStatus)) {
-                    await desfazer();
+                if (resultado.estado === 'transicao_invalida') {
                     return res.status(409).json({
-                        mensagem: 'Não é possível mudar um agendamento ' +
-                            `"${statusAtual}" para "${novoStatus}".`
+                        mensagem: 'Não é possível mudar um ' +
+                            'agendamento ' +
+                            `"${resultado.statusAtual}" para ` +
+                            `"${novoStatus}".`
                     });
                 }
-
-                const resultado = await client.query(
-                    `UPDATE appointments
-                     SET status = $2, updated_at = NOW()
-                     WHERE id = $1 AND status = $3
-                     RETURNING id, pet_id, customer_id, servico,
-                               data_hora, status, observacoes,
-                               veterinario_id, valor_consulta_centavos,
-                               valor_servico_centavos,
-                               modalidade_consulta,
-                               created_at, updated_at`,
-                    [id, novoStatus, statusAtual]
-                );
-
-                if (resultado.rows.length === 0) {
-                    await desfazer();
+                if (resultado.estado === 'conflito') {
                     return res.status(409).json({
                         mensagem: 'O status mudou agora há pouco. ' +
                             'Atualize a agenda e tente de novo.'
                     });
                 }
 
-                const agendamento = resultado.rows[0];
-                // Nome pelo pool (fora da transação): se a busca
-                // falhar, nomeDoVeterinario devolve null e a
-                // descrição/notificação saem sem o nome, sem
-                // envenenar a transação do status/pontos.
-                const veterinarioNome = await nomeDoVeterinario(
-                    pool, agendamento.veterinario_id
-                );
-
-                // Pontos do Clube: só o agendamento CONCLUÍDO
-                // soma no saldo (1 ponto por R$ 1: consulta pelo
-                // valor guardado, demais serviços pelo preço da
-                // tabela/porte — utils/pontos.js), uma única vez
-                // por agendamento (índice único parcial da
-                // migração 014). Aguardando/confirmado fica
-                // pendente visível, sem somar; cancelar antes de
-                // concluir não gera movimento. Não há estorno:
-                // concluído é status final, não dá para cancelar
-                // depois.
-                if (novoStatus === 'concluido') {
-                    await creditarPontosAgendamento(
-                        client, agendamento, veterinarioNome
-                    );
-                }
-
-                await registrarAuditoriaNaTransacao(client, {
-                    ator: req.cliente,
-                    acao: 'agendamento_status',
-                    entidade: 'agendamento',
-                    entidadeId: id,
-                    detalhes: { de: statusAtual, para: novoStatus }
-                });
-
-                await client.query('COMMIT');
-                transacaoIniciada = false;
-
-                // Notificação do coração do cliente (confirmado,
-                // cancelado ou concluído pela loja), depois do
-                // COMMIT: falha dela nunca desfaz status/pontos.
-                // Só chega aqui quem mudou o status de verdade:
-                // repetir a mesma transição responde 409 acima,
-                // sem duplicar notificação nem pontos.
-                await notificarCliente(
-                    pool,
-                    agendamento.customer_id,
-                    notificacaoAgendamentoStatus({
-                        status: novoStatus,
-                        servico: agendamento.servico,
-                        dataHora: agendamento.data_hora,
-                        veterinarioNome,
-                        modalidadeConsulta:
-                            agendamento.modalidade_consulta,
-                        pelaLoja: true
-                    })
-                );
-
                 return res.status(200).json({
                     mensagem: 'Status do agendamento atualizado.',
-                    agendamento: resultado.rows[0]
+                    agendamento: resultado.agendamento
                 });
-
             } catch (erro) {
-                try {
-                    await desfazer();
-                } catch (erroRollback) {
-                    console.error(
-                        'Erro ao desfazer mudança de agendamento:',
-                        erroRollback.message
-                    );
+                console.error('Erro ao mudar status:', erro.message);
+                return res.status(500).json({
+                    mensagem: 'Não foi possível atualizar o ' +
+                        'agendamento.'
+                });
+            }
+        }
+    );
+
+    // LINK DA TELECONSULTA de uma consulta específica (só a
+    // dona; o veterinário edita o das consultas dele na área
+    // dele). null limpa e volta a valer o link padrão.
+    router.patch(
+        '/agendamentos/:id/link-teleconsulta',
+        verificarOrigem,
+        somenteDono,
+        async (req, res) => {
+            const id = idValido(req.params.id);
+            if (!id || !corpoValido(req.body) ||
+                !('link_teleconsulta' in req.body)) {
+                return res.status(404).json({
+                    mensagem: 'Agendamento não encontrado.'
+                });
+            }
+
+            const link = validarLinkTeleconsulta(
+                req.body.link_teleconsulta
+            );
+            if (!link.ok) {
+                return res.status(400).json({
+                    mensagem: 'Informe um link de teleconsulta ' +
+                        'em https, ou null para limpar.'
+                });
+            }
+
+            try {
+                const atual = await pool.query(
+                    `SELECT id AS consulta_vinculo_id, customer_id,
+                            pet_id, veterinario_id, status,
+                            data_hora, servico,
+                            modalidade_consulta, link_teleconsulta
+                     FROM appointments
+                     WHERE id = $1`,
+                    [id]
+                );
+                if (atual.rows.length === 0) {
+                    return res.status(404).json({
+                        mensagem: 'Agendamento não encontrado.'
+                    });
+                }
+                if (atual.rows[0].modalidade_consulta !==
+                    'teleconsulta') {
+                    return res.status(400).json({
+                        mensagem: 'Este agendamento não é uma ' +
+                            'teleconsulta e não tem link.'
+                    });
                 }
 
-                console.error('Erro ao mudar status:', erro.message);
+                const resultado = await pool.query(
+                    `UPDATE appointments
+                     SET link_teleconsulta = $2, updated_at = NOW()
+                     WHERE id = $1
+                     RETURNING id, modalidade_consulta,
+                               link_teleconsulta`,
+                    [id, link.valor]
+                );
+                const linha = resultado.rows[0];
 
-                return res.status(500).json({
-                    mensagem: 'Não foi possível atualizar o agendamento.'
+                // Sem link próprio, vale o padrão atual do
+                // veterinário da consulta.
+                let linkPadrao = null;
+                if (!linha.link_teleconsulta &&
+                    atual.rows[0].veterinario_id) {
+                    const veterinario = await pool.query(
+                        `SELECT id, nome, especialidade,
+                                valor_consulta_centavos, ativo,
+                                ordem, modalidade, horarios,
+                                whatsapp, crmv,
+                                link_teleconsulta_padrao
+                         FROM veterinarians
+                         WHERE id = $1`,
+                        [atual.rows[0].veterinario_id]
+                    );
+                    if (veterinario.rows.length) {
+                        linkPadrao = veterinario.rows[0]
+                            .link_teleconsulta_padrao ?? null;
+                    }
+                }
+
+                await registrarAuditoria(pool, {
+                    ator: req.cliente,
+                    acao: 'link_teleconsulta_editado',
+                    entidade: 'agendamento',
+                    entidadeId: id,
+                    detalhes: { definido: Boolean(link.valor) }
                 });
 
-            } finally {
-                if (client) {
-                    client.release();
-                }
+                return res.status(200).json({
+                    mensagem: 'Link da teleconsulta atualizado.',
+                    agendamento: {
+                        id: idTexto(linha.id),
+                        modalidade_consulta:
+                            linha.modalidade_consulta,
+                        link_teleconsulta:
+                            linha.link_teleconsulta ?? null,
+                        link_teleconsulta_efetivo:
+                            linkTeleconsultaEfetivo(
+                                linha, linkPadrao
+                            )
+                    }
+                });
+            } catch (erro) {
+                console.error(
+                    'Erro ao atualizar link da teleconsulta:',
+                    erro.message
+                );
+                return res.status(500).json({
+                    mensagem: 'Não foi possível atualizar o link.'
+                });
             }
         }
     );
