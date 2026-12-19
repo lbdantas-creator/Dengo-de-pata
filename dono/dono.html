@@ -17,9 +17,9 @@
         <nav class="sidebar" aria-label="Operação da loja">
             <div class="sidebar-topo">
                 <div class="marca">
-                    <img src="../img/logo.png" alt="Logo Dengo de Pata">
+                    <img src="../img/logo.png" alt="Logo Dengo de Pata" data-loja-logo>
                     <div>
-                        <strong>Dengo de Pata</strong>
+                        <strong data-loja-nome>Dengo de Pata</strong>
                         <small>Central do lojista</small>
                     </div>
                 </div>
@@ -55,7 +55,7 @@
 
         <main class="conteudo">
             <header class="topo">
-                <span class="kicker">Dengo de Pata / Administração</span>
+                <span class="kicker"><span data-loja-nome>Dengo de Pata</span> / Administração</span>
                 <span class="selo-perfil selo-perfil-topo" id="selo-perfil-topo">Proprietário</span>
                 <div class="acoes-topo">
                     <a class="botao secundario" href="../index.html">Ver vitrine <svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg></a>
@@ -234,6 +234,24 @@
                             </label>
                             <p class="ajuda">Para publicar, informe o preço. Produto da equipe nasce aguardando seu preço.</p>
                         </div>
+                        <fieldset class="inteiro secao-form-equipe">
+                            <legend>Envio pelos Correios (embalagem)</legend>
+                            <div class="grade-form grade-form-interna">
+                                <label for="produto-peso">Peso da embalagem (g)
+                                    <input id="produto-peso" type="number" min="0" step="1" inputmode="numeric" placeholder="Ex.: 500">
+                                </label>
+                                <label for="produto-altura">Altura (cm)
+                                    <input id="produto-altura" type="number" min="0" step="0.1" inputmode="decimal" placeholder="Ex.: 10">
+                                </label>
+                                <label for="produto-largura">Largura (cm)
+                                    <input id="produto-largura" type="number" min="0" step="0.1" inputmode="decimal" placeholder="Ex.: 20">
+                                </label>
+                                <label for="produto-comprimento">Comprimento (cm)
+                                    <input id="produto-comprimento" type="number" min="0" step="0.1" inputmode="decimal" placeholder="Ex.: 30">
+                                </label>
+                            </div>
+                            <p class="ajuda">Sem peso e dimensões, o produto não entra na cotação PAC/SEDEX. Meça a embalagem pronta para postar.</p>
+                        </fieldset>
                         <div class="inteiro acoes-form">
                             <button class="botao" type="submit" id="botao-salvar-produto">Cadastrar produto</button>
                             <button class="botao secundario" type="button" id="botao-cancelar-produto">Cancelar</button>
@@ -277,6 +295,7 @@
                                 <option value="preparando">Preparando</option>
                                 <option value="pronto_retirada">Pronto para retirada</option>
                                 <option value="saiu_entrega">Saiu para entrega</option>
+                                <option value="enviado">Enviado pelos Correios</option>
                                 <option value="concluido">Concluído</option>
                                 <option value="recusado">Recusado</option>
                                 <option value="cancelado">Cancelado</option>
@@ -491,7 +510,7 @@
                     </div>
                     <div class="cartao">
                         <h3>Frete por quilômetro</h3>
-                        <p>Atendimento somente em Salvador. O frete é o valor base mais o valor por quilômetro de rota a partir do Shopping Barra, calculado pelo CEP do cliente no checkout.</p>
+                        <p>Entrega local somente em Salvador (CEP 40000-001 a 42599-999). O frete é o valor base mais o valor por quilômetro de rota a partir do Shopping Barra, calculado pelo CEP do cliente no checkout.</p>
                         <form id="formulario-frete-km" class="grade-form caixa-form">
                             <label for="frete-base">Valor base (R$) *
                                 <input id="frete-base" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Ex.: 8,00" required>
@@ -521,13 +540,47 @@
                         <p class="estado" id="config-entregas-estado" aria-live="polite">Carregando configuração de entregas…</p>
                     </div>
                 </div>
-                <p class="nota">Essas regras valem no checkout: o cliente só fecha entrega para CEP de Salvador, com o frete calculado pela distância de rota a partir do Shopping Barra.</p>
+                    <div class="cartao">
+                        <h3>Envio nacional pelos Correios (PAC e SEDEX)</h3>
+                        <p>Envio para todo o Brasil quando ativado, com preço e prazo oficiais da cotação. A loja ainda não tem contrato próprio com os Correios: dá para conectar um intermediador de frete (que usa o contrato dele) ou, no futuro, o contrato próprio da loja. Nenhuma conta é criada por aqui.</p>
+                        <p class="estado" id="correios-status" aria-live="polite">Carregando situação do envio nacional…</p>
+                        <form id="formulario-correios" class="grade-form caixa-form" novalidate>
+                            <label for="correios-ativo">Envio nacional
+                                <select id="correios-ativo">
+                                    <option value="false">Desativado</option>
+                                    <option value="true">Ativado</option>
+                                </select>
+                            </label>
+                            <label for="correios-provedor">Provedor de frete nacional
+                                <select id="correios-provedor">
+                                    <option value="">Aguardando escolha</option>
+                                    <option value="intermediador">Intermediador (ex.: Frenet)</option>
+                                    <option value="correios_direto">Correios direto (contrato próprio)</option>
+                                </select>
+                                <span class="ajuda">Escolha pendente: nada está contratado ainda. A conexão e as credenciais são configuradas fora desta tela, sem segredo aqui.</span>
+                            </label>
+                            <label for="correios-cep-origem">CEP de origem (postagem)
+                                <input id="correios-cep-origem" inputmode="numeric" maxlength="9" placeholder="CEP de onde os pedidos são postados">
+                            </label>
+                            <label for="correios-dias-preparo">Dias de preparo
+                                <input id="correios-dias-preparo" type="number" min="0" step="1" inputmode="numeric" placeholder="Ex.: 1">
+                            </label>
+                            <label for="correios-taxa-embalagem">Taxa de embalagem (R$)
+                                <input id="correios-taxa-embalagem" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Opcional, ex.: 2,00">
+                            </label>
+                            <p class="servico-retorno inteiro" id="correios-retorno" aria-live="polite"></p>
+                            <div class="inteiro acoes-form">
+                                <button type="submit" class="botao" id="botao-salvar-correios">Salvar envio nacional</button>
+                            </div>
+                        </form>
+                    </div>
+                <p class="nota">Essas regras valem no checkout: entrega local só para CEP de Salvador (40000-001 a 42599-999), com frete pela distância a partir do Shopping Barra; envio nacional pelos Correios PAC/SEDEX quando ativado e conectado, com preço e prazo da cotação.</p>
             </section>
             <!-- 06 · Clientes e Clube -->
             <section data-secao="clientes" hidden>
                 <div class="cartao">
                     <h3>Clientes e planos</h3>
-                    <p>Todos os clientes cadastrados aparecem abaixo, do cadastro mais recente para o mais antigo. Hoje todos estão no plano gratuito do Clube; o Premium ainda não é vendido por aqui.</p>
+                    <p>Todos os clientes cadastrados aparecem abaixo, do cadastro mais recente para o mais antigo, com plano, situação e pontos reais do Clube.</p>
                     <div class="filtros">
                         <label for="busca-cliente">Buscar cliente
                             <input id="busca-cliente" type="search" placeholder="Nome, e-mail ou WhatsApp">
@@ -554,7 +607,6 @@
                         <p class="estado">Carregando clientes…</p>
                     </div>
                     <nav class="paginacao" id="paginacao-clientes" aria-label="Páginas de clientes"></nav>
-                    <p class="nota">Quando o Clube tiver backend próprio, plano, pontos e situação aparecem nesta lista.</p>
                 </div>
             </section>
             <!-- 07 · Equipe e acessos (só dono) -->
@@ -564,31 +616,118 @@
                     <p>Ninguém vira funcionário pelo cadastro público: as contas são criadas aqui e só o proprietário ativa ou desativa.</p>
                     <p class="nota">Perfis da Central: <strong>Proprietário</strong> vê e altera tudo (preços, serviços, entregas, clientes, equipe e configurações); <strong>Funcionário</strong> opera o dia a dia (agenda, pedidos, estoque e consultas), sem alterar preços nem regras da loja.</p>
 
-                    <form id="formulario-funcionario" class="grade-form caixa-form">
-                        <h4 class="inteiro">Novo funcionário</h4>
-                        <label for="funcionario-nome">Nome completo *
-                            <input id="funcionario-nome" required maxlength="100" autocomplete="name">
+                    <form id="formulario-funcionario" class="grade-form caixa-form" novalidate>
+                        <h4 class="inteiro" id="titulo-formulario-funcionario">Novo funcionário</h4>
+                        <input type="hidden" id="funcionario-id">
+
+                        <fieldset class="inteiro secao-form-equipe">
+                            <legend>Foto</legend>
+                            <div class="foto-pessoa-linha">
+                                <div class="foto-pessoa-previa" id="funcionario-foto-previa" aria-live="polite"></div>
+                                <div class="foto-servico-acoes">
+                                    <button type="button" class="botao secundario" id="botao-carregar-foto-funcionario">Carregar foto</button>
+                                    <button type="button" class="botao secundario" id="botao-remover-foto-funcionario" hidden>Remover foto</button>
+                                    <input type="file" id="funcionario-foto-arquivo" accept="image/jpeg,image/png,image/webp" hidden>
+                                    <span class="ajuda">Foto opcional, JPEG, PNG ou WebP. Sem foto, o cartão mostra as iniciais.</span>
+                                </div>
+                            </div>
+                            <p class="servico-retorno" id="funcionario-foto-erro" aria-live="polite"></p>
+                        </fieldset>
+
+                        <fieldset class="inteiro secao-form-equipe">
+                            <legend>Dados pessoais</legend>
+                            <div class="grade-form grade-form-interna">
+                                <label for="funcionario-nome">Nome completo *
+                                    <input id="funcionario-nome" required maxlength="100" autocomplete="name">
+                                </label>
+                                <label for="funcionario-email">E-mail de acesso *
+                                    <input id="funcionario-email" type="email" required maxlength="254" autocomplete="email">
+                                </label>
+                                <label for="funcionario-whatsapp">WhatsApp *
+                                    <input id="funcionario-whatsapp" type="tel" inputmode="tel" required maxlength="20" autocomplete="tel" placeholder="(74) 99999-9999">
+                                </label>
+                                <label for="funcionario-cpf">CPF
+                                    <input id="funcionario-cpf" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="000.000.000-00">
+                                    <span class="ajuda" id="funcionario-cpf-ajuda">Opcional. Fica protegido e só aparece mascarado.</span>
+                                </label>
+                                <label for="funcionario-nascimento">Data de nascimento
+                                    <input id="funcionario-nascimento" type="date">
+                                </label>
+                            </div>
+                        </fieldset>
+
+                        <fieldset class="inteiro secao-form-equipe">
+                            <legend>Trabalho</legend>
+                            <div class="grade-form grade-form-interna">
+                                <label for="funcionario-cargo">Cargo ou função
+                                    <input id="funcionario-cargo" maxlength="80" placeholder="Ex.: Banhista, atendente, tosador">
+                                </label>
+                                <label for="funcionario-inicio">Data de início
+                                    <input id="funcionario-inicio" type="date">
+                                </label>
+                                <label for="funcionario-senha">Senha inicial *
+                                    <input id="funcionario-senha" type="password" required minlength="8" maxlength="72" autocomplete="new-password">
+                                    <span class="ajuda" id="funcionario-senha-ajuda">Mínimo de 8 caracteres. Combine a troca no primeiro acesso.</span>
+                                </label>
+                                <label>Papel
+                                    <select disabled>
+                                        <option>Funcionário</option>
+                                        <option>Proprietário</option>
+                                    </select>
+                                    <span class="ajuda">Conta criada aqui é sempre de funcionário.</span>
+                                </label>
+                            </div>
+                        </fieldset>
+
+                        <fieldset class="inteiro secao-form-equipe">
+                            <legend>Endereço</legend>
+                            <div class="grade-form grade-form-interna">
+                                <label for="funcionario-cep">CEP
+                                    <input id="funcionario-cep" inputmode="numeric" maxlength="9" autocomplete="postal-code" placeholder="00000-000">
+                                    <span class="ajuda" id="funcionario-cep-ajuda">Ao completar o CEP, buscamos rua, bairro, cidade e UF para conferir.</span>
+                                </label>
+                                <label for="funcionario-rua">Rua
+                                    <input id="funcionario-rua" maxlength="140" autocomplete="street-address">
+                                </label>
+                                <label for="funcionario-numero">Número
+                                    <input id="funcionario-numero" maxlength="20">
+                                </label>
+                                <label for="funcionario-complemento">Complemento
+                                    <input id="funcionario-complemento" maxlength="80">
+                                </label>
+                                <label for="funcionario-bairro">Bairro
+                                    <input id="funcionario-bairro" maxlength="80">
+                                </label>
+                                <label for="funcionario-cidade">Cidade
+                                    <input id="funcionario-cidade" maxlength="80">
+                                </label>
+                                <label for="funcionario-uf">UF
+                                    <input id="funcionario-uf" maxlength="2" autocomplete="address-level1" placeholder="BA">
+                                </label>
+                            </div>
+                        </fieldset>
+
+                        <fieldset class="inteiro secao-form-equipe">
+                            <legend>Contato de emergência</legend>
+                            <div class="grade-form grade-form-interna">
+                                <label for="funcionario-emergencia-nome">Nome do contato
+                                    <input id="funcionario-emergencia-nome" maxlength="100">
+                                </label>
+                                <label for="funcionario-emergencia-telefone">Telefone do contato
+                                    <input id="funcionario-emergencia-telefone" type="tel" inputmode="tel" maxlength="20" placeholder="(74) 99999-9999">
+                                </label>
+                            </div>
+                        </fieldset>
+
+                        <label class="inteiro" for="funcionario-observacoes">Observações internas
+                            <textarea id="funcionario-observacoes" rows="3" maxlength="1000" placeholder="Anotações sobre o funcionário"></textarea>
+                            <span class="ajuda">Só a proprietária vê estas observações. Funcionários não têm acesso a esta área nem aos dados dos colegas.</span>
                         </label>
-                        <label for="funcionario-email">E-mail *
-                            <input id="funcionario-email" type="email" required maxlength="254" autocomplete="email">
-                        </label>
-                        <label for="funcionario-whatsapp">WhatsApp *
-                            <input id="funcionario-whatsapp" required maxlength="30" autocomplete="tel">
-                        </label>
-                        <label for="funcionario-senha">Senha inicial *
-                            <input id="funcionario-senha" type="password" required minlength="8" maxlength="72" autocomplete="new-password">
-                            <span class="ajuda">Mínimo de 8 caracteres. Combine a troca no primeiro acesso.</span>
-                        </label>
-                        <label>Papel
-                            <select disabled>
-                                <option>Funcionário</option>
-                                <option>Proprietário</option>
-                            </select>
-                            <span class="ajuda">Conta criada aqui é sempre de funcionário.</span>
-                        </label>
+
                         <p class="servico-retorno inteiro" id="funcionario-retorno" aria-live="polite"></p>
                         <div class="inteiro acoes-form">
                             <button class="botao" type="submit" id="botao-cadastrar-funcionario">Cadastrar funcionário</button>
+                            <button class="botao secundario" type="button" id="botao-cancelar-funcionario" hidden>Cancelar edição</button>
                         </div>
                     </form>
 
@@ -597,28 +736,39 @@
                     </div>
                 </div>
             </section>
-            <!-- 08 · Configurações (aguardando backend) -->
+            <!-- 08 · Configurações: identidade da loja (só proprietário) -->
             <section data-secao="config" hidden>
                 <div class="cartao">
                     <h3>Identidade da loja</h3>
-                    <p><span class="selo-em-breve">Em breve · aguardando backend</span></p>
-                    <p>Nome, WhatsApp e foto da loja passam a ser editáveis aqui quando houver onde salvar. Nada fica guardado só no navegador.</p>
-                    <form class="grade-form caixa-form">
-                        <label>Nome da loja
-                            <input maxlength="45" value="Dengo de Pata" disabled>
+                    <p>Nome, WhatsApp e foto ou logo que aparecem no site, no Clube e nos botões de conversa com a loja. Este é o WhatsApp público da loja, não o número da API oficial de lembretes.</p>
+                    <form id="formulario-identidade" class="grade-form caixa-form" novalidate>
+                        <label for="identidade-nome">Nome da loja *
+                            <input id="identidade-nome" maxlength="60" required autocomplete="organization">
                         </label>
-                        <label>WhatsApp da loja
-                            <input type="tel" inputmode="tel" maxlength="24" placeholder="DDD + número" disabled>
+                        <label for="identidade-whatsapp">WhatsApp da loja *
+                            <input id="identidade-whatsapp" type="tel" inputmode="tel" maxlength="20" required placeholder="(74) 98111-9595">
+                            <span class="ajuda">Com DDD. É o número dos botões de WhatsApp do site e do Clube.</span>
                         </label>
-                        <label>Foto ou logo
-                            <input type="file" accept="image/jpeg,image/png,image/webp" disabled>
-                        </label>
+                        <fieldset class="inteiro foto-servico-bloco">
+                            <legend>Foto ou logo</legend>
+                            <div class="foto-pessoa-linha">
+                                <div class="foto-loja-previa" id="identidade-logo-previa" aria-live="polite"></div>
+                                <div class="foto-servico-acoes">
+                                    <button type="button" class="botao secundario" id="botao-carregar-logo">Carregar foto ou logo</button>
+                                    <button type="button" class="botao secundario" id="botao-remover-logo" hidden>Remover e voltar à logo atual</button>
+                                    <input type="file" id="identidade-logo-arquivo" accept="image/jpeg,image/png,image/webp" hidden>
+                                    <span class="ajuda">JPEG, PNG ou WebP. A imagem é reduzida no navegador antes de salvar e aparece no cabeçalho, no rodapé, no Clube e na Central.</span>
+                                </div>
+                            </div>
+                            <p class="servico-retorno" id="identidade-logo-erro" aria-live="polite"></p>
+                        </fieldset>
+                        <p class="servico-retorno inteiro" id="identidade-retorno" aria-live="polite"></p>
                         <div class="inteiro acoes-form">
-                            <button type="button" class="botao" disabled>Salvar configuração</button>
+                            <button type="submit" class="botao" id="botao-salvar-identidade">Salvar identidade</button>
                         </div>
                     </form>
                     <h3>Senha e segurança</h3>
-                    <p>A troca e a recuperação de senha serão feitas pelo serviço de autenticação, quando ele tiver essa etapa. Por enquanto, senhas iniciais são definidas pelo proprietário em Equipe e acessos.</p>
+                    <p>Senhas iniciais dos funcionários são definidas em Equipe e acessos. A recuperação de senha da sua conta é pelo link “Esqueci minha senha” na tela de entrada.</p>
                 </div>
             </section>
             <!-- 09 · Auditoria (só proprietário; dados reais da API) -->
@@ -645,6 +795,7 @@
         </main>
     </div>
 
+    <script src="../loja/identidade.js"></script>
     <script src="../equipe/equipe.js"></script>
 </body>
 </html>
