@@ -5,6 +5,25 @@ de consulta 24h antes (com botão **Confirmar presença**), lembrete
 1h antes (só informação, sem cancelamento) e aviso de presença
 confirmada para o veterinário e para a proprietária.
 
+## Decisão da Ellen (2026-12-19)
+
+- **Número novo e dedicado só à API oficial.** O WhatsApp atual da
+  loja **não é migrado nem alterado**: ele continua recebendo os
+  pedidos e agendamentos pelo link `wa.me` aberto pelo cliente.
+- **Direto com a Meta, pela Cloud API oficial**, sem provedor
+  intermediário (BSP) e sem mensalidade de provedor. O backend
+  chama `graph.facebook.com` diretamente com o token do app.
+- Isso elimina a mensalidade do intermediário, mas **não torna as
+  mensagens gratuitas**: a Meta pode cobrar por mensagem de
+  template entregue, conforme categoria e país. Conferir a tabela
+  vigente da Meta antes de ativar.
+- O número dedicado é o **remetente** dos lembretes/avisos
+  automáticos. Como ele é diferente do WhatsApp atual da loja, o
+  aviso de presença confirmada pode ser entregue no WhatsApp atual
+  da loja/proprietária, desde que esse número esteja em
+  `WHATSAPP_PROPRIETARIO_NUMERO` (ou no WhatsApp da loja das
+  configurações, usado como padrão).
+
 Sem as credenciais configuradas, **nada é enviado e nada finge
 envio**: cada mensagem fica registrada na outbox
 (`whatsapp_mensagens`) com status `nao_enviado_configuracao`,
@@ -67,7 +86,7 @@ Defina no Render (nunca no código, nunca no GitHub):
 | Variável | Para quê |
 | --- | --- |
 | `WHATSAPP_API_TOKEN` | Token de acesso permanente do app na Meta (usuário do sistema) |
-| `WHATSAPP_PHONE_NUMBER_ID` | ID do número remetente na Cloud API |
+| `WHATSAPP_PHONE_NUMBER_ID` | ID, na Cloud API, do **número novo dedicado** que será o remetente (não é o número atual da loja) |
 | `WHATSAPP_BUSINESS_ACCOUNT_ID` | ID da conta comercial (WABA); usado na gestão dos templates |
 | `WHATSAPP_APP_SECRET` | Segredo do app; confere a assinatura do webhook |
 | `WHATSAPP_WEBHOOK_VERIFY_TOKEN` | Token que você inventa e cola na verificação do webhook |
@@ -80,16 +99,16 @@ Defina no Render (nunca no código, nunca no GitHub):
 | `WHATSAPP_TEMPLATE_PRESENCA_CONFIRMADA_VETERINARIO` | Nome do template do aviso ao veterinário |
 | `WHATSAPP_TEMPLATE_PRESENCA_CONFIRMADA_PROPRIETARIO` | Nome do template do aviso à proprietária |
 | `WHATSAPP_PROPRIETARIO_NUMERO` | WhatsApp pessoal da proprietária (com DDI+DDD). Sem ele, usa o WhatsApp da loja (`store_settings.whatsapp_loja`) |
-| `WHATSAPP_NUMERO_REMETENTE` | Número remetente da API (com DDI+DDD), para detectar aviso para o próprio número |
+| `WHATSAPP_NUMERO_REMETENTE` | Número novo dedicado da API (com DDI+DDD), para detectar aviso para o próprio número remetente |
 | `WHATSAPP_CONFIRMACAO_SEGREDO` | Segredo longo e aleatório que assina os tokens de confirmação/teleconsulta (invente um, ex.: `openssl rand -hex 32`) |
 | `WHATSAPP_CRON_SEGREDO` | Segredo longo e aleatório do cron externo (invente outro) |
 
-Atenção ao número da proprietária: se ele for o **mesmo número
-remetente** da API, a Meta não entrega a mensagem para o próprio
-número. Nesse caso a outbox registra `nao_enviado_mesmo_numero`,
-a dona recebe alerta interno e a solução é configurar
-`WHATSAPP_PROPRIETARIO_NUMERO` com um número pessoal diferente do
-remetente.
+Atenção ao número da proprietária: ele precisa ser **diferente do
+número novo dedicado remetente**. Pode ser o WhatsApp atual da
+loja ou um número pessoal da proprietária. Se for igual ao
+remetente, a Meta não entrega a mensagem para o próprio número;
+a outbox registra `nao_enviado_mesmo_numero` e a dona recebe
+alerta interno.
 
 ## Templates para criar na Meta
 
@@ -203,10 +222,13 @@ Presença confirmada na Dengo de Pata: {{1}} confirmou a consulta de {{2}} com {
 
 ## Passo a passo na Meta (resumo)
 
-1. Crie um app em developers.facebook.com com o produto
-   **WhatsApp** e conecte a conta comercial (WABA) e o número
-   remetente da loja. Anote `WHATSAPP_BUSINESS_ACCOUNT_ID` e
-   `WHATSAPP_PHONE_NUMBER_ID`.
+1. Separe um **número novo, dedicado só à API**, sem mexer no
+   WhatsApp atual da loja. Crie um app em
+   developers.facebook.com com o produto **WhatsApp**, conecte a
+   conta comercial (WABA) e cadastre/verifique esse número novo
+   como remetente da Cloud API. Não contrate provedor
+   intermediário. Anote `WHATSAPP_BUSINESS_ACCOUNT_ID` (WABA) e
+   `WHATSAPP_PHONE_NUMBER_ID` (ID do número novo).
 2. Crie um **usuário do sistema** com acesso ao app e gere um
    token permanente com permissão de mensagens do WhatsApp:
    é o `WHATSAPP_API_TOKEN`. O segredo do app
@@ -220,7 +242,11 @@ Presença confirmada na Dengo de Pata: {{1}} confirmou a consulta de {{2}} com {
    `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, e assine o campo
    **messages** (traz as respostas de botão e os status de
    entrega).
-5. Defina todas as variáveis no Render e faça um novo deploy.
+5. Defina todas as variáveis no Render — token, IDs e segredos
+   só pelo painel/campo seguro, nunca no código ou no chat — e
+   faça um novo deploy. Em `WHATSAPP_NUMERO_REMETENTE`, coloque o
+   número novo dedicado; em `WHATSAPP_PROPRIETARIO_NUMERO`, o
+   WhatsApp atual da loja ou o pessoal da proprietária.
    Confira na Central (`GET /api/admin/whatsapp/status`):
    `configurado: true` e `faltando: []` (ou só o que você optou
    por não definir).

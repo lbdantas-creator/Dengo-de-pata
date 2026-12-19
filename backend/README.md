@@ -149,7 +149,10 @@ Ordem segura, sem derrubar a loja:
    Clube e os alertas/status na Central.
 4. **Configure o WhatsApp oficial** seguindo
    [`../docs/whatsapp-oficial.md`](../docs/whatsapp-oficial.md):
-   app na Meta, seis templates aprovados, webhook apontando para
+   número novo dedicado só à Cloud API direta da Meta (sem
+   provedor/mensalidade de intermediário e sem mexer no WhatsApp
+   atual da loja), app na Meta, seis templates aprovados, webhook
+   apontando para
    `POST /api/whatsapp/webhook`, variáveis no Render e cron
    externo em `POST /api/whatsapp/processar` (o Render gratuito
    dorme e atrasa o scheduler interno).
@@ -421,7 +424,7 @@ Veja [`.env.example`](.env.example). Resumo:
 | `APP_URL` | Endereço público do site, sem barra no fim, em https; monta os links `APP_URL/?redefinir-senha=<token>`, `?verificar-email=`, `?newsletter-confirmar=` e `?newsletter-descadastrar=` |
 | `CPF_HMAC_KEY` | Chave secreta do HMAC do CPF (longa e aleatória; nunca trocar depois de usada) |
 | `ORIGENS_PERMITIDAS_EXTRA` | Origens https extras permitidas, separadas por vírgula (opcional) |
-| `WHATSAPP_*` | WhatsApp oficial (Cloud API): token, número, segredos, templates, números e cron — nomes completos no [`.env.example`](.env.example) e o guia em [`../docs/whatsapp-oficial.md`](../docs/whatsapp-oficial.md). Sem elas, nenhum WhatsApp sai e a outbox registra `nao_enviado_configuracao` |
+| `WHATSAPP_*` | WhatsApp oficial direto na Cloud API da Meta, com número novo dedicado (sem provedor): token, phone number ID/WABA, segredos, templates, números e cron — nomes completos no [`.env.example`](.env.example) e o guia em [`../docs/whatsapp-oficial.md`](../docs/whatsapp-oficial.md). Sem elas, nenhum WhatsApp sai e a outbox registra `nao_enviado_configuracao` |
 
 Em produção (`NODE_ENV=production`) a subida é *fail-closed*: sem
 `DATABASE_URL` com SSL (o conjunto `DB_*` local não vale, e
