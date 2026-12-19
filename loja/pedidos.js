@@ -759,9 +759,16 @@
                             }))
                         })
                     });
+                /* Somente Correios PAC e SEDEX da cotação
+                   (via Frenet): nenhuma outra transportadora
+                   entra no checkout. */
+                const opcoesCorreios = Array.isArray(resultado.opcoes)
+                    ? resultado.opcoes.filter(opcao =>
+                        opcao && (opcao.servico === 'PAC' ||
+                                  opcao.servico === 'SEDEX'))
+                    : [];
                 if (resultado.integracao_configurada === false ||
-                    !Array.isArray(resultado.opcoes) ||
-                    !resultado.opcoes.length) {
+                    !opcoesCorreios.length) {
                     cotacaoCorreios = null;
                     correiosIndisponivel = true;
                     caixaOpcoes.replaceChildren();
@@ -777,11 +784,11 @@
                 correiosIndisponivel = false;
                 cotacaoCorreios = {
                     cep,
-                    opcoes: resultado.opcoes,
-                    servico: resultado.opcoes[0].servico
+                    opcoes: opcoesCorreios,
+                    servico: opcoesCorreios[0].servico
                 };
                 caixaOpcoes.replaceChildren(
-                    ...resultado.opcoes.map(opcao => {
+                    ...opcoesCorreios.map(opcao => {
                         const rotulo = criar('label', 'opcao-checkout');
                         const radio = document.createElement('input');
                         radio.type = 'radio';

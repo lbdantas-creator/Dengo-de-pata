@@ -542,7 +542,8 @@
                 </div>
                     <div class="cartao">
                         <h3>Envio nacional pelos Correios (PAC e SEDEX)</h3>
-                        <p>Envio para todo o Brasil quando ativado, com preço e prazo oficiais da cotação. A loja ainda não tem contrato próprio com os Correios: dá para conectar um intermediador de frete (que usa o contrato dele) ou, no futuro, o contrato próprio da loja. Nenhuma conta é criada por aqui.</p>
+                        <p>Envio para todo o Brasil quando ativado, Correios PAC e SEDEX via Frenet (sem mensalidade, pagando por etiqueta), com preço e prazo oficiais da cotação. A loja não tem contrato próprio com os Correios: a Frenet usa o contrato dela. Nenhuma conta é criada por aqui.</p>
+                        <p class="ajuda">Para conectar: crie a conta gratuita na Frenet, gere o token de integração e guarde o token nas variáveis do servidor (Render) — nunca cole o token nesta tela nem no chat. Depois, ative o envio aqui e informe o CEP de origem.</p>
                         <p class="estado" id="correios-status" aria-live="polite">Carregando situação do envio nacional…</p>
                         <form id="formulario-correios" class="grade-form caixa-form" novalidate>
                             <label for="correios-ativo">Envio nacional
@@ -553,11 +554,10 @@
                             </label>
                             <label for="correios-provedor">Provedor de frete nacional
                                 <select id="correios-provedor">
-                                    <option value="">Aguardando escolha</option>
-                                    <option value="intermediador">Intermediador (ex.: Frenet)</option>
-                                    <option value="correios_direto">Correios direto (contrato próprio)</option>
+                                    <option value="intermediador" selected>Frenet (intermediador, sem mensalidade)</option>
+                                    <option value="correios_direto">Correios direto (contrato próprio, alternativa futura)</option>
                                 </select>
-                                <span class="ajuda">Escolha pendente: nada está contratado ainda. A conexão e as credenciais são configuradas fora desta tela, sem segredo aqui.</span>
+                                <span class="ajuda">Provedor principal: Frenet. Correios direto fica só como alternativa futura, se um dia a loja tiver contrato próprio.</span>
                             </label>
                             <label for="correios-cep-origem">CEP de origem (postagem)
                                 <input id="correios-cep-origem" inputmode="numeric" maxlength="9" placeholder="CEP de onde os pedidos são postados">

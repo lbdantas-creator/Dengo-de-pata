@@ -2219,11 +2219,11 @@
        nesta tela e sem criar conta pela proprietária. */
     function textoStatusCorreios(config) {
         if (!config) {
-            return 'Envio nacional aguardando escolha/conexão do ' +
-                'provedor de frete. Nada está contratado ainda.';
+            return 'Envio nacional aguardando conexão com a ' +
+                'Frenet (sem token/configuração no servidor).';
         }
         const provedor = config.provedor === 'intermediador'
-            ? 'Intermediador de frete (ex.: Frenet)'
+            ? 'Frenet (intermediador, sem mensalidade)'
             : config.provedor === 'correios_direto'
                 ? 'Correios direto (contrato próprio)'
                 : null;
@@ -2234,14 +2234,11 @@
                     ? ': envio nacional ativado no checkout.'
                     : ': envio nacional desativado no checkout.');
         }
-        if (!provedor) {
-            return 'Aguardando escolha/conexão do provedor de ' +
-                'frete nacional. Nada está contratado ainda; o ' +
-                'checkout mostra o envio nacional indisponível.';
-        }
-        return 'Aguardando contrato/credenciais de ' + provedor +
-            '. O checkout mostra o envio nacional indisponível ' +
-            'até a conexão ficar pronta.';
+        return 'Aguardando conexão: ' +
+            (provedor || 'Frenet (intermediador, sem mensalidade)') +
+            ' ainda sem token/configuração no servidor. O ' +
+            'checkout mostra o envio nacional indisponível até ' +
+            'a conexão ficar pronta.';
     }
 
     async function carregarConfigCorreios() {
@@ -2256,9 +2253,8 @@
                 document.getElementById('correios-ativo').value =
                     config.ativo ? 'true' : 'false';
                 document.getElementById('correios-provedor').value =
-                    ['intermediador', 'correios_direto']
-                        .includes(config.provedor)
-                        ? config.provedor : '';
+                    config.provedor === 'correios_direto'
+                        ? 'correios_direto' : 'intermediador';
                 document.getElementById('correios-cep-origem').value =
                     config.cep_origem
                         ? mascaraCepEquipe(config.cep_origem) : '';
@@ -2274,9 +2270,9 @@
             }
         } catch (erro) {
             status.textContent =
-                'Envio nacional aguardando escolha/conexão do ' +
-                'provedor de frete. Nada está contratado ainda; ' +
-                'o checkout mostra o envio nacional indisponível.';
+                'Envio nacional aguardando conexão com a Frenet ' +
+                '(sem token/configuração no servidor); o ' +
+                'checkout mostra o envio nacional indisponível.';
         }
     }
 
@@ -2330,12 +2326,6 @@
                     'correios-taxa-embalagem');
                 return;
             }
-            if (ativo && !provedor) {
-                recusar('Escolha o provedor de frete nacional ' +
-                    'antes de ativar o envio.',
-                    'correios-provedor');
-                return;
-            }
             const botao = document.getElementById(
                 'botao-salvar-correios');
             botao.disabled = true;
@@ -2344,7 +2334,7 @@
                     method: 'PUT',
                     body: JSON.stringify({
                         ativo,
-                        provedor: provedor || null,
+                        provedor: provedor || 'intermediador',
                         cep_origem: cepOrigem || null,
                         dias_preparo: diasPreparo,
                         taxa_embalagem_centavos: taxaCentavos
