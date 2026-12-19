@@ -31,7 +31,8 @@ const TOKENS_LINK_EMAIL = (() => {
         'verificar-email',
         'newsletter-confirmar',
         'newsletter-descadastrar',
-        'redefinir-senha'
+        'redefinir-senha',
+        'confirmar-presenca'
     ];
     const tokens = {};
     let encontrou = false;
@@ -3669,9 +3670,14 @@ function preencherPetsAgendamento() {
         campoPetAgendamento.appendChild(opcao);
         if (avisoPetAgendamento) {
             avisoPetAgendamento.textContent =
-                'Você está numa conta da loja. Para agendar como ' +
-                'cliente, saia e entre com uma conta de cliente; ' +
-                'para gerenciar a agenda, use o Painel da loja.';
+                sessaoAgendamento.papel === 'veterinario'
+                    ? 'Você está numa conta de veterinário. Para ' +
+                      'agendar como cliente, saia e entre com uma ' +
+                      'conta de cliente; suas consultas ficam na ' +
+                      'Área do veterinário.'
+                    : 'Você está numa conta da loja. Para agendar como ' +
+                      'cliente, saia e entre com uma conta de cliente; ' +
+                      'para gerenciar a agenda, use o Painel da loja.';
         }
         atualizarModoAgendamento();
         return;
@@ -3933,6 +3939,12 @@ function obterDadosAgendamento() {
         ['Data', dataFormatada],
         ['Horário', document.querySelector('#horario-agendamento').value ||
             'A combinar com a loja'],
+        ...(consulta ? [[
+            'Lembretes no WhatsApp',
+            document.querySelector('#lembretes-whatsapp-agendamento')?.checked
+                ? 'Autorizados (24h e 1h antes)'
+                : 'Não autorizados'
+        ]] : []),
         ['Observações',
             document.querySelector('#observacoes-agendamento').value ||
             'Nenhuma']
@@ -4199,8 +4211,11 @@ formularioAgendamento.addEventListener('submit', async event => {
         if (sessaoAgendamento.papel !== 'cliente') {
             if (avisoPetAgendamento) {
                 avisoPetAgendamento.textContent =
-                    'Conta da loja não agenda como cliente. Saia e ' +
-                    'entre com uma conta de cliente para agendar.';
+                    sessaoAgendamento.papel === 'veterinario'
+                        ? 'Conta de veterinário não agenda como cliente. ' +
+                          'Saia e entre com uma conta de cliente para agendar.'
+                        : 'Conta da loja não agenda como cliente. Saia e ' +
+                          'entre com uma conta de cliente para agendar.';
             }
             return;
         }
@@ -4347,6 +4362,13 @@ botaoConfirmarAgendamento.addEventListener('click', async () => {
                     ? { veterinario_id: Number(veterinario.id) } : {}),
                 ...(veterinario && modalidadeConsultaEfetiva()
                     ? { modalidade_consulta: modalidadeConsultaEfetiva() }
+                    : {}),
+                // Consentimento de lembretes: só consulta grava;
+                // sem marcar a caixinha, nenhum lembrete é enviado.
+                ...(veterinario
+                    ? { lembretes_whatsapp: Boolean(document
+                        .querySelector('#lembretes-whatsapp-agendamento')
+                        ?.checked) }
                     : {}),
                 // Sem fuso: o backend interpreta no horário de Salvador.
                 data_hora: data + 'T' + horario + ':00',
@@ -4699,9 +4721,11 @@ if (botaoConcluirAgendamento) {
                 lista.replaceChildren();
                 const aviso = document.createElement('p');
                 aviso.className = 'meus-pets-vazio';
-                aviso.textContent =
-                    'Esta área é do cliente. Para ver os pets da ' +
-                    'loja, use o Painel da loja.';
+                aviso.textContent = papel === 'veterinario'
+                    ? 'Esta área é do cliente. Seus pacientes ficam ' +
+                      'na Área do veterinário.'
+                    : 'Esta área é do cliente. Para ver os pets da ' +
+                      'loja, use o Painel da loja.';
                 lista.appendChild(aviso);
                 document.querySelector('#adicionar-pet').hidden = true;
                 return;
@@ -4955,7 +4979,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let retornoAgendamento = false;
     let retornoMeusPets = false;
 
-    // Guarda o papel da conta: cliente, funcionario ou dono.
+    // Guarda o papel da conta: cliente, funcionario, dono ou veterinario.
     // Backend sem papel é tratado como cliente, como antes.
     let papelCliente = 'cliente';
 
@@ -4963,6 +4987,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function paginaDaArea(papel) {
         if (papel === 'dono') return 'dono/dono.html';
         if (papel === 'funcionario') return 'funcionario/funcionario.html';
+        if (papel === 'veterinario') return 'veterinario/veterinario.html';
         return 'clube-dengo/clube-dengo.html';
     }
 
@@ -5206,7 +5231,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function limparParametroRecuperacao() {
         const url = new URL(window.location.href);
         let mudou = false;
-        ['redefinir-senha', 'verificar-email',
+        ['redefinir-senha', 'verificar-email', 'confirmar-presenca',
             'newsletter-confirmar', 'newsletter-descadastrar']
             .forEach(nome => {
                 if (url.searchParams.has(nome)) {
@@ -5353,6 +5378,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const primeiroNome = nome ? nome.split(/\s+/)[0] : '';
         const daLoja = papelCliente === 'dono' ||
             papelCliente === 'funcionario';
+        const ehVeterinario = papelCliente === 'veterinario';
 
         tituloCadastro.textContent = primeiroNome
             ? `Olá, ${primeiroNome}!`
@@ -5363,7 +5389,7 @@ document.addEventListener('DOMContentLoaded', () => {
         formulario.innerHTML = `
             <a class="botao-cadastro-clube botao-ir-minha-pagina"
                href="${paginaDaArea(papelCliente)}">
-                ${daLoja ? 'Ir para o Painel da loja' : 'Ir para o Meu Clube'}
+                ${ehVeterinario ? 'Ir para a Área do veterinário' : daLoja ? 'Ir para o Painel da loja' : 'Ir para o Meu Clube'}
                 <span aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg></span>
             </a>
             <button type="button" class="botao-ficar-pagina"
@@ -5420,6 +5446,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const ROTULOS_PERFIL_HEADER = {
         dono: 'Proprietário',
         funcionario: 'Funcionário',
+        veterinario: 'Veterinário',
         cliente: 'Cliente'
     };
 
@@ -5478,17 +5505,28 @@ document.addEventListener('DOMContentLoaded', () => {
         // vê o acesso real que já existe (Meus pedidos).
         const linkPainel = document.getElementById('link-painel-loja');
         const daLoja = papelCliente === 'dono' || papelCliente === 'funcionario';
+        const ehVeterinario = papelCliente === 'veterinario';
         linkPainel.hidden = !daLoja;
         if (daLoja) linkPainel.href = paginaDaArea(papelCliente);
-        document.getElementById('link-meu-clube-perfil').hidden = daLoja;
-        document.getElementById('link-meus-pedidos-perfil').hidden = daLoja;
+        // Veterinário vê só a área dele: sem Painel da loja nem Clube.
+        const linkVeterinario =
+            document.getElementById('link-area-veterinario');
+        if (linkVeterinario) {
+            linkVeterinario.hidden = !ehVeterinario;
+            linkVeterinario.href = paginaDaArea('veterinario');
+        }
+        document.getElementById('link-meu-clube-perfil').hidden =
+            daLoja || ehVeterinario;
+        document.getElementById('link-meus-pedidos-perfil').hidden =
+            daLoja || ehVeterinario;
         document.getElementById('link-meu-clube-perfil')
             .addEventListener('click', () => {
                 fecharMenuPerfil();
                 window.location.href = paginaDaArea('cliente');
             });
 
-        document.getElementById('link-meus-pets-perfil').hidden = daLoja;
+        document.getElementById('link-meus-pets-perfil').hidden =
+            daLoja || ehVeterinario;
 
         if (botaoEntrarHeader) botaoEntrarHeader.hidden = true;
         if (perfilHeader) perfilHeader.hidden = false;
@@ -5669,11 +5707,57 @@ document.addEventListener('DOMContentLoaded', () => {
         TOKENS_LINK_EMAIL['newsletter-confirmar'] || '';
     const tokenDescadastrarNewsletter =
         TOKENS_LINK_EMAIL['newsletter-descadastrar'] || '';
+    const tokenConfirmarPresenca =
+        TOKENS_LINK_EMAIL['confirmar-presenca'] || '';
     const chegouPorLinkEmail = Boolean(
-        tokenDaUrl || tokenVerificarEmail ||
+        tokenDaUrl || tokenVerificarEmail || tokenConfirmarPresenca ||
         tokenConfirmarNewsletter || tokenDescadastrarNewsletter);
 
-    if (tokenVerificarEmail) {
+    if (tokenConfirmarPresenca) {
+        /* Link do lembrete de WhatsApp (?confirmar-presenca=):
+           o token já saiu da URL no topo do arquivo e fica só
+           na memória. A confirmação acontece no toque da
+           pessoa (POST /api/confirmacao-presenca), para
+           leitores automáticos de link não confirmarem
+           presença sozinhos. Repetir é seguro: o servidor
+           confirma uma vez só. */
+        abrirModalClube(() => mostrarAvisoSeguranca(
+            'Confirmar presença na consulta?',
+            'Ao confirmar, avisamos o veterinário e a loja de ' +
+            'que você vem. Se precisar remarcar ou cancelar, ' +
+            'fale com a Dengo de Pata pelo WhatsApp.',
+            'Confirmar presença',
+            async botao => {
+                botao.disabled = true;
+                botao.textContent = 'Confirmando…';
+                try {
+                    const resultado = await chamarRotaSeguranca(
+                        '/api/confirmacao-presenca',
+                        { token: tokenConfirmarPresenca });
+                    mostrarAvisoSeguranca(
+                        'Presença confirmada!',
+                        (resultado && resultado.mensagem) ||
+                        'Obrigado! O veterinário e a loja já foram ' +
+                        'avisados. Até logo — presencial no ' +
+                        'Shopping Barra ou pelo link da teleconsulta.',
+                        'Fechar',
+                        () => fecharModalClube());
+                } catch (erro) {
+                    mostrarAvisoSeguranca(
+                        'Não foi possível confirmar',
+                        erro.status === 404 || erro.status === 405
+                            ? 'A confirmação por link ainda não está ' +
+                                'disponível. Confirme pelo botão do ' +
+                                'lembrete no WhatsApp ou fale com a loja.'
+                            : 'Este link pode ter expirado ou a ' +
+                                'consulta já ter sido cancelada. ' +
+                                'Confira no seu Clube ou fale com a ' +
+                                'Dengo de Pata pelo WhatsApp.',
+                        'Fechar',
+                        () => fecharModalClube());
+                }
+            }));
+    } else if (tokenVerificarEmail) {
         // Verificação de e-mail: acontece ao abrir o link.
         abrirModalClube(() => mostrarAvisoSeguranca(
             'Verificando seu e-mail…',
@@ -5690,7 +5774,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 'E-mail verificado!',
                 'Sua conta está confirmada. Obrigado por ' +
                 'proteger seu cadastro na Dengo de Pata.',
-                cliente ? 'Ir para o Meu Clube' : 'Entrar na minha conta',
+                cliente
+                    ? (papelCliente === 'veterinario'
+                        ? 'Ir para a Área do veterinário'
+                        : papelCliente === 'dono' ||
+                            papelCliente === 'funcionario'
+                            ? 'Ir para o Painel da loja'
+                            : 'Ir para o Meu Clube')
+                    : 'Entrar na minha conta',
                 () => {
                     if (cliente) {
                         window.location.href = paginaDaArea(papelCliente);
@@ -6068,7 +6159,7 @@ document.addEventListener('DOMContentLoaded', () => {
             // Voltando para o checkout: fecha o login e avisa a
             // lojinha, sem sair da página. Só cliente compra;
             // dono/funcionário seguem para a Central do lojista.
-            if (retornoAgendamento) {
+            if (retornoAgendamento && papelCliente === 'cliente') {
                 retornoAgendamento = false;
                 fecharModalClube();
                 verificarSessaoCliente();

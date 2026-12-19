@@ -7738,3 +7738,6 @@ a:visited {
         width: 100%;
     }
 }
+
+/* Lembretes de WhatsApp da consulta (consentimento no agendamento) */
+.lembretes-whatsapp-agendamento { margin-top: 12px; }

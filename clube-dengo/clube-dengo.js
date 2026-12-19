@@ -159,6 +159,22 @@ async function loadCustomerInformation() {
         // Recebe os dados enviados pelo backend.
         const resultado = await resposta.json();
 
+        // O Clube é a área do tutor. Veterinário, proprietário
+        // e funcionário têm área própria e não usam o Clube.
+        const papelConta = (resultado.cliente || {}).role || 'cliente';
+        if (papelConta === 'veterinario') {
+            window.location.href = '../veterinario/veterinario.html';
+            return false;
+        }
+        if (papelConta === 'dono') {
+            window.location.href = '../dono/dono.html';
+            return false;
+        }
+        if (papelConta === 'funcionario') {
+            window.location.href = '../funcionario/funcionario.html';
+            return false;
+        }
+
         // Obtém o nome completo da conta autenticada.
         const nomeCompleto = resultado.cliente.full_name;
 
@@ -437,6 +453,10 @@ function navigateToSection(sectionId) {
         carregarAgendaClube();
     }
 
+    if (sectionId === "consultas") {
+        prepararClinicoClube();
+    }
+
     if (sectionId === "notificacoes") {
         carregarPreferenciasComunicacao();
     }
@@ -707,6 +727,9 @@ function iconeNotificacao(tipo) {
         compra: [
             "M5 8h14l-1.2 11H6.2z", "M9 8V6a3 3 0 0 1 6 0v2"
         ],
+        documento: [
+            "M7 3h7l4 4v14H7z", "M14 3v4h4", "M10 12h5", "M10 16h5"
+        ],
         coracao: [
             "M12 20.5C7 16.5 3.5 13.3 3.5 9.6 3.5 7 5.5 5 8 5" +
             "c1.6 0 3.1.8 4 2.1C12.9 5.8 14.4 5 16 5c2.5 0 " +
@@ -714,11 +737,13 @@ function iconeNotificacao(tipo) {
         ]
     };
     const texto = String(tipo || "").toLocaleLowerCase("pt-BR");
-    const chave = /agend|consulta|servi/.test(texto)
-        ? "agendamento"
-        : /compra|pedido/.test(texto)
-            ? "compra"
-            : "coracao";
+    const chave = /receita|prontuario|arquivo|clinico|exame/.test(texto)
+        ? "documento"
+        : /agend|consulta|servi|presenca/.test(texto)
+            ? "agendamento"
+            : /compra|pedido/.test(texto)
+                ? "compra"
+                : "coracao";
 
     const svg = document.createElementNS(
         "http://www.w3.org/2000/svg", "svg"
@@ -840,7 +865,14 @@ function renderizarNotificacoes() {
 
         const linhaTitulo = document.createElement("span");
         linhaTitulo.className = "notification-item-title";
-        const titulo = String(notificacao.titulo || "Notificação");
+        const TITULOS_NOTIFICACAO_CLINICA = {
+            receita_disponivel: "Receita disponível",
+            arquivo_clinico_disponivel: "Arquivo do exame disponível",
+            prontuario_disponivel: "Prontuário disponível"
+        };
+        const titulo = String(notificacao.titulo ||
+            TITULOS_NOTIFICACAO_CLINICA[notificacao.tipo] ||
+            "Notificação");
         linhaTitulo.textContent =
             titulo.charAt(0).toLocaleUpperCase("pt-BR") +
             titulo.slice(1);
@@ -863,8 +895,14 @@ function renderizarNotificacoes() {
 
         conteudo.append(linhaTitulo, mensagem, data);
         item.append(icone, conteudo);
-        item.addEventListener("click", () =>
-            marcarNotificacaoLida(notificacao, item));
+        item.addEventListener("click", async () => {
+            await marcarNotificacaoLida(notificacao, item);
+            // Receita, prontuário e arquivo ficam na aba Consultas.
+            if (/receita|prontuario|arquivo|clinico|exame|consulta/
+                .test(String(notificacao.tipo || ""))) {
+                navigateToSection("consultas");
+            }
+        });
         lista.appendChild(item);
     });
 }
@@ -3318,6 +3356,11 @@ if (consultationForm) {
                         ...(modalidade
                             ? { modalidade_consulta: modalidade }
                             : {}),
+                        // Consentimento de lembretes: sem marcar
+                        // a caixinha, nenhum lembrete é enviado.
+                        lembretes_whatsapp: Boolean(document
+                            .getElementById("consultationWhatsappReminders")
+                            ?.checked),
                         data_hora: data + "T" + horarioConsultaClube +
                             ":00",
                         observacoes: null
@@ -3365,7 +3408,12 @@ if (consultationForm) {
                     : []),
                 ["Data", dataTexto],
                 ["Horário", horarioConsultaClube],
-                ["Valor da consulta", valorFinal]
+                ["Valor da consulta", valorFinal],
+                ["Lembretes no WhatsApp", document
+                    .getElementById("consultationWhatsappReminders")
+                    ?.checked
+                    ? "Autorizados (24h e 1h antes)"
+                    : "Não autorizados"]
             ];
             if (consultationResult) {
                 consultationResult.replaceChildren();
@@ -3458,6 +3506,14 @@ function ordenarAgendamentosClube(lista) {
     return futuros.concat(demais);
 }
 
+function linkHttpsClube(valor) {
+    if (!valor || typeof valor !== "string") return null;
+    try {
+        const url = new URL(valor.trim());
+        return url.protocol === "https:" ? url.href : null;
+    } catch (erro) { return null; }
+}
+
 function criarCartaoAgendamentoClube(agendamento) {
     const cartao = document.createElement("article");
     cartao.className = "appointment-card";
@@ -3508,6 +3564,80 @@ function criarCartaoAgendamentoClube(agendamento) {
     selo.textContent = ROTULOS_STATUS_AGENDA[agendamento.status] ||
         agendamento.status || "";
     cartao.appendChild(selo);
+
+    const ehConsulta = /consulta/i.test(agendamento.servico || "") ||
+        Boolean(agendamento.modalidade_consulta);
+    if (ehConsulta && agendamento.presenca_confirmada_em) {
+        const presenca = document.createElement("p");
+        presenca.className = "appointment-presence";
+        presenca.textContent = "Presença confirmada em " +
+            formatarDataHoraAgenda(agendamento.presenca_confirmada_em) + ".";
+        cartao.appendChild(presenca);
+    }
+    if (ehConsulta &&
+        agendamento.lembretes_whatsapp_consentidos !== undefined) {
+        const lembretes = document.createElement("p");
+        lembretes.className = "appointment-reminders";
+        lembretes.textContent = agendamento.lembretes_whatsapp_consentidos
+            ? "Lembretes no WhatsApp autorizados para esta consulta."
+            : "Sem lembretes no WhatsApp para esta consulta.";
+        cartao.appendChild(lembretes);
+    }
+    const acoesConsulta = document.createElement("div");
+    acoesConsulta.className = "appointment-actions";
+    if (agendamento.modalidade_consulta === "teleconsulta") {
+        const linkTele = linkHttpsClube(
+            agendamento.link_teleconsulta_efetivo);
+        if (linkTele) {
+            const entrar = document.createElement("a");
+            entrar.className = "primary-button appointment-tele-link";
+            entrar.href = linkTele;
+            entrar.target = "_blank";
+            entrar.rel = "noopener noreferrer";
+            entrar.textContent = "Entrar na teleconsulta";
+            acoesConsulta.appendChild(entrar);
+        } else if (["aguardando_confirmacao", "confirmado"]
+            .includes(agendamento.status)) {
+            const semLink = document.createElement("p");
+            semLink.className = "appointment-reminders";
+            semLink.textContent =
+                "O link da teleconsulta ainda não foi cadastrado. " +
+                "Ele aparece aqui assim que o veterinário ou a loja " +
+                "informarem.";
+            cartao.appendChild(semLink);
+        }
+    }
+    if (ehConsulta && !agendamento.presenca_confirmada_em &&
+        ["aguardando_confirmacao", "confirmado"]
+            .includes(agendamento.status)) {
+        const confirmar = document.createElement("button");
+        confirmar.type = "button";
+        confirmar.className = "appointment-confirm-presence";
+        confirmar.textContent = "Confirmar presença";
+        confirmar.addEventListener("click", async () => {
+            confirmar.disabled = true;
+            confirmar.textContent = "Confirmando…";
+            try {
+                const resposta = await fetch(
+                    API_BASE_URL_CLUBE + "/api/agendamentos/" +
+                        encodeURIComponent(agendamento.id) +
+                        "/confirmar-presenca",
+                    { method: "POST", credentials: "include" });
+                const corpo = await resposta.json().catch(() => ({}));
+                if (!resposta.ok) {
+                    throw new Error(corpo.mensagem ||
+                        "Não foi possível confirmar a presença.");
+                }
+                await carregarAgendaClube();
+            } catch (erro) {
+                confirmar.disabled = false;
+                confirmar.textContent = "Confirmar presença";
+                window.alert(erro.message);
+            }
+        });
+        acoesConsulta.appendChild(confirmar);
+    }
+    if (acoesConsulta.children.length) cartao.appendChild(acoesConsulta);
 
     // Pontos do atendimento só quando a API trouxer o valor
     // (pontos_previstos/pontos_pendentes); sem valor, não
@@ -3723,6 +3853,285 @@ async function carregarAgendaClube() {
     if (filtro) filtro.addEventListener("change",
         renderizarAgendaClube);
 });
+
+/* =========================================================
+   PRONTUÁRIO, RECEITAS E EXAMES DO PET (aba Consultas)
+   GET /api/clinico/pets/:petId (só o tutor dono do pet):
+   prontuários SEM observação interna (esse campo nunca é
+   exibido aqui), receitas imprimíveis/baixáveis pela
+   impressão e arquivos com download autenticado em
+   GET /api/clinico/arquivos/:id/download.
+========================================================= */
+
+let clinicoClubeCarregandoPets = false;
+
+async function prepararClinicoClube() {
+    const select = document.getElementById("clinicoPetSelect");
+    if (!select || clinicoClubeCarregandoPets) return;
+    if (!registeredPets.length && estadoPetsClube !== "ok") {
+        clinicoClubeCarregandoPets = true;
+        await loadPetsClube();
+        clinicoClubeCarregandoPets = false;
+    }
+    const atual = select.value;
+    select.replaceChildren();
+    if (!registeredPets.length) {
+        const vazio = document.createElement("option");
+        vazio.value = "";
+        vazio.textContent = estadoPetsClube === "erro"
+            ? "Não foi possível carregar seus pets"
+            : "Cadastre um pet na aba Pets primeiro";
+        select.appendChild(vazio);
+        select.disabled = true;
+        return;
+    }
+    select.disabled = false;
+    registeredPets.forEach(pet => {
+        const opcao = document.createElement("option");
+        opcao.value = String(pet.id);
+        opcao.textContent = nomeExibicaoClube(pet.name || "Pet");
+        select.appendChild(opcao);
+    });
+    if ([...select.options].some(o => o.value === atual)) {
+        select.value = atual;
+    }
+}
+
+function linhaClinicoClube(rotulo, valor) {
+    if (!valor) return null;
+    const p = document.createElement("p");
+    p.className = "clinico-detalhe";
+    const forte = document.createElement("strong");
+    forte.textContent = rotulo + ": ";
+    p.append(forte, document.createTextNode(String(valor)));
+    return p;
+}
+
+function imprimirReceitaClube(receita, petNome) {
+    const area = document.getElementById("areaImpressaoClube");
+    if (!area) return;
+    area.replaceChildren();
+    const titulo = document.createElement("h1");
+    titulo.textContent = "Receita veterinária — Dengo de Pata";
+    area.appendChild(titulo);
+    if (petNome) {
+        const paciente = document.createElement("p");
+        paciente.textContent = "Paciente: " + nomeExibicaoClube(petNome);
+        area.appendChild(paciente);
+    }
+    const data = receita.created_at || receita.atualizado_em;
+    if (data) {
+        const linhaData = document.createElement("p");
+        linhaData.textContent = "Data: " + formatarDataHoraAgenda(data);
+        area.appendChild(linhaData);
+    }
+    const lista = document.createElement("ol");
+    (receita.itens || []).forEach(item => {
+        const linha = document.createElement("li");
+        linha.textContent = [item.medicamento, item.dose, item.frequencia,
+            item.duracao, item.orientacoes].filter(Boolean).join(" — ");
+        lista.appendChild(linha);
+    });
+    area.appendChild(lista);
+    if (receita.orientacoes_gerais) {
+        const orientacoes = document.createElement("p");
+        orientacoes.className = "clinico-detalhe";
+        orientacoes.textContent =
+            "Orientações gerais: " + receita.orientacoes_gerais;
+        area.appendChild(orientacoes);
+    }
+    window.print();
+}
+
+async function baixarArquivoClinicoClube(arquivo) {
+    const resposta = await fetch(
+        API_BASE_URL_CLUBE + "/api/clinico/arquivos/" +
+            encodeURIComponent(arquivo.id) + "/download",
+        { credentials: "include" });
+    if (!resposta.ok) {
+        const corpo = await resposta.json().catch(() => ({}));
+        throw new Error(corpo.mensagem ||
+            "Não foi possível baixar o arquivo agora.");
+    }
+    const blob = await resposta.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = arquivo.nome_original || arquivo.titulo ||
+        "arquivo-clinico";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+function renderizarClinicoClube(dados) {
+    const caixa = document.getElementById("clinicoPetResultado");
+    if (!caixa) return;
+    caixa.replaceChildren();
+    const pet = dados.pet || {};
+    const petNome = pet.nome || "";
+
+    const tituloProntuarios = document.createElement("h3");
+    tituloProntuarios.textContent = "Prontuários";
+    caixa.appendChild(tituloProntuarios);
+    const prontuarios = dados.prontuarios || [];
+    if (!prontuarios.length) {
+        caixa.appendChild(mensagemAgendaClube(
+            "Nenhum prontuário ainda para este pet. Depois da " +
+            "consulta, o veterinário registra aqui."));
+    } else {
+        prontuarios.forEach(prontuario => {
+            const cartao = document.createElement("article");
+            cartao.className = "appointment-card clinico-card";
+            const titulo = document.createElement("h4");
+            titulo.textContent = "Consulta de " +
+                formatarDataHoraAgenda(prontuario.created_at);
+            cartao.appendChild(titulo);
+            // Observação interna nunca é exibida ao tutor.
+            [["Motivo", prontuario.motivo],
+             ["Observações do exame", prontuario.observacoes_exame],
+             ["Diagnóstico", prontuario.diagnostico],
+             ["Conduta", prontuario.conduta],
+             ["Retorno recomendado", prontuario.retorno_recomendado]]
+                .forEach(([rotulo, valor]) => {
+                    const linha = linhaClinicoClube(rotulo, valor);
+                    if (linha) cartao.appendChild(linha);
+                });
+            caixa.appendChild(cartao);
+        });
+    }
+
+    const tituloReceitas = document.createElement("h3");
+    tituloReceitas.textContent = "Receitas";
+    caixa.appendChild(tituloReceitas);
+    const receitas = dados.receitas || [];
+    if (!receitas.length) {
+        caixa.appendChild(mensagemAgendaClube(
+            "Nenhuma receita ainda para este pet."));
+    } else {
+        receitas.forEach(receita => {
+            const cartao = document.createElement("article");
+            cartao.className = "appointment-card clinico-card";
+            const titulo = document.createElement("h4");
+            titulo.textContent = "Receita de " +
+                formatarDataHoraAgenda(receita.created_at);
+            cartao.appendChild(titulo);
+            const lista = document.createElement("ol");
+            lista.className = "clinico-medicamentos";
+            (receita.itens || []).forEach(item => {
+                const linha = document.createElement("li");
+                linha.textContent = [item.medicamento, item.dose,
+                    item.frequencia, item.duracao, item.orientacoes]
+                    .filter(Boolean).join(" — ");
+                lista.appendChild(linha);
+            });
+            cartao.appendChild(lista);
+            const orientacoes = linhaClinicoClube(
+                "Orientações gerais", receita.orientacoes_gerais);
+            if (orientacoes) cartao.appendChild(orientacoes);
+            const imprimir = document.createElement("button");
+            imprimir.type = "button";
+            imprimir.className = "appointment-confirm-presence";
+            imprimir.textContent = "Imprimir ou baixar receita";
+            imprimir.addEventListener("click", () =>
+                imprimirReceitaClube(receita, petNome));
+            cartao.appendChild(imprimir);
+            caixa.appendChild(cartao);
+        });
+    }
+
+    const tituloArquivos = document.createElement("h3");
+    tituloArquivos.textContent = "Arquivos e exames";
+    caixa.appendChild(tituloArquivos);
+    const arquivos = dados.arquivos || [];
+    if (!arquivos.length) {
+        caixa.appendChild(mensagemAgendaClube(
+            "Nenhum arquivo ainda para este pet. Fotos de exame " +
+            "e PDFs enviados pelo veterinário aparecem aqui."));
+    } else {
+        arquivos.forEach(arquivo => {
+            const cartao = document.createElement("article");
+            cartao.className = "appointment-card clinico-card";
+            const titulo = document.createElement("h4");
+            titulo.textContent = arquivo.titulo ||
+                arquivo.nome_original || "Arquivo clínico";
+            cartao.appendChild(titulo);
+            const detalhes = [arquivo.nome_original, arquivo.mime_type,
+                arquivo.created_at
+                    ? formatarDataHoraAgenda(arquivo.created_at) : null]
+                .filter(Boolean).join(" · ");
+            if (detalhes) {
+                const linha = document.createElement("p");
+                linha.textContent = detalhes;
+                cartao.appendChild(linha);
+            }
+            const baixar = document.createElement("button");
+            baixar.type = "button";
+            baixar.className = "appointment-confirm-presence";
+            baixar.textContent = "Baixar arquivo";
+            baixar.addEventListener("click", async () => {
+                baixar.disabled = true;
+                try {
+                    await baixarArquivoClinicoClube(arquivo);
+                } catch (erro) {
+                    window.alert(erro.message);
+                } finally { baixar.disabled = false; }
+            });
+            cartao.appendChild(baixar);
+            caixa.appendChild(cartao);
+        });
+    }
+}
+
+const formularioClinicoClube = document.getElementById("clinicoPetForm");
+if (formularioClinicoClube) {
+    formularioClinicoClube.addEventListener("submit", async evento => {
+        evento.preventDefault();
+        const select = document.getElementById("clinicoPetSelect");
+        const caixa = document.getElementById("clinicoPetResultado");
+        const petId = select ? select.value : "";
+        if (!petId) {
+            if (caixa) {
+                caixa.replaceChildren(mensagemAgendaClube(
+                    "Escolha o pet para ver o prontuário, as " +
+                    "receitas e os arquivos dele."));
+            }
+            return;
+        }
+        const botao = document.getElementById("clinicoPetSubmit");
+        if (botao) botao.disabled = true;
+        if (caixa) {
+            caixa.replaceChildren(mensagemAgendaClube(
+                "Carregando prontuário, receitas e arquivos…"));
+        }
+        try {
+            const resposta = await fetch(
+                API_BASE_URL_CLUBE + "/api/clinico/pets/" +
+                    encodeURIComponent(petId),
+                { credentials: "include" });
+            const corpo = await resposta.json().catch(() => ({}));
+            if (resposta.status === 401) {
+                window.location.href = "../index.html";
+                return;
+            }
+            if (!resposta.ok) {
+                throw new Error(corpo.mensagem ||
+                    "Não foi possível carregar o prontuário agora.");
+            }
+            renderizarClinicoClube(corpo);
+        } catch (erro) {
+            if (caixa) {
+                caixa.replaceChildren(mensagemAgendaClube(
+                    "Não foi possível carregar agora: " + erro.message +
+                    " Isso não quer dizer que não haja prontuário.",
+                    true));
+            }
+        } finally {
+            if (botao) botao.disabled = false;
+        }
+    });
+}
 
 document.addEventListener("DOMContentLoaded", () => {
     carregarVeterinariosClube();

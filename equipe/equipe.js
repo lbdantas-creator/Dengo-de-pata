@@ -383,6 +383,7 @@
     const ROTULOS_PERFIL = {
         dono: 'Proprietário',
         funcionario: 'Funcionário',
+        veterinario: 'Veterinário',
         cliente: 'Cliente'
     };
 
@@ -391,6 +392,7 @@
     function paginaDaArea(papel) {
         if (papel === 'dono') return '../dono/dono.html';
         if (papel === 'funcionario') return '../funcionario/funcionario.html';
+        if (papel === 'veterinario') return '../veterinario/veterinario.html';
         return '../clube-dengo/clube-dengo.html';
     }
 
@@ -689,6 +691,14 @@
         return caixa;
     }
 
+    function linkHttpsEquipe(valor) {
+        if (!valor || typeof valor !== 'string') return null;
+        try {
+            const url = new URL(valor.trim());
+            return url.protocol === 'https:' ? url.href : null;
+        } catch (erro) { return null; }
+    }
+
     // ---------- Agenda ----------
 
     async function alterarStatusAgendamento(id, status) {
@@ -768,6 +778,116 @@
         if (agendamento.observacoes) {
             cartao.appendChild(criarElemento('p', null,
                 'Observações: ' + agendamento.observacoes));
+        }
+
+        // Presença e consentimento de lembretes (consulta):
+        // dono e funcionário veem; nada aqui é clínico.
+        if (agendamento.presenca_confirmada_em) {
+            cartao.appendChild(criarElemento('p', 'presenca-confirmada',
+                'Presença confirmada pelo tutor em ' +
+                formatarDataHora(agendamento.presenca_confirmada_em) +
+                (agendamento.presenca_confirmada_via
+                    ? ' (' + agendamento.presenca_confirmada_via + ')' : '') + '.'));
+        } else if (agendamento.modalidade_consulta &&
+            ['aguardando_confirmacao', 'confirmado'].includes(agendamento.status)) {
+            cartao.appendChild(criarElemento('p', 'ajuda',
+                'Presença ainda não confirmada pelo tutor.'));
+        }
+        if (agendamento.lembretes_whatsapp_consentidos !== undefined &&
+            agendamento.modalidade_consulta) {
+            cartao.appendChild(criarElemento('p', 'ajuda',
+                agendamento.lembretes_whatsapp_consentidos
+                    ? 'Tutor autorizou lembretes por WhatsApp desta consulta.'
+                    : 'Tutor não autorizou lembretes por WhatsApp desta consulta.'));
+        }
+        // Link da teleconsulta na Central: só o proprietário
+        // vê e altera; funcionário fica com presença e alertas.
+        if (agendamento.modalidade_consulta === 'teleconsulta' &&
+            areaEsperada === 'dono') {
+            const linkEfetivo = linkHttpsEquipe(
+                agendamento.link_teleconsulta_efetivo);
+            if (linkEfetivo) {
+                const linhaLink = criarElemento('p');
+                const entrar = criarElemento('a', 'botao secundario',
+                    'Entrar na teleconsulta');
+                entrar.href = linkEfetivo;
+                entrar.target = '_blank';
+                entrar.rel = 'noopener noreferrer';
+                linhaLink.appendChild(entrar);
+                cartao.appendChild(linhaLink);
+                cartao.appendChild(criarElemento('p', 'ajuda',
+                    agendamento.link_teleconsulta
+                        ? 'Link próprio desta consulta.'
+                        : 'Usando o link padrão do veterinário.'));
+            } else {
+                cartao.appendChild(criarElemento('p', 'ajuda',
+                    'Teleconsulta sem link ainda: o tutor não ' +
+                    'consegue entrar até cadastrarem um link.'));
+            }
+            // Link da consulta: só o proprietário altera
+            // (PATCH /api/admin/agendamentos/:id/link-teleconsulta).
+            if (areaEsperada === 'dono') {
+                const formLink = criarElemento('form', 'form-link-consulta');
+                const rotuloLink = criarElemento('label', null,
+                    'Link desta teleconsulta (https)');
+                const campoLink = document.createElement('input');
+                campoLink.type = 'url';
+                campoLink.inputMode = 'url';
+                campoLink.maxLength = 500;
+                campoLink.placeholder = 'https://…';
+                campoLink.value = agendamento.link_teleconsulta || '';
+                campoLink.setAttribute('aria-label',
+                    'Link desta teleconsulta');
+                rotuloLink.appendChild(campoLink);
+                const salvarLink = criarElemento(
+                    'button', 'botao secundario', 'Salvar link');
+                salvarLink.type = 'submit';
+                const removerLink = criarElemento(
+                    'button', 'botao secundario', 'Remover link');
+                removerLink.type = 'button';
+                removerLink.disabled = !agendamento.link_teleconsulta;
+                formLink.append(rotuloLink, salvarLink, removerLink);
+                const enviarLink = async valorLink => {
+                    salvarLink.disabled = true;
+                    removerLink.disabled = true;
+                    try {
+                        await chamarApi('/api/admin/agendamentos/' +
+                            encodeURIComponent(agendamento.id) +
+                            '/link-teleconsulta', {
+                            method: 'PATCH',
+                            body: JSON.stringify({
+                                link_teleconsulta: valorLink
+                            })
+                        });
+                        mostrarMensagem(valorLink
+                            ? 'Link da teleconsulta salvo.'
+                            : 'Link próprio removido; vale o link ' +
+                              'padrão do veterinário, se houver.',
+                            'sucesso');
+                        await carregarAgenda();
+                    } catch (erro) {
+                        mostrarMensagem(erro.message, 'erro');
+                        salvarLink.disabled = false;
+                        removerLink.disabled =
+                            !agendamento.link_teleconsulta;
+                    }
+                };
+                formLink.addEventListener('submit', evento => {
+                    evento.preventDefault();
+                    const valorLink = campoLink.value.trim();
+                    if (!linkHttpsEquipe(valorLink)) {
+                        mostrarMensagem(
+                            'Informe um link https válido, ou use ' +
+                            'Remover link.', 'erro');
+                        campoLink.focus();
+                        return;
+                    }
+                    enviarLink(valorLink);
+                });
+                removerLink.addEventListener('click', () =>
+                    enviarLink(null));
+                cartao.appendChild(formLink);
+            }
         }
 
         // Ações conforme a situação atual.
@@ -2274,6 +2394,23 @@
             'Modalidade: ' + rotuloModalidadeEquipe(veterinario)));
         cartao.appendChild(criarElemento('p', null,
             'Horários: ' + resumoHorariosEquipe(veterinario)));
+        if (veterinario.crmv) {
+            cartao.appendChild(criarElemento('p', null,
+                'CRMV: ' + veterinario.crmv));
+        }
+        if (areaEsperada === 'dono') {
+            // WhatsApp, link padrão e acesso: só o proprietário
+            // recebe esses campos da API e só ele os vê aqui.
+            cartao.appendChild(criarElemento('p', null,
+                'WhatsApp do veterinário: ' +
+                (veterinario.whatsapp ||
+                    'não cadastrado (necessário para criar o acesso)')));
+            cartao.appendChild(criarElemento('p', null,
+                'Link padrão da teleconsulta: ' +
+                (veterinario.link_teleconsulta_padrao ||
+                    'nenhum cadastrado')));
+            cartao.appendChild(montarAcessoVeterinario(veterinario));
+        }
         if (areaEsperada !== 'dono') {
             cartao.appendChild(criarElemento('p', 'ajuda',
                 'Somente o proprietário pode alterar'));
@@ -2377,6 +2514,10 @@
                         modalidade:
                             modalidadeVeterinarioEquipe(veterinario),
                         horarios: gradeHorariosEquipe(veterinario),
+                        whatsapp: veterinario.whatsapp || null,
+                        crmv: veterinario.crmv || null,
+                        link_teleconsulta_padrao:
+                            veterinario.link_teleconsulta_padrao || null,
                         ativo: true,
                         ordem: veterinario.ordem
                     })
@@ -2532,6 +2673,12 @@
             centavosParaInput(veterinario.valor_consulta_centavos);
         document.getElementById('veterinario-ativo').checked =
             veterinario.ativo !== false;
+        document.getElementById('veterinario-whatsapp').value =
+            veterinario.whatsapp || '';
+        document.getElementById('veterinario-crmv').value =
+            veterinario.crmv || '';
+        document.getElementById('veterinario-link-padrao').value =
+            veterinario.link_teleconsulta_padrao || '';
         definirModalidadeVeterinario(
             modalidadeVeterinarioEquipe(veterinario));
         preencherGradeHorariosVeterinario(veterinario.horarios || {});
@@ -2582,6 +2729,15 @@
                 return;
             }
 
+            const linkPadrao = document
+                .getElementById('veterinario-link-padrao').value.trim();
+            if (linkPadrao && !linkHttpsEquipe(linkPadrao)) {
+                retorno.textContent =
+                    'O link padrão da teleconsulta precisa ser ' +
+                    'um endereço https válido.';
+                document.getElementById('veterinario-link-padrao').focus();
+                return;
+            }
             const id = document.getElementById('veterinario-id').value;
             const existente = veterinariosCache.find(veterinario =>
                 String(veterinario.id) === String(id));
@@ -2593,6 +2749,11 @@
                 valor_consulta_centavos: valorCentavos,
                 modalidade: lerModalidadeVeterinario(),
                 horarios: coletarGradeHorariosVeterinario(),
+                whatsapp: document.getElementById('veterinario-whatsapp')
+                    .value.trim() || null,
+                crmv: document.getElementById('veterinario-crmv')
+                    .value.trim() || null,
+                link_teleconsulta_padrao: linkPadrao || null,
                 ativo: document.getElementById('veterinario-ativo').checked
             };
             if (existente && existente.ordem !== null &&
@@ -2624,6 +2785,353 @@
                 botaoSalvar.disabled = false;
                 botaoSalvar.textContent = 'Salvar veterinário';
             }
+        });
+    }
+
+    // ---------- Acesso do veterinário (só dono) ----------
+    // POST /api/admin/veterinarios/:id/acesso {email, senha, whatsapp?}
+    // PATCH .../acesso {ativo} · POST .../acesso/redefinir-senha {senha}
+    // A situação vem em veterinario.acesso (dono); aceitamos
+    // também campos planos, sem inventar estado quando a API
+    // não informa.
+    function infoAcessoVeterinario(veterinario) {
+        const acesso = veterinario.acesso;
+        if (acesso && typeof acesso === 'object') {
+            return {
+                existe: true,
+                ativo: acesso.ativo !== false,
+                email: acesso.email || null
+            };
+        }
+        if (typeof acesso === 'boolean') {
+            return { existe: acesso, ativo: acesso, email: null };
+        }
+        if (veterinario.tem_acesso !== undefined ||
+            veterinario.acesso_ativo !== undefined ||
+            veterinario.acesso_email) {
+            return {
+                existe: Boolean(veterinario.tem_acesso ||
+                    veterinario.acesso_ativo || veterinario.acesso_email),
+                ativo: veterinario.acesso_ativo !== false,
+                email: veterinario.acesso_email || null
+            };
+        }
+        return null; // API não informou
+    }
+
+    function montarAcessoVeterinario(veterinario) {
+        const caixa = criarElemento('div', 'acesso-veterinario');
+        const info = infoAcessoVeterinario(veterinario);
+        const nome = nomeExibicao(veterinario.nome) || 'veterinário';
+        caixa.appendChild(criarElemento('p', null,
+            'Acesso à Área do veterinário: ' +
+            (info === null
+                ? 'situação não informada pela API.'
+                : !info.existe
+                    ? 'ainda não criado.'
+                    : (info.ativo ? 'ativo' : 'desativado') +
+                      (info.email ? ' (' + info.email + ')' : '') + '.')));
+        const retorno = criarElemento('p', 'servico-retorno');
+        retorno.setAttribute('aria-live', 'polite');
+
+        if (!info || !info.existe) {
+            const form = criarElemento('form', 'grade-form caixa-form');
+            form.appendChild(criarElemento('h4', 'inteiro',
+                'Criar acesso de ' + nome));
+            const rotuloEmail = criarElemento('label', null, 'E-mail de acesso *');
+            const campoEmail = document.createElement('input');
+            campoEmail.type = 'email'; campoEmail.required = true;
+            campoEmail.maxLength = 254; campoEmail.autocomplete = 'off';
+            campoEmail.placeholder = 'veterinario@exemplo.com';
+            rotuloEmail.appendChild(campoEmail);
+            const rotuloSenha = criarElemento('label', null, 'Senha inicial *');
+            const campoSenha = document.createElement('input');
+            campoSenha.type = 'password'; campoSenha.required = true;
+            campoSenha.minLength = 8; campoSenha.maxLength = 72;
+            campoSenha.autocomplete = 'new-password';
+            rotuloSenha.appendChild(campoSenha);
+            const rotuloWhats = criarElemento('label', null,
+                'WhatsApp (se diferente do cadastro)');
+            const campoWhats = document.createElement('input');
+            campoWhats.type = 'tel'; campoWhats.inputMode = 'tel';
+            campoWhats.maxLength = 24;
+            campoWhats.placeholder = veterinario.whatsapp || 'DDD + número';
+            rotuloWhats.appendChild(campoWhats);
+            const ajuda = criarElemento('p', 'ajuda inteiro',
+                'O acesso usa o nome do cadastro e já nasce com ' +
+                'e-mail verificado. Entregue a senha inicial ' +
+                'direto ao veterinário; ela não fica guardada aqui.');
+            const acoes = criarElemento('div', 'inteiro acoes-form');
+            const criarBotao = criarElemento('button', 'botao', 'Criar acesso');
+            criarBotao.type = 'submit';
+            acoes.appendChild(criarBotao);
+            form.append(rotuloEmail, rotuloSenha, rotuloWhats, ajuda, acoes);
+            form.addEventListener('submit', async evento => {
+                evento.preventDefault();
+                retorno.textContent = '';
+                const email = campoEmail.value.trim();
+                const senha = campoSenha.value;
+                const whatsapp = campoWhats.value.trim() ||
+                    veterinario.whatsapp || '';
+                if (!email || senha.length < 8) {
+                    retorno.textContent =
+                        'Informe o e-mail e uma senha inicial com ' +
+                        'pelo menos 8 caracteres.';
+                    return;
+                }
+                if (!whatsapp) {
+                    retorno.textContent =
+                        'Cadastre o WhatsApp do veterinário (no ' +
+                        'formulário acima ou neste campo) para ' +
+                        'criar o acesso.';
+                    campoWhats.focus();
+                    return;
+                }
+                criarBotao.disabled = true;
+                try {
+                    await chamarApi('/api/admin/veterinarios/' +
+                        encodeURIComponent(veterinario.id) + '/acesso', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                            email, senha,
+                            ...(campoWhats.value.trim()
+                                ? { whatsapp: campoWhats.value.trim() } : {})
+                        })
+                    });
+                    mostrarMensagem('Acesso de ' + nome + ' criado.', 'sucesso');
+                    await carregarVeterinariosAdmin();
+                } catch (erro) {
+                    retorno.textContent = 'Não foi possível criar: ' + erro.message;
+                } finally { criarBotao.disabled = false; }
+            });
+            caixa.appendChild(form);
+        } else {
+            const acoes = criarElemento('div', 'acoes');
+            const alternar = criarElemento('button',
+                info.ativo ? 'botao perigo' : 'botao secundario',
+                info.ativo ? 'Desativar acesso' : 'Reativar acesso');
+            alternar.type = 'button';
+            alternar.addEventListener('click', async () => {
+                const acao = info.ativo ? 'Desativar' : 'Reativar';
+                if (!window.confirm(acao + ' o acesso de ' + nome + '?' +
+                    (info.ativo
+                        ? ' As sessões abertas dele serão encerradas.'
+                        : ''))) return;
+                alternar.disabled = true;
+                try {
+                    await chamarApi('/api/admin/veterinarios/' +
+                        encodeURIComponent(veterinario.id) + '/acesso', {
+                        method: 'PATCH',
+                        body: JSON.stringify({ ativo: !info.ativo })
+                    });
+                    mostrarMensagem('Acesso de ' + nome + ' ' +
+                        (info.ativo ? 'desativado.' : 'reativado.'), 'sucesso');
+                    await carregarVeterinariosAdmin();
+                } catch (erro) {
+                    retorno.textContent = 'Não foi possível: ' + erro.message;
+                    alternar.disabled = false;
+                }
+            });
+            acoes.appendChild(alternar);
+            caixa.appendChild(acoes);
+
+            const formSenha = criarElemento('form', 'grade-form caixa-form');
+            formSenha.appendChild(criarElemento('h4', 'inteiro',
+                'Redefinir senha de ' + nome));
+            const rotuloNova = criarElemento('label', null, 'Nova senha *');
+            const campoNova = document.createElement('input');
+            campoNova.type = 'password'; campoNova.required = true;
+            campoNova.minLength = 8; campoNova.maxLength = 72;
+            campoNova.autocomplete = 'new-password';
+            rotuloNova.appendChild(campoNova);
+            const ajudaSenha = criarElemento('p', 'ajuda inteiro',
+                'Redefinir encerra as sessões abertas do ' +
+                'veterinário. Entregue a nova senha direto a ele.');
+            const acoesSenha = criarElemento('div', 'inteiro acoes-form');
+            const botaoSenha = criarElemento(
+                'button', 'botao secundario', 'Redefinir senha');
+            botaoSenha.type = 'submit';
+            acoesSenha.appendChild(botaoSenha);
+            formSenha.append(rotuloNova, ajudaSenha, acoesSenha);
+            formSenha.addEventListener('submit', async evento => {
+                evento.preventDefault();
+                retorno.textContent = '';
+                if (campoNova.value.length < 8) {
+                    retorno.textContent =
+                        'A nova senha precisa de pelo menos 8 caracteres.';
+                    campoNova.focus();
+                    return;
+                }
+                botaoSenha.disabled = true;
+                try {
+                    await chamarApi('/api/admin/veterinarios/' +
+                        encodeURIComponent(veterinario.id) +
+                        '/acesso/redefinir-senha', {
+                        method: 'POST',
+                        body: JSON.stringify({ senha: campoNova.value })
+                    });
+                    campoNova.value = '';
+                    mostrarMensagem('Senha de ' + nome + ' redefinida.', 'sucesso');
+                } catch (erro) {
+                    retorno.textContent = 'Não foi possível redefinir: ' + erro.message;
+                } finally { botaoSenha.disabled = false; }
+            });
+            caixa.appendChild(formSenha);
+        }
+        caixa.appendChild(retorno);
+        return caixa;
+    }
+
+    // ---------- Alertas da equipe e WhatsApp oficial ----------
+    // GET /api/admin/alertas · PATCH /api/admin/alertas/:id/lida
+    // GET /api/admin/whatsapp/status — dono vê configuração e
+    // fila completa (números mascarados); funcionário vê só o
+    // resumo, sem nomes de variáveis nem últimas mensagens.
+    async function carregarAlertasAdmin() {
+        const lista = document.getElementById('lista-alertas-admin');
+        if (!lista) return;
+        estadoVazio(lista, 'Carregando alertas…');
+        try {
+            const resultado = await chamarApi('/api/admin/alertas',
+                { method: 'GET' });
+            const alertas = resultado.alertas || [];
+            if (!alertas.length) {
+                estadoVazio(lista,
+                    'Nenhum alerta por aqui. Quando um tutor ' +
+                    'confirmar presença, o aviso aparece nesta lista.');
+                return;
+            }
+            lista.replaceChildren(...alertas.map(alerta => {
+                const cartao = criarElemento('article',
+                    'item' + (alerta.lida ? '' : ' nao-lida'));
+                cartao.appendChild(criarElemento('h4', null,
+                    alerta.titulo || 'Alerta'));
+                if (alerta.mensagem) {
+                    cartao.appendChild(criarElemento('p', null, alerta.mensagem));
+                }
+                cartao.appendChild(criarElemento('p', 'ajuda',
+                    [alerta.created_at ? formatarDataHora(alerta.created_at) : '',
+                     alerta.lida ? 'Lido' : 'Novo']
+                        .filter(Boolean).join(' · ')));
+                if (!alerta.lida) {
+                    const acoes = criarElemento('div', 'acoes');
+                    const marcar = criarElemento(
+                        'button', 'botao secundario', 'Marcar como lido');
+                    marcar.type = 'button';
+                    marcar.addEventListener('click', async () => {
+                        marcar.disabled = true;
+                        try {
+                            await chamarApi('/api/admin/alertas/' +
+                                encodeURIComponent(alerta.id) + '/lida',
+                                { method: 'PATCH' });
+                            await carregarAlertasAdmin();
+                        } catch (erro) {
+                            mostrarMensagem(erro.message, 'erro');
+                            marcar.disabled = false;
+                        }
+                    });
+                    acoes.appendChild(marcar);
+                    cartao.appendChild(acoes);
+                }
+                return cartao;
+            }));
+        } catch (erro) {
+            estadoVazio(lista,
+                'Não foi possível carregar os alertas: ' + erro.message);
+        }
+    }
+
+    const ROTULOS_STATUS_WHATSAPP = {
+        pendente: 'Pendente', enviado: 'Enviado', entregue: 'Entregue',
+        lido: 'Lido', falha: 'Falha no envio',
+        nao_enviado_configuracao: 'Não enviado — WhatsApp oficial ainda não configurado',
+        nao_enviado_atrasado: 'Não enviado — passou da janela do lembrete',
+        nao_enviado_mesmo_numero: 'Não enviado — número igual ao remetente',
+        nao_enviado_sem_consentimento: 'Não enviado — tutor não autorizou',
+        nao_enviado_sem_numero: 'Não enviado — sem número cadastrado'
+    };
+
+    async function carregarStatusWhatsappAdmin() {
+        const caixa = document.getElementById('status-whatsapp-admin');
+        if (!caixa) return;
+        estadoVazio(caixa, areaEsperada === 'dono'
+            ? 'Carregando situação do WhatsApp…'
+            : 'Carregando resumo dos lembretes…');
+        try {
+            const status = await chamarApi('/api/admin/whatsapp/status',
+                { method: 'GET' });
+            caixa.replaceChildren();
+            const fila = status.fila || {};
+            caixa.appendChild(criarElemento('p', null,
+                status.configurado
+                    ? 'WhatsApp oficial configurado: os lembretes ' +
+                      'autorizados são enviados pela fila abaixo.'
+                    : 'WhatsApp oficial ainda não configurado: ' +
+                      'nenhum lembrete é enviado por enquanto e a ' +
+                      'fila registra o motivo, sem fingir envio.'));
+            caixa.appendChild(criarElemento('p', null,
+                'Fila de lembretes: ' +
+                (fila.pendentes ?? 0) + ' pendente(s) · ' +
+                (fila.falhas ?? 0) + ' falha(s) · ' +
+                (fila.nao_enviados ?? 0) + ' não enviado(s).'));
+            if (areaEsperada !== 'dono') {
+                caixa.appendChild(criarElemento('p', 'ajuda',
+                    'Resumo para a equipe. A configuração completa ' +
+                    'fica só com o proprietário.'));
+                return;
+            }
+            const faltando = Array.isArray(status.faltando)
+                ? status.faltando : [];
+            if (!status.configurado && faltando.length) {
+                caixa.appendChild(criarElemento('p', null,
+                    'Ainda falta configurar no servidor: ' +
+                    faltando.join(', ') + '.'));
+            }
+            const ultimas = Array.isArray(status.ultimas_mensagens)
+                ? status.ultimas_mensagens : [];
+            if (ultimas.length) {
+                caixa.appendChild(criarElemento('h4', null, 'Últimas mensagens'));
+                const lista = criarElemento('div', 'lista');
+                ultimas.forEach(mensagem => {
+                    const cartao = criarElemento('article', 'item');
+                    cartao.appendChild(criarElemento('p', null,
+                        (ROTULOS_STATUS_WHATSAPP[mensagem.status] ||
+                            mensagem.status || 'Mensagem') +
+                        (mensagem.tipo ? ' · ' + mensagem.tipo : '') +
+                        (mensagem.destinatario_mascarado ||
+                            mensagem.numero_mascarado
+                            ? ' · ' + (mensagem.destinatario_mascarado ||
+                                mensagem.numero_mascarado) : '')));
+                    const detalhes = [
+                        mensagem.created_at
+                            ? formatarDataHora(mensagem.created_at) : '',
+                        mensagem.erro ? 'Motivo: ' + mensagem.erro : '',
+                        mensagem.tentativas !== undefined
+                            ? mensagem.tentativas + ' tentativa(s)' : ''
+                    ].filter(Boolean).join(' · ');
+                    if (detalhes) {
+                        cartao.appendChild(criarElemento('p', 'ajuda', detalhes));
+                    }
+                    lista.appendChild(cartao);
+                });
+                caixa.appendChild(lista);
+            } else {
+                caixa.appendChild(criarElemento('p', 'ajuda',
+                    'Nenhuma mensagem na fila ainda.'));
+            }
+        } catch (erro) {
+            estadoVazio(caixa,
+                'Não foi possível carregar a situação do WhatsApp: ' +
+                erro.message);
+        }
+    }
+
+    const botaoAtualizarAlertasWhatsapp = document.getElementById(
+        'botao-atualizar-alertas-whatsapp');
+    if (botaoAtualizarAlertasWhatsapp) {
+        botaoAtualizarAlertasWhatsapp.addEventListener('click', () => {
+            carregarAlertasAdmin();
+            carregarStatusWhatsappAdmin();
         });
     }
 
@@ -3031,6 +3539,8 @@
         carregarServicosAdmin();
         carregarVeterinariosAdmin();
         carregarAgendamentosHoje();
+        carregarAlertasAdmin();
+        carregarStatusWhatsappAdmin();
         if (areaEsperada === 'dono') {
             carregarResumo();
             carregarClientes();

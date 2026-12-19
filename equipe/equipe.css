@@ -1178,3 +1178,10 @@ body[data-area="funcionario"] .selo-perfil {
     }
     .paginacao button { flex: 1; }
 }
+
+/* Alertas, presença, link da consulta e acesso do veterinário */
+.presenca-confirmada { color: var(--color-green); font-weight: 700; }
+.item.nao-lida { border-color: var(--color-accent); }
+.form-link-consulta { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; margin-top: 10px; align-items: end; }
+.acesso-veterinario { margin-top: 10px; }
+@media (max-width: 900px) { .form-link-consulta { grid-template-columns: minmax(0, 1fr); } }

@@ -141,6 +141,24 @@
                     <nav class="paginacao" id="paginacao-agendamentos" aria-label="Páginas de agendamentos"></nav>
                 </section>
 
+                <section class="cartao" id="bloco-alertas-whatsapp">
+                    <div class="titulo-linha">
+                        <div>
+                            <h3>Alertas e WhatsApp oficial</h3>
+                            <p>Presença confirmada pelos tutores e situação real dos lembretes: sem configuração completa, nada é enviado e a fila mostra o motivo, sem fingir envio.</p>
+                        </div>
+                        <button type="button" class="botao secundario" id="botao-atualizar-alertas-whatsapp">Atualizar alertas e status</button>
+                    </div>
+                    <h4>Alertas da equipe</h4>
+                    <div class="lista" id="lista-alertas-admin" aria-live="polite">
+                        <p class="estado">Carregando alertas…</p>
+                    </div>
+                    <h4>Situação do WhatsApp oficial</h4>
+                    <div id="status-whatsapp-admin" aria-live="polite">
+                        <p class="estado">Carregando situação do WhatsApp…</p>
+                    </div>
+                </section>
+
                 <aside class="dica">
                     <strong>Agendamentos da loja</strong>
                     <p>A equipe confirma a disponibilidade nesta central. Se precisar falar com o tutor, use o WhatsApp informado no agendamento.</p>
@@ -368,7 +386,7 @@
                         <div class="titulo-linha">
                             <div>
                                 <h3>Veterinários</h3>
-                                <p>Cadastre os veterinários da loja com nome, especialidade, valor da consulta, modalidade e horários de atendimento. Ao agendar uma consulta, o cliente vê e escolhe o veterinário, e o valor cobrado é o dele.</p>
+                                <p>Cadastre os veterinários da loja com nome, especialidade, valor da consulta, modalidade e horários de atendimento. Ao agendar uma consulta, o cliente vê e escolhe o veterinário, e o valor cobrado é o dele. No cartão de cada veterinário você cria, desativa, reativa e redefine a senha do acesso dele à Área do veterinário.</p>
                             </div>
                             <button type="button" class="botao" id="botao-novo-veterinario"><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 5v14"/><path d="M5 12h14"/></svg> Novo veterinário</button>
                         </div>
@@ -387,6 +405,17 @@
                             </label>
                             <label for="veterinario-valor">Valor da consulta (R$) *
                                 <input id="veterinario-valor" type="text" inputmode="decimal" placeholder="Ex.: 150,00" required>
+                            </label>
+                            <label for="veterinario-whatsapp">WhatsApp do veterinário
+                                <input id="veterinario-whatsapp" type="tel" inputmode="tel" maxlength="24" placeholder="DDD + número" autocomplete="off">
+                                <small class="ajuda">Obrigatório para criar o acesso e para os avisos de presença. Não aparece para o cliente nem para funcionários.</small>
+                            </label>
+                            <label for="veterinario-crmv">CRMV (opcional)
+                                <input id="veterinario-crmv" maxlength="40" placeholder="Ex.: CRMV-BA 0000" autocomplete="off">
+                            </label>
+                            <label for="veterinario-link-padrao">Link padrão da teleconsulta
+                                <input id="veterinario-link-padrao" type="url" inputmode="url" maxlength="500" placeholder="https://…" autocomplete="off">
+                                <small class="ajuda">Usado quando a consulta não tem link próprio. Só endereço https. O veterinário também pode ajustar na área dele.</small>
                             </label>
                             <fieldset class="inteiro modalidade-veterinario">
                                 <legend>Como o profissional atende *</legend>
