@@ -116,8 +116,33 @@ CREATE TABLE IF NOT EXISTS customers (
     email_verificado_em TIMESTAMPTZ,
     -- Exclusão LGPD (migração 015): carimbado quando a conta é
     -- anonimizada. Conta anonimizada não entra mais e some das
-    -- listas da equipe.
+    -- listas da equipe. Excluir funcionário (migração 017) usa
+    -- o mesmo carimbo, apagando os campos pessoais abaixo.
     anonimizado_em TIMESTAMPTZ,
+    -- Cadastro completo do funcionário (migração 017), tudo
+    -- opcional e só visível para a dona: foto (data URL
+    -- validada na API), cargo, nascimento, início, endereço,
+    -- contato de emergência e observações internas da dona.
+    foto_url      TEXT,
+    cargo         VARCHAR(80),
+    data_nascimento DATE,
+    data_inicio   DATE,
+    endereco_cep  VARCHAR(8)
+        CONSTRAINT customers_endereco_cep_check
+        CHECK (endereco_cep IS NULL
+               OR endereco_cep ~ '^[0-9]{8}$'),
+    endereco_rua  VARCHAR(160),
+    endereco_numero VARCHAR(20),
+    endereco_complemento VARCHAR(80),
+    endereco_bairro VARCHAR(80),
+    endereco_cidade VARCHAR(80),
+    endereco_uf   CHAR(2)
+        CONSTRAINT customers_endereco_uf_check
+        CHECK (endereco_uf IS NULL
+               OR endereco_uf ~ '^[A-Z]{2}$'),
+    contato_emergencia_nome VARCHAR(100),
+    contato_emergencia_telefone VARCHAR(30),
+    observacoes_internas VARCHAR(1000),
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
     -- CPFs nulos não conflitam entre si no PostgreSQL. No cadastro
@@ -335,6 +360,10 @@ CREATE TABLE IF NOT EXISTS appointments (
     -- cadastrado pela dona na Central (validado na API contra a
     -- tabela services, só ativos). Sem CHECK de lista fechada.
     servico     VARCHAR(120) NOT NULL,
+    -- Vínculo com o serviço agendado (migração 017). O nome
+    -- acima e o valor abaixo são a foto do agendamento: excluir
+    -- ou inativar o serviço não muda o histórico.
+    servico_id  BIGINT,
     data_hora   TIMESTAMPTZ NOT NULL,
     status      VARCHAR(30) NOT NULL DEFAULT 'aguardando_confirmacao'
         CHECK (status IN (
@@ -409,6 +438,9 @@ CREATE INDEX IF NOT EXISTS appointments_status_idx
 CREATE INDEX IF NOT EXISTS appointments_veterinario_id_idx
     ON appointments (veterinario_id);
 
+CREATE INDEX IF NOT EXISTS appointments_servico_id_idx
+    ON appointments (servico_id);
+
 -- ==========================================================
 -- Produtos da loja
 -- ==========================================================
@@ -441,6 +473,19 @@ CREATE TABLE IF NOT EXISTS products (
     -- Quantidade em estoque DESTA variação.
     estoque        INTEGER NOT NULL DEFAULT 0 CHECK (estoque >= 0),
     publicado      BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Peso/dimensões de envio (migração 017), opcionais no
+    -- cadastro e necessários para cotar PAC/SEDEX.
+    peso_g         INTEGER,
+    altura_cm      INTEGER,
+    largura_cm     INTEGER,
+    comprimento_cm INTEGER,
+    CONSTRAINT products_medidas_envio_check CHECK (
+        (peso_g IS NULL OR peso_g BETWEEN 1 AND 30000)
+        AND (altura_cm IS NULL OR altura_cm BETWEEN 1 AND 105)
+        AND (largura_cm IS NULL OR largura_cm BETWEEN 1 AND 105)
+        AND (comprimento_cm IS NULL
+             OR comprimento_cm BETWEEN 1 AND 105)
+    ),
     created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
@@ -507,6 +552,36 @@ CREATE TABLE IF NOT EXISTS orders (
     endereco_complemento  VARCHAR(80),
     endereco_bairro       VARCHAR(80),
     endereco_cidade       VARCHAR(80),
+    -- Envio nacional (migração 017): método, snapshot da
+    -- cotação recalculada no fechamento, rastreio informado
+    -- pela equipe e endereço de envio completo.
+    metodo_envio          VARCHAR(30)
+        CONSTRAINT orders_metodo_envio_check
+        CHECK (metodo_envio IS NULL OR metodo_envio IN (
+            'retirada', 'entrega_local',
+            'correios_pac', 'correios_sedex'
+        )),
+    provedor_envio        VARCHAR(30),
+    transportadora        VARCHAR(60),
+    servico_envio         VARCHAR(30),
+    frete_prazo_dias_uteis INTEGER,
+    frete_data_prevista   DATE,
+    cep_origem_envio      VARCHAR(8),
+    peso_envio_g          INTEGER,
+    altura_envio_cm       INTEGER,
+    largura_envio_cm      INTEGER,
+    comprimento_envio_cm  INTEGER,
+    codigo_rastreio       VARCHAR(30),
+    status_envio          VARCHAR(30)
+        CONSTRAINT orders_status_envio_check
+        CHECK (status_envio IS NULL OR status_envio IN (
+            'aguardando_postagem', 'postado', 'em_transito',
+            'saiu_para_entrega', 'entregue', 'devolvido',
+            'extraviado'
+        )),
+    endereco_destinatario VARCHAR(100),
+    endereco_uf           CHAR(2),
+    endereco_referencia   VARCHAR(120),
     observacoes           VARCHAR(500),
     -- TRUE depois que a confirmação baixou o estoque; volta a FALSE se
     -- o cancelamento devolver. É a trava contra baixar/devolver duas
@@ -674,6 +749,27 @@ CREATE INDEX IF NOT EXISTS delivery_zones_prefixo_idx
 -- servidor. Frete é preço: só o dono altera.
 CREATE TABLE IF NOT EXISTS store_settings (
     id                    INTEGER PRIMARY KEY CHECK (id = 1),
+    -- Identidade da loja (migração 017): nome exibido no site e
+    -- foto/logo (data URL validada na API; NULL = desenho
+    -- padrão). Editados só pela dona na Central.
+    nome_loja             VARCHAR(80) NOT NULL DEFAULT 'Dengo de Pata',
+    logo_url              TEXT,
+    -- Frete nacional (migração 017): Frenet principal, CEP de
+    -- origem configurável pela dona (nasce vazio).
+    correios_ativo        BOOLEAN NOT NULL DEFAULT FALSE,
+    correios_cep_origem   VARCHAR(8)
+        CONSTRAINT store_settings_correios_cep_origem_check
+        CHECK (correios_cep_origem IS NULL
+               OR correios_cep_origem ~ '^[0-9]{8}$'),
+    correios_dias_preparo INTEGER NOT NULL DEFAULT 1,
+    correios_taxa_embalagem_centavos INTEGER NOT NULL DEFAULT 0,
+    provedor_frete_nacional VARCHAR(30) NOT NULL DEFAULT 'frenet'
+        CONSTRAINT store_settings_provedor_frete_check
+        CHECK (provedor_frete_nacional IN
+               ('frenet', 'correios_direto')),
+    CONSTRAINT store_settings_correios_preparo_check
+        CHECK (correios_dias_preparo BETWEEN 0 AND 30
+               AND correios_taxa_embalagem_centavos >= 0),
     retirada_ativa        BOOLEAN NOT NULL DEFAULT TRUE,
     retirada_orientacao   VARCHAR(500),
     -- Só dígitos, com DDI. Valor informado pela dona.
@@ -748,11 +844,19 @@ CREATE TABLE IF NOT EXISTS services (
     -- (JPEG/PNG/WebP em base64), validada na API. NULL = sem foto;
     -- o seed abaixo não traz foto fictícia.
     imagem_url              TEXT,
+    -- Exclusão lógica (migração 017): carimbado, o serviço some
+    -- da Central, da vitrine e do agendamento, sem apagar o
+    -- histórico. NULL = vigente (ativo ou inativo).
+    excluido_em             TIMESTAMPTZ,
     created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-
-    CONSTRAINT services_nome_unique UNIQUE (nome)
+    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Nome único só entre os não excluídos: o nome de um serviço
+-- excluído pode ser reutilizado num cadastro novo.
+CREATE UNIQUE INDEX IF NOT EXISTS services_nome_nao_excluido_unique
+    ON services (nome)
+    WHERE excluido_em IS NULL;
 
 -- Acelera a vitrine pública (ativos, na ordem de exibição).
 CREATE INDEX IF NOT EXISTS services_ativo_ordem_idx
@@ -794,7 +898,23 @@ VALUES
     ('Adestramento',
      'Sessão de adestramento com treinador.',
      'caes_e_gatos', 'sessao', NULL, NULL, NULL, 10000, FALSE, 60, 9)
-ON CONFLICT (nome) DO NOTHING;
+ON CONFLICT (nome) WHERE excluido_em IS NULL DO NOTHING;
+
+-- Vínculo do agendamento com o serviço (migração 017); entra
+-- aqui porque services só existe depois de appointments neste
+-- arquivo.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'appointments_servico_id_fkey'
+    ) THEN
+        ALTER TABLE appointments
+            ADD CONSTRAINT appointments_servico_id_fkey
+            FOREIGN KEY (servico_id)
+            REFERENCES services (id) ON DELETE SET NULL;
+    END IF;
+END $$;
 
 -- ==========================================================
 -- Notificações do cliente (área do coração)

@@ -14,6 +14,13 @@
 // Nesta fase a foto é um caminho/URL (imagem_url). O upload de arquivo
 // entra depois, quando as imagens dos produtos forem enviadas.
 //
+// Peso e dimensões de envio (peso_g, altura_cm, largura_cm,
+// comprimento_cm, migração 017) são opcionais no cadastro e
+// necessários para cotar o frete nacional PAC/SEDEX: produto
+// sem esses dados não cota (erro claro, sem chute). Funcionário
+// edita esses dados como os demais dados do produto; preço e
+// publicação continuam só da dona.
+//
 // Modelo da "Central do lojista" (protótipo da dona): cada linha de
 // produto pode representar uma variação — por exemplo, a mesma ração em
 // 1kg e em 3kg são duas linhas, cada uma com seu tamanho_volume e seu
@@ -35,6 +42,7 @@ const { registrarAuditoria } = require('../utils/auditoria');
 const COLUNAS_PRODUTO = `
     id, nome, marca, categoria, para, tamanho_volume, descricao,
     preco_centavos, imagem_url, disponivel, estoque, publicado,
+    peso_g, altura_cm, largura_cm, comprimento_cm,
     created_at, updated_at
 `;
 
@@ -181,6 +189,30 @@ function validarProduto(corpo, { parcial = false } = {}) {
         dados.preco_centavos = preco;
     }
 
+    // Peso/dimensões de envio: opcionais, positivos e dentro
+    // dos limites do pacote PAC/SEDEX. null limpa o dado.
+    const medidas = [
+        ['peso_g', 30000, 'gramas'],
+        ['altura_cm', 105, 'centímetros'],
+        ['largura_cm', 105, 'centímetros'],
+        ['comprimento_cm', 105, 'centímetros']
+    ];
+    for (const [campo, maximo, unidade] of medidas) {
+        if (corpo[campo] !== undefined) {
+            const valor = corpo[campo];
+            if (valor !== null &&
+                (!Number.isInteger(valor) || valor <= 0 ||
+                    valor > maximo)) {
+                return {
+                    erro: `Informe ${campo} como número inteiro ` +
+                        `positivo em ${unidade} (até ${maximo}), ` +
+                        'ou null.'
+                };
+            }
+            dados[campo] = valor;
+        }
+    }
+
     if (corpo.publicado !== undefined) {
         if (typeof corpo.publicado !== 'boolean') {
             return { erro: 'Informe se o produto está publicado (true/false).' };
@@ -306,8 +338,10 @@ function criarRotasProdutos({ pool, exigirAutenticacao, autenticacaoOpcional }) 
                     `INSERT INTO products
                         (nome, marca, categoria, para, tamanho_volume,
                          descricao, preco_centavos, imagem_url, disponivel,
-                         estoque, publicado)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                         estoque, publicado, peso_g, altura_cm,
+                         largura_cm, comprimento_cm)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+                             $11, $12, $13, $14, $15)
                      RETURNING ${COLUNAS_PRODUTO}`,
                     [
                         dados.nome,
@@ -320,7 +354,11 @@ function criarRotasProdutos({ pool, exigirAutenticacao, autenticacaoOpcional }) 
                         dados.imagem_url ?? null,
                         disponivel,
                         estoque,
-                        publicado
+                        publicado,
+                        dados.peso_g ?? null,
+                        dados.altura_cm ?? null,
+                        dados.largura_cm ?? null,
+                        dados.comprimento_cm ?? null
                     ]
                 );
 

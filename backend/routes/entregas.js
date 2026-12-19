@@ -1,12 +1,19 @@
 // Rotas de entregas e retirada da loja.
 //
 // - Públicas: simular o frete por quilômetro (base + valor por km a
-//   partir do Shopping Barra, só CEPs de Salvador) e ler a
-//   configuração da loja (retirada, WhatsApp e a regra do frete).
-// - Equipe: consultar a configuração completa e as áreas legadas.
-// - Só o dono: alterar base/valor por km/coordenadas, retirada e
-//   WhatsApp, e cadastrar/editar/apagar áreas legadas. Frete é preço,
-//   e preço só o dono altera — funcionário tentando editar recebe 403.
+//   partir do Shopping Barra, só CEPs de Salvador), ler a
+//   configuração da loja (retirada, WhatsApp e a regra do frete) e
+//   cotar o envio nacional Correios PAC/SEDEX (POST
+//   /correios/cotacao, provedor Frenet principal ou Correios
+//   direto futuro; sem integração conectada, indisponível
+//   honesto, sem preço inventado — utils/correios.js).
+// - Equipe: consultar a configuração completa, as áreas legadas e
+//   a configuração do frete nacional (sem segredo).
+// - Só a dona: alterar base/valor por km/coordenadas, retirada,
+//   WhatsApp, a configuração do frete nacional (ativar, CEP de
+//   origem, dias de preparo, taxa de embalagem, provedor) e
+//   cadastrar/editar/apagar áreas legadas. Frete é preço, e preço
+//   só a dona altera — funcionário tentando editar recebe 403.
 //
 // As áreas de entrega por prefixo de CEP (delivery_zones) são legado:
 // continuam consultáveis, mas a cotação e o pedido não as usam mais.
@@ -35,15 +42,15 @@ const {
 } = require('../utils/entrega');
 const { criarCotadorFrete } = require('../utils/frete-km');
 const { registrarAuditoria } = require('../utils/auditoria');
+const {
+    PROVEDORES_FRETE_NACIONAL,
+    obterConfigCorreios,
+    salvarConfigCorreios,
+    statusIntegracaoFrete,
+    cotarFreteNacional
+} = require('../utils/correios');
 
-const MENSAGEM_FORA_DA_AREA =
-    'Ainda não entregamos neste CEP. Entregamos em Salvador ' +
-    '(CEPs de 40000 a 42599); você pode retirar na loja ou falar ' +
-    'com a gente pelo WhatsApp.';
-const MENSAGEM_COTACAO_INDISPONIVEL =
-    'Não foi possível calcular o frete agora. Confira o CEP e ' +
-    'tente de novo; se continuar, fale com a loja pelo WhatsApp ' +
-    'para confirmar a entrega.';
+const { MENSAGENS_CEP, consultarCep } = require('../utils/cep');
 
 const COLUNAS_AREA = `
     id, nome, prefixo_cep, frete_centavos, prazo_min, ativo,
@@ -118,7 +125,11 @@ function validarArea(corpo, { parcial = false } = {}) {
 // Rotas públicas, montadas em /api/entregas. buscarJson é injetável
 // para os testes mockarem BrasilAPI/OSRM; cotarFrete permite ao app
 // compartilhar um único cotador (e o cache dele) com os pedidos.
-function criarRotasEntregas({ pool, buscarJson, cotarFrete }) {
+function criarRotasEntregas({
+    pool, buscarJson, cotarFrete,
+    correiosEnv = process.env,
+    correiosFetch = globalThis.fetch
+}) {
     const router = express.Router();
     const cotar = cotarFrete || criarCotadorFrete({ buscarJson });
 
@@ -158,37 +169,45 @@ function criarRotasEntregas({ pool, buscarJson, cotarFrete }) {
         }
     });
 
-    // SIMULAR FRETE POR CEP (público)
+    // SIMULAR FRETE LOCAL POR CEP (público): entrega por km só
+    // em Salvador/BA, confirmado pelo endereço real do CEP —
+    // fora de Salvador, o erro específico oferece o envio
+    // nacional pelos Correios. Erros: { erro, codigo } com
+    // cep_formato (400), cep_nao_encontrado (404),
+    // cep_fora_salvador (200, atende: false),
+    // cep_consulta_indisponivel/cep_rota_indisponivel (503).
     router.post(
         '/cotar',
         verificarOrigem,
         limitarCotacao,
         async (req, res) => {
-            const cep = corpoValido(req.body) ? cepValido(req.body.cep) : null;
-
-            if (!cep) {
-                return res.status(400).json({
-                    mensagem: 'Informe um CEP válido, com 8 dígitos.'
-                });
-            }
+            const cepBruto = corpoValido(req.body)
+                ? req.body.cep
+                : null;
 
             try {
                 const configuracao = await obterConfiguracaoLoja(pool);
-                const cotacao = await cotar(cep, configuracao.frete);
-
-                if (!cotacao.atende && cotacao.erro) {
-                    // BrasilAPI/OSRM fora do ar ou CEP sem coordenadas:
-                    // nunca inventamos um frete.
-                    return res.status(503).json({
-                        atende: false,
-                        mensagem: MENSAGEM_COTACAO_INDISPONIVEL
-                    });
-                }
+                const cotacao = await cotar(
+                    cepBruto, configuracao.frete
+                );
 
                 if (!cotacao.atende) {
-                    return res.status(200).json({
+                    const status =
+                        cotacao.codigo === 'cep_formato'
+                            ? 400
+                            : cotacao.codigo ===
+                                'cep_nao_encontrado'
+                                ? 404
+                                : cotacao.codigo ===
+                                    'cep_fora_salvador'
+                                    ? 200
+                                    : 503;
+                    return res.status(status).json({
                         atende: false,
-                        mensagem: MENSAGEM_FORA_DA_AREA
+                        erro: cotacao.mensagem,
+                        mensagem: cotacao.mensagem,
+                        codigo: cotacao.codigo,
+                        endereco: cotacao.endereco || null
                     });
                 }
 
@@ -198,14 +217,119 @@ function criarRotasEntregas({ pool, buscarJson, cotarFrete }) {
                     prazo_min: cotacao.prazo_min,
                     distancia_km: cotacao.distancia_km,
                     frete: cotacao.frete,
-                    origem: cotacao.origem
+                    origem: cotacao.origem,
+                    endereco: cotacao.endereco
                 });
 
             } catch (erro) {
                 console.error('Erro ao cotar entrega:', erro.message);
 
+                return res.status(503).json({
+                    atende: false,
+                    erro: MENSAGENS_CEP.cep_consulta_indisponivel,
+                    mensagem:
+                        MENSAGENS_CEP.cep_consulta_indisponivel,
+                    codigo: 'cep_consulta_indisponivel'
+                });
+            }
+        }
+    );
+
+    // COTAR ENVIO NACIONAL Correios PAC/SEDEX (público, para a
+    // sacola): { cep_destino, itens: [{ produto_id, quantidade }] }.
+    // O preço vem do provedor configurado (Frenet principal),
+    // calculado no servidor a partir do peso/dimensões do
+    // banco — preço do navegador é ignorado. Sem integração
+    // conectada, 503 honesto com o motivo, sem preço inventado.
+    router.post(
+        '/correios/cotacao',
+        verificarOrigem,
+        limitarCotacao,
+        async (req, res) => {
+            if (!corpoValido(req.body) ||
+                !Array.isArray(req.body.itens) ||
+                req.body.itens.length === 0 ||
+                req.body.itens.length > 50) {
+                return res.status(400).json({
+                    erro: 'Informe o CEP de destino e os itens ' +
+                        'da sacola para cotar.',
+                    mensagem: 'Informe o CEP de destino e os ' +
+                        'itens da sacola para cotar.',
+                    integracao_configurada: false
+                });
+            }
+
+            const itens = [];
+            for (const item of req.body.itens) {
+                const produtoId = corpoValido(item)
+                    ? idValido(item.produto_id)
+                    : null;
+                const quantidade = corpoValido(item)
+                    ? item.quantidade
+                    : null;
+                if (!produtoId ||
+                    !Number.isInteger(quantidade) ||
+                    quantidade < 1 || quantidade > 99) {
+                    return res.status(400).json({
+                        erro: 'Cada item precisa de produto_id ' +
+                            'e quantidade de 1 a 99.',
+                        mensagem: 'Cada item precisa de ' +
+                            'produto_id e quantidade de 1 a 99.',
+                        integracao_configurada: false
+                    });
+                }
+                itens.push({
+                    produto_id: produtoId,
+                    quantidade
+                });
+            }
+
+            try {
+                const resultado = await cotarFreteNacional({
+                    pool,
+                    env: correiosEnv,
+                    fetchImpl: correiosFetch,
+                    cepDestinoBruto: req.body.cep_destino ??
+                        req.body.cep,
+                    itens
+                });
+
+                if (!resultado.ok) {
+                    return res.status(resultado.statusHttp).json({
+                        erro: resultado.motivo,
+                        mensagem: resultado.motivo,
+                        motivo: resultado.motivo,
+                        codigo: resultado.erro,
+                        integracao_configurada:
+                            resultado.integracao_configurada,
+                        status_integracao:
+                            resultado.status_integracao || null,
+                        provedor_frete_nacional:
+                            resultado.provedor_frete_nacional ||
+                            null
+                    });
+                }
+
+                return res.status(200).json({
+                    integracao_configurada: true,
+                    provedor_frete_nacional:
+                        resultado.opcoes[0].provedor,
+                    cep_origem: resultado.cep_origem,
+                    cep_destino: resultado.cep_destino,
+                    pacote: resultado.pacote,
+                    opcoes: resultado.opcoes
+                });
+
+            } catch (erro) {
+                console.error(
+                    'Erro ao cotar envio nacional:', erro.message
+                );
                 return res.status(500).json({
-                    mensagem: 'Não foi possível simular a entrega.'
+                    erro: 'Não foi possível cotar o envio ' +
+                        'nacional agora.',
+                    mensagem: 'Não foi possível cotar o envio ' +
+                        'nacional agora.',
+                    integracao_configurada: false
                 });
             }
         }
@@ -215,7 +339,10 @@ function criarRotasEntregas({ pool, buscarJson, cotarFrete }) {
 }
 
 // Rotas da equipe, montadas em /api/admin/entregas.
-function criarRotasAdminEntregas({ pool, exigirAutenticacao }) {
+function criarRotasAdminEntregas({
+    pool, exigirAutenticacao, buscarJson,
+    correiosEnv = process.env
+}) {
     const router = express.Router();
 
     router.use(exigirAutenticacao);
@@ -646,12 +773,190 @@ function criarRotasAdminEntregas({ pool, exigirAutenticacao }) {
         alterarConfiguracao
     );
 
+
+    // CONFIGURAÇÃO DO FRETE NACIONAL (equipe lê, só a dona
+    // altera): ativar/desativar, CEP de origem, dias de
+    // preparo, taxa de embalagem e provedor (frenet principal;
+    // correios_direto é a alternativa futura com contrato
+    // próprio). A resposta traz o estado da integração sem
+    // expor segredo nenhum (token/credenciais vivem só no
+    // ambiente do servidor).
+    function responderConfigCorreios(res, config) {
+        const status = statusIntegracaoFrete(config, correiosEnv);
+        return res.status(200).json({
+            ativo: config.ativo,
+            cep_origem: config.cep_origem,
+            dias_preparo: config.dias_preparo,
+            taxa_embalagem_centavos:
+                config.taxa_embalagem_centavos,
+            provedor_frete_nacional:
+                status.provedor_frete_nacional,
+            integracao_configurada: status.integracao_configurada,
+            status_integracao: status.status_integracao,
+            motivo: status.motivo
+        });
+    }
+
+    router.get('/correios', somenteEquipe, async (req, res) => {
+        try {
+            return responderConfigCorreios(
+                res, await obterConfigCorreios(pool)
+            );
+        } catch (erro) {
+            console.error(
+                'Erro ao ler configuração do frete nacional:',
+                erro.message
+            );
+            return res.status(500).json({
+                mensagem: 'Não foi possível ler a configuração ' +
+                    'do envio nacional.'
+            });
+        }
+    });
+
+    router.put(
+        '/correios',
+        verificarOrigem,
+        somenteDono,
+        async (req, res) => {
+            if (!corpoValido(req.body)) {
+                return res.status(400).json({
+                    mensagem: 'Os dados enviados são inválidos.'
+                });
+            }
+
+            try {
+                const atual = await obterConfigCorreios(pool);
+                const nova = { ...atual };
+                const campos = [];
+
+                if (req.body.ativo !== undefined) {
+                    if (typeof req.body.ativo !== 'boolean') {
+                        return res.status(400).json({
+                            mensagem: 'Informe se o envio ' +
+                                'nacional fica ativo (true/false).'
+                        });
+                    }
+                    nova.ativo = req.body.ativo;
+                    campos.push('ativo');
+                }
+
+                if (req.body.cep_origem !== undefined) {
+                    if (req.body.cep_origem === null ||
+                        req.body.cep_origem === '') {
+                        nova.cep_origem = null;
+                    } else {
+                        const cep = cepValido(req.body.cep_origem);
+                        if (!cep) {
+                            return res.status(400).json({
+                                mensagem: 'Informe um CEP de ' +
+                                    'origem completo, com 8 ' +
+                                    'dígitos, ou null para limpar.',
+                                erro: MENSAGENS_CEP.cep_formato,
+                                codigo: 'cep_formato'
+                            });
+                        }
+                        // Existência conferida na fonte real;
+                        // consulta fora do ar não trava a
+                        // configuração da dona.
+                        const consulta = await consultarCep(cep, {
+                            buscarJson
+                        });
+                        if (!consulta.ok &&
+                            consulta.codigo ===
+                                'cep_nao_encontrado') {
+                            return res.status(422).json({
+                                mensagem: consulta.erro,
+                                erro: consulta.erro,
+                                codigo: consulta.codigo
+                            });
+                        }
+                        nova.cep_origem = cep;
+                    }
+                    campos.push('cep_origem');
+                }
+
+                if (req.body.dias_preparo !== undefined) {
+                    const dias = req.body.dias_preparo;
+                    if (!Number.isInteger(dias) || dias < 0 ||
+                        dias > 30) {
+                        return res.status(400).json({
+                            mensagem: 'Informe os dias de preparo ' +
+                                'como inteiro de 0 a 30.'
+                        });
+                    }
+                    nova.dias_preparo = dias;
+                    campos.push('dias_preparo');
+                }
+
+                if (req.body.taxa_embalagem_centavos !== undefined) {
+                    const taxa = req.body.taxa_embalagem_centavos;
+                    if (!Number.isInteger(taxa) || taxa < 0 ||
+                        taxa > 100000) {
+                        return res.status(400).json({
+                            mensagem: 'Informe a taxa de ' +
+                                'embalagem em centavos, inteiro ' +
+                                'de 0 a 100000.'
+                        });
+                    }
+                    nova.taxa_embalagem_centavos = taxa;
+                    campos.push('taxa_embalagem_centavos');
+                }
+
+                const provedorBruto =
+                    req.body.provedor_frete_nacional;
+                if (provedorBruto !== undefined) {
+                    const provedor = provedorBruto ===
+                        'intermediador'
+                        ? 'frenet'
+                        : provedorBruto;
+                    if (!PROVEDORES_FRETE_NACIONAL
+                        .includes(provedor)) {
+                        return res.status(400).json({
+                            mensagem: 'Informe o provedor do ' +
+                                'frete nacional: frenet ou ' +
+                                'correios_direto.'
+                        });
+                    }
+                    nova.provedor_frete_nacional = provedor;
+                    campos.push('provedor_frete_nacional');
+                }
+
+                if (campos.length === 0) {
+                    return res.status(400).json({
+                        mensagem: 'Nenhum campo para atualizar.'
+                    });
+                }
+
+                await salvarConfigCorreios(pool, nova);
+
+                await registrarAuditoria(pool, {
+                    ator: req.cliente,
+                    acao: 'frete_nacional_config_alterada',
+                    entidade: 'configuracao_loja',
+                    entidadeId: 1,
+                    detalhes: { campos }
+                });
+
+                return responderConfigCorreios(res, nova);
+
+            } catch (erro) {
+                console.error(
+                    'Erro ao salvar configuração do frete ' +
+                    'nacional:', erro.message
+                );
+                return res.status(500).json({
+                    mensagem: 'Não foi possível salvar a ' +
+                        'configuração do envio nacional.'
+                });
+            }
+        }
+    );
+
     return router;
 }
 
 module.exports = {
     criarRotasEntregas,
     criarRotasAdminEntregas,
-    MENSAGEM_FORA_DA_AREA,
-    MENSAGEM_COTACAO_INDISPONIVEL
 };

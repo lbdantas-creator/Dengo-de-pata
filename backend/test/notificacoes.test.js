@@ -38,6 +38,11 @@ function buscarJsonMock() {
     return async (url) => {
         if (url.includes('brasilapi.com.br')) {
             return {
+                cep: '40210000',
+                state: 'BA',
+                city: 'Salvador',
+                neighborhood: 'Pituba',
+                street: 'Rua Exemplo',
                 location: {
                     coordinates: {
                         latitude: '-12.9900',

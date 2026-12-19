@@ -7,23 +7,24 @@
 // da loja ficam em store_settings e só o dono altera (frete é preço).
 //
 // Como a distância é obtida:
-// 1. Limite de atendimento: só Salvador — prefixo de 3 dígitos do CEP
-//    entre 400 e 425 inclusive. Fora disso, nem chamamos API externa.
-// 2. Coordenadas do CEP: BrasilAPI
-//    (https://brasilapi.com.br/api/cep/v2/{cep}), em
-//    location.coordinates (latitude/longitude como strings).
+// 1. O CEP é consultado de verdade (utils/cep.js, BrasilAPI):
+//    formato, existência, cidade e UF. A entrega local só
+//    atende se o endereço retornado for Salvador/BA — a faixa
+//    de CEP da cidade não decide sozinha, e CEP genérico sem
+//    endereço (ex.: 40000-001) é "não encontrado".
+// 2. Coordenadas do CEP: as da BrasilAPI quando houver; sem
+//    elas, geocodifica logradouro/bairro/cidade/UF no Photon
+//    (OpenStreetMap, mesmo padrão do mapa da loja).
 // 3. Rota de carro loja -> CEP: OSRM público
 //    (https://router.project-osrm.org/route/v1/driving/{lng},{lat};{lng},{lat}),
 //    routes[0].distance em metros e routes[0].duration em segundos.
-// As duas APIs foram verificadas funcionando em 2026-12-16.
 //
-// Se qualquer etapa externa falhar (rede, CEP sem coordenadas, rota
-// inválida), a cotação devolve o erro tipado
-// { atende: false, erro: 'cotacao_indisponivel' } — nunca inventamos
-// um frete. Distância de rota acima de 80 km é tratada como fora da
-// área: dentro de Salvador (400–425) isso só acontece com coordenada
-// errada da base de CEPs ou rota absurda, e cobrar por ela seria pior
-// do que pedir para a cliente falar com a loja.
+// Erros são específicos, com código estável para o front
+// (cep_formato, cep_nao_encontrado, cep_fora_salvador,
+// cep_consulta_indisponivel, cep_rota_indisponivel) — nunca
+// inventamos um frete nem uma distância. Distância de rota
+// acima de 80 km é rota absurda para dentro de Salvador:
+// vira cep_rota_indisponivel, oferecendo Correios/WhatsApp.
 //
 // Conta e arredondamento:
 // - distancia_km (exibição e gravação no pedido): km da rota
@@ -53,8 +54,6 @@ const LOJA_LATITUDE_PADRAO = -13.0068;
 const LOJA_LONGITUDE_PADRAO = -38.5247;
 const ORIGEM_ENTREGA = 'Shopping Barra, Salvador';
 
-const PREFIXO_CEP_SALVADOR_MIN = 400;
-const PREFIXO_CEP_SALVADOR_MAX = 425;
 const DISTANCIA_MAXIMA_KM = 80;
 const PREPARO_MIN = 30;
 const PRAZO_MINIMO_MIN = 60;
@@ -95,16 +94,12 @@ function normalizarConfigFrete(frete) {
     };
 }
 
-// Só Salvador: prefixo de 3 dígitos entre 400 e 425 inclusive.
-function cepDeSalvador(cep) {
-    if (typeof cep !== 'string' || !/^[0-9]{8}$/.test(cep)) {
-        return false;
-    }
-
-    const prefixo = Number(cep.slice(0, 3));
-    return prefixo >= PREFIXO_CEP_SALVADOR_MIN &&
-        prefixo <= PREFIXO_CEP_SALVADOR_MAX;
-}
+const {
+    limparCep,
+    consultarCep,
+    ehSalvadorBa,
+    MENSAGENS_CEP
+} = require('./cep');
 
 async function buscarJsonPadrao(url) {
     const controle = new AbortController();
@@ -159,43 +154,84 @@ function criarCotadorFrete({ buscarJson = buscarJsonPadrao } = {}) {
         }
     }
 
-    // Distância (metros) e duração (segundos) da rota loja -> CEP,
-    // do cache ou das APIs externas. Lança em qualquer falha externa;
-    // quem chama traduz para cotacao_indisponivel.
-    async function buscarRota(cep, config) {
+    // Coordenadas do endereço: as da consulta do CEP ou, sem
+    // elas, geocodificação do logradouro/bairro no Photon.
+    // Devolve { latitude, longitude } ou null.
+    async function geocodificar(endereco) {
+        const busca = [
+            endereco.rua, endereco.bairro,
+            endereco.cidade, endereco.uf, 'Brasil'
+        ].filter(Boolean).join(', ');
+
+        const dados = await buscarJson(
+            'https://photon.komoot.io/api/?limit=1&q=' +
+            encodeURIComponent(busca)
+        );
+        const feature = dados && Array.isArray(dados.features) &&
+            dados.features[0];
+        const coordenadas = feature && feature.geometry &&
+            feature.geometry.coordinates;
+        const longitude = coordenadas ? Number(coordenadas[0]) : NaN;
+        const latitude = coordenadas ? Number(coordenadas[1]) : NaN;
+
+        if (!Number.isFinite(latitude) || latitude === 0 ||
+            Math.abs(latitude) > 90 ||
+            !Number.isFinite(longitude) || longitude === 0 ||
+            Math.abs(longitude) > 180) {
+            return null;
+        }
+
+        return { latitude, longitude };
+    }
+
+    // Rota loja -> endereço já consultado e confirmado em
+    // Salvador. Lança erro com codigo cep_rota_indisponivel em
+    // qualquer falha de geocodificação/rota.
+    async function buscarRota(endereco, config) {
         const chave =
-            `${cep}|${config.loja_latitude}|${config.loja_longitude}`;
+            `${endereco.cep}|${config.loja_latitude}|` +
+            config.loja_longitude;
         const emCache = lerCache(chave);
 
         if (emCache) {
             return emCache;
         }
 
-        const dadosCep = await buscarJson(
-            `https://brasilapi.com.br/api/cep/v2/${cep}`
-        );
-        const coordenadas = dadosCep &&
-            dadosCep.location &&
-            dadosCep.location.coordinates;
-        const latitude = coordenadas
-            ? Number(coordenadas.latitude)
-            : NaN;
-        const longitude = coordenadas
-            ? Number(coordenadas.longitude)
-            : NaN;
+        let coordenadas = endereco.latitude !== null
+            ? {
+                latitude: endereco.latitude,
+                longitude: endereco.longitude
+            }
+            : null;
 
-        if (!Number.isFinite(latitude) || latitude < -90 ||
-            latitude > 90 || latitude === 0 ||
-            !Number.isFinite(longitude) || longitude < -180 ||
-            longitude > 180 || longitude === 0) {
-            throw new Error('CEP sem coordenadas na BrasilAPI');
+        if (!coordenadas) {
+            try {
+                coordenadas = await geocodificar(endereco);
+            } catch {
+                coordenadas = null;
+            }
         }
 
-        const dadosRota = await buscarJson(
-            'https://router.project-osrm.org/route/v1/driving/' +
-            `${config.loja_longitude},${config.loja_latitude};` +
-            `${longitude},${latitude}?overview=false`
-        );
+        if (!coordenadas) {
+            const erro = new Error('CEP sem coordenadas');
+            erro.codigo = 'cep_rota_indisponivel';
+            throw erro;
+        }
+
+        let dadosRota;
+        try {
+            dadosRota = await buscarJson(
+                'https://router.project-osrm.org/route/v1/driving/' +
+                `${config.loja_longitude},${config.loja_latitude};` +
+                `${coordenadas.longitude},${coordenadas.latitude}` +
+                '?overview=false'
+            );
+        } catch {
+            const erro = new Error('Rota indisponível no OSRM');
+            erro.codigo = 'cep_rota_indisponivel';
+            throw erro;
+        }
+
         const rota = dadosRota &&
             Array.isArray(dadosRota.routes) &&
             dadosRota.routes[0];
@@ -206,7 +242,9 @@ function criarCotadorFrete({ buscarJson = buscarJsonPadrao } = {}) {
                 dadosRota.code !== 'Ok') ||
             !Number.isFinite(distanciaMetros) || distanciaMetros < 0 ||
             !Number.isFinite(duracaoSegundos) || duracaoSegundos < 0) {
-            throw new Error('Rota inválida no OSRM');
+            const erro = new Error('Rota inválida no OSRM');
+            erro.codigo = 'cep_rota_indisponivel';
+            throw erro;
         }
 
         const resultado = { distanciaMetros, duracaoSegundos };
@@ -214,32 +252,70 @@ function criarCotadorFrete({ buscarJson = buscarJsonPadrao } = {}) {
         return resultado;
     }
 
-    // Cota o frete para um CEP de 8 dígitos já validado.
+    // Cota o frete local para um CEP (com ou sem hífen).
     // Devolve um de:
     // - { atende: true, frete_centavos, prazo_min, distancia_km,
-    //     frete: { base_centavos, por_km_centavos, distancia_km,
-    //              valor_distancia_centavos }, origem }
-    // - { atende: false, motivo: 'fora_da_area' }
-    // - { atende: false, erro: 'cotacao_indisponivel' }
-    async function cotarFreteKm(cep, freteConfig) {
-        if (!cepDeSalvador(cep)) {
-            return { atende: false, motivo: 'fora_da_area' };
+    //     endereco, frete: {...}, origem }
+    // - { atende: false, codigo, erro, mensagem } com codigo em
+    //   cep_formato | cep_nao_encontrado | cep_fora_salvador |
+    //   cep_consulta_indisponivel | cep_rota_indisponivel
+    async function cotarFreteKm(cepBruto, freteConfig) {
+        const cep = limparCep(cepBruto);
+        if (!cep) {
+            return {
+                atende: false,
+                codigo: 'cep_formato',
+                erro: MENSAGENS_CEP.cep_formato,
+                mensagem: MENSAGENS_CEP.cep_formato
+            };
+        }
+
+        const consulta = await consultarCep(cep, { buscarJson });
+        if (!consulta.ok) {
+            return {
+                atende: false,
+                codigo: consulta.codigo,
+                erro: consulta.erro,
+                mensagem: consulta.erro
+            };
+        }
+
+        if (!ehSalvadorBa(consulta.endereco)) {
+            return {
+                atende: false,
+                codigo: 'cep_fora_salvador',
+                erro: MENSAGENS_CEP.cep_fora_salvador,
+                mensagem: MENSAGENS_CEP.cep_fora_salvador,
+                endereco: consulta.endereco
+            };
         }
 
         const config = normalizarConfigFrete(freteConfig);
 
         let rota;
-
         try {
-            rota = await buscarRota(cep, config);
+            rota = await buscarRota(consulta.endereco, config);
         } catch (erro) {
-            return { atende: false, erro: 'cotacao_indisponivel' };
+            const codigo = erro.codigo || 'cep_rota_indisponivel';
+            return {
+                atende: false,
+                codigo,
+                erro: MENSAGENS_CEP[codigo],
+                mensagem: MENSAGENS_CEP[codigo],
+                endereco: consulta.endereco
+            };
         }
 
         const distanciaKmExata = rota.distanciaMetros / 1000;
 
         if (distanciaKmExata > DISTANCIA_MAXIMA_KM) {
-            return { atende: false, motivo: 'fora_da_area' };
+            return {
+                atende: false,
+                codigo: 'cep_rota_indisponivel',
+                erro: MENSAGENS_CEP.cep_rota_indisponivel,
+                mensagem: MENSAGENS_CEP.cep_rota_indisponivel,
+                endereco: consulta.endereco
+            };
         }
 
         const distanciaKm = Math.round(distanciaKmExata * 100) / 100;
@@ -256,6 +332,7 @@ function criarCotadorFrete({ buscarJson = buscarJsonPadrao } = {}) {
             frete_centavos: config.base_centavos + valorDistanciaCentavos,
             prazo_min: prazoMin,
             distancia_km: distanciaKm,
+            endereco: consulta.endereco,
             frete: {
                 base_centavos: config.base_centavos,
                 por_km_centavos: config.por_km_centavos,
@@ -272,7 +349,6 @@ function criarCotadorFrete({ buscarJson = buscarJsonPadrao } = {}) {
 module.exports = {
     criarCotadorFrete,
     normalizarConfigFrete,
-    cepDeSalvador,
     FRETE_BASE_PADRAO_CENTAVOS,
     FRETE_POR_KM_PADRAO_CENTAVOS,
     LOJA_LATITUDE_PADRAO,

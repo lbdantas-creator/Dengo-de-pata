@@ -34,6 +34,13 @@ function buscarJsonMock(chamadas = []) {
             // O CEP 40000-000 ganha coordenadas próprias para o mock
             // do OSRM reconhecer o destino na URL da rota.
             return {
+                cep: url.split('/').pop(),
+                state: url.endsWith('/01001000') ? 'SP' : 'BA',
+                city: url.endsWith('/01001000')
+                    ? 'São Paulo'
+                    : 'Salvador',
+                neighborhood: 'Pituba',
+                street: 'Rua Exemplo',
                 location: {
                     coordinates: {
                         latitude: url.endsWith('/40000000')

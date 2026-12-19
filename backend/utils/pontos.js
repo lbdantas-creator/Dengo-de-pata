@@ -169,6 +169,7 @@ async function buscarValorAgendamento(client, agendamentoId) {
          INNER JOIN pets ON pets.id = appointments.pet_id
          LEFT JOIN services
             ON services.nome = appointments.servico
+           AND services.excluido_em IS NULL
          WHERE appointments.id = $1`,
         [agendamentoId]
     );

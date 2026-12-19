@@ -31,6 +31,11 @@ const { criarAlertaInterno } = require('./alertas-internos');
 const { registrarAuditoria } = require('./auditoria');
 const { linkTeleconsultaEfetivo } = require('./clinico');
 
+// Versão determinística da Graph API. Atualizar este padrão é
+// uma mudança deliberada de código; WHATSAPP_API_VERSAO pode
+// sobrescrevê-lo no ambiente sem depender da data atual.
+const VERSAO_PADRAO_WHATSAPP_API = 'v27.0';
+
 const ENV_WHATSAPP = [
     'WHATSAPP_API_TOKEN',
     'WHATSAPP_PHONE_NUMBER_ID',
@@ -52,7 +57,8 @@ const ENV_WHATSAPP = [
 ];
 
 // Sem estas não há envio de verdade. WHATSAPP_API_VERSAO e
-// WHATSAPP_IDIOMA_TEMPLATE têm padrão (v27.0 / pt_BR) e por isso
+// WHATSAPP_IDIOMA_TEMPLATE têm padrão
+// (VERSAO_PADRAO_WHATSAPP_API / pt_BR) e por isso
 // não entram em "faltando"; WHATSAPP_PROPRIETARIO_NUMERO tem
 // alternativa (store_settings.whatsapp_loja), mas continua
 // listado como faltando para a dona enxergar a pendência.
@@ -110,7 +116,8 @@ function configuracaoWhatsapp(env = process.env) {
         configurado: essenciaisFaltando.length === 0,
         faltando,
         essenciaisFaltando,
-        versao: valorEnv(env, 'WHATSAPP_API_VERSAO') || 'v27.0',
+        versao: valorEnv(env, 'WHATSAPP_API_VERSAO') ||
+            VERSAO_PADRAO_WHATSAPP_API,
         idioma: valorEnv(env, 'WHATSAPP_IDIOMA_TEMPLATE') || 'pt_BR'
     };
 }
@@ -1552,6 +1559,7 @@ async function listarMensagensWhatsapp(pool, limite = 100) {
 }
 
 module.exports = {
+    VERSAO_PADRAO_WHATSAPP_API,
     ENV_WHATSAPP,
     configuracaoWhatsapp,
     valorEnv,

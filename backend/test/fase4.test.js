@@ -260,7 +260,7 @@ test('seed da migração 004 e do schema traz a tabela aprovada', () => {
     for (const arquivo of arquivos) {
         const sql = fs.readFileSync(arquivo, 'utf8');
         // Rodar de novo nunca sobrescreve preço editado pelo dono.
-        assert.match(sql, /ON CONFLICT \(nome\) DO NOTHING/);
+        assert.match(sql, /ON CONFLICT \(nome\)( WHERE excluido_em IS NULL)? DO NOTHING/);
 
         const seed = lerSeedServicos(arquivo);
         assert.equal(seed.length, 9, arquivo);
