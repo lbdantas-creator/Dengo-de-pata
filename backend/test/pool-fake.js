@@ -122,7 +122,9 @@ class PoolFake {
             whatsapp: veterinario.whatsapp ?? null,
             crmv: veterinario.crmv ?? null,
             link_teleconsulta_padrao:
-                veterinario.link_teleconsulta_padrao ?? null
+                veterinario.link_teleconsulta_padrao ?? null,
+            // Migração 018: quem filtra por papel é a rota.
+            assinatura_url: veterinario.assinatura_url ?? null
         };
     }
 
@@ -1020,6 +1022,116 @@ class PoolFake {
             return { rows: [{ ...item }] };
         }
 
+
+        // Linha do tempo: agendamentos do pet (veterinário ou
+        // tutor opcionais).
+        if (consulta.includes('AS linha_tempo_agendamento_id')) {
+            const [pet_id, veterinario_id, customer_id] = params;
+            const rows = this.agendamentos
+                .filter(item =>
+                    mesmoId(item.pet_id, pet_id) &&
+                    (!veterinario_id ||
+                        mesmoId(item.veterinario_id, veterinario_id)) &&
+                    (!customer_id ||
+                        mesmoId(item.customer_id, customer_id)))
+                .sort((a, b) =>
+                    new Date(b.data_hora) - new Date(a.data_hora) ||
+                    Number(b.id) - Number(a.id))
+                .map(item => {
+                    const veterinario = this.veterinarios.find(
+                        v => mesmoId(v.id, item.veterinario_id)
+                    );
+                    return {
+                        linha_tempo_agendamento_id: item.id,
+                        pet_id: item.pet_id,
+                        customer_id: item.customer_id,
+                        veterinario_id: item.veterinario_id ?? null,
+                        servico: item.servico,
+                        data_hora: item.data_hora,
+                        status: item.status,
+                        modalidade_consulta:
+                            item.modalidade_consulta ?? null,
+                        veterinario_nome: veterinario
+                            ? veterinario.nome
+                            : null
+                    };
+                });
+            return { rows };
+        }
+
+        // Linha do tempo: revisões de prontuário/receita do pet.
+        if (consulta.includes('AS linha_tempo_revisao_id')) {
+            const [pet_id, veterinario_id] = params;
+            const deProntuario =
+                consulta.includes('FROM prontuario_revisoes');
+            const revisoes = deProntuario
+                ? this.prontuarioRevisoes
+                : this.receitaRevisoes;
+            const pais = deProntuario
+                ? this.prontuarios
+                : this.receitas;
+            const rows = revisoes
+                .map(revisao => {
+                    const pai = pais.find(item => mesmoId(
+                        item.id,
+                        deProntuario
+                            ? revisao.prontuario_id
+                            : revisao.receita_id
+                    ));
+                    if (!pai || !mesmoId(pai.pet_id, pet_id) ||
+                        (veterinario_id &&
+                            !mesmoId(
+                                pai.veterinario_id, veterinario_id
+                            ))) {
+                        return null;
+                    }
+                    const veterinario = this.veterinarios.find(
+                        v => mesmoId(v.id, pai.veterinario_id)
+                    );
+                    return {
+                        linha_tempo_revisao_id: revisao.id,
+                        prontuario_id:
+                            revisao.prontuario_id ?? null,
+                        receita_id: revisao.receita_id ?? null,
+                        versao: revisao.versao,
+                        snapshot: revisao.snapshot,
+                        created_at: revisao.created_at,
+                        appointment_id: pai.appointment_id,
+                        veterinario_id: pai.veterinario_id,
+                        veterinario_nome: veterinario
+                            ? veterinario.nome
+                            : null
+                    };
+                })
+                .filter(Boolean)
+                .sort((a, b) =>
+                    new Date(b.created_at) -
+                        new Date(a.created_at) ||
+                    Number(b.linha_tempo_revisao_id) -
+                        Number(a.linha_tempo_revisao_id));
+            return { rows };
+        }
+
+        // Vínculo receita estruturada (mesmo pet/veterinário).
+        if (consulta.includes('AS receita_vinculo_id')) {
+            const [id, veterinario_id, pet_id] = params;
+            const item = this.receitas.find(receita =>
+                mesmoId(receita.id, id) &&
+                mesmoId(receita.veterinario_id, veterinario_id) &&
+                mesmoId(receita.pet_id, pet_id)
+            );
+            return {
+                rows: item
+                    ? [{
+                        receita_vinculo_id: item.id,
+                        appointment_id: item.appointment_id,
+                        pet_id: item.pet_id,
+                        veterinario_id: item.veterinario_id
+                    }]
+                    : []
+            };
+        }
+
         // ---------- prontuários, receitas, arquivos ----------
         if (consulta.includes('AS prontuario_vinculo_id')) {
             const [id, veterinario_id, pet_id] = params;
@@ -1030,7 +1142,12 @@ class PoolFake {
             );
             return {
                 rows: item
-                    ? [{ prontuario_vinculo_id: item.id }]
+                    ? [{
+                        prontuario_vinculo_id: item.id,
+                        appointment_id: item.appointment_id,
+                        pet_id: item.pet_id,
+                        veterinario_id: item.veterinario_id
+                    }]
                     : []
             };
         }
@@ -1063,7 +1180,10 @@ class PoolFake {
 
         if (consulta.startsWith('INSERT INTO arquivos_clinicos')) {
             return this.inserirClinico(
-                'arquivosClinicos', consulta, params, {}
+                'arquivosClinicos', consulta, params,
+                // Migração 018: arquivo antigo nasce 'arquivo'.
+                { categoria: 'arquivo', receita_id: null,
+                    data_documento: null }
             );
         }
 
@@ -1124,6 +1244,15 @@ class PoolFake {
                     ...item,
                     veterinario_nome: veterinario
                         ? veterinario.nome
+                        : null,
+                    veterinario_especialidade: veterinario
+                        ? veterinario.especialidade
+                        : null,
+                    crmv: veterinario
+                        ? veterinario.crmv ?? null
+                        : null,
+                    assinatura_url: veterinario
+                        ? veterinario.assinatura_url ?? null
                         : null
                 };
             };

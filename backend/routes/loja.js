@@ -234,5 +234,6 @@ function criarRotasAdminLoja({ pool, exigirAutenticacao }) {
 module.exports = {
     criarRotasLoja,
     criarRotasAdminLoja,
+    obterIdentidade,
     NOME_LOJA_PADRAO
 };

@@ -43,7 +43,11 @@ const {
     validarItensReceita,
     serializarProntuario,
     serializarReceita,
-    serializarArquivo
+    serializarArquivo,
+    CATEGORIAS_ARQUIVO_CLINICO,
+    validarDataDocumento,
+    montarLinhaTempo,
+    agruparLinhaTempo
 } = require('../utils/clinico');
 const {
     listarAlertas,
@@ -61,6 +65,8 @@ const {
     notificarCliente
 } = require('../utils/notificacoes');
 const { registrarAuditoria } = require('../utils/auditoria');
+const { validarDataUrlImagem } = require('../utils/imagem');
+const { obterIdentidade } = require('./loja');
 
 function serializarPerfilVeterinario(linha) {
     if (!linha) {
@@ -80,7 +86,11 @@ function serializarPerfilVeterinario(linha) {
         whatsapp: linha.whatsapp ?? null,
         crmv: linha.crmv ?? null,
         link_teleconsulta_padrao:
-            linha.link_teleconsulta_padrao ?? null
+            linha.link_teleconsulta_padrao ?? null,
+        // Prévia da assinatura: só nesta rota autenticada do
+        // próprio veterinário (nunca na vitrine/funcionário).
+        assinatura_url: linha.assinatura_url ?? null,
+        assinatura_disponivel: Boolean(linha.assinatura_url)
     };
 }
 
@@ -231,7 +241,10 @@ async function buscarReceitas(pool, petId, veterinarioId) {
                 r.veterinario_id, r.orientacoes_gerais, r.itens,
                 r.versao, r.criado_por, r.atualizado_por,
                 r.created_at, r.updated_at,
-                v.nome AS veterinario_nome
+                v.nome AS veterinario_nome,
+                v.especialidade AS veterinario_especialidade,
+                v.crmv AS crmv,
+                v.assinatura_url AS assinatura_url
          FROM receitas r
          LEFT JOIN veterinarians v ON v.id = r.veterinario_id
          WHERE r.pet_id = $1
@@ -247,6 +260,7 @@ async function buscarArquivos(pool, petId, veterinarioId) {
         `SELECT ar.id, ar.pet_id, ar.appointment_id,
                 ar.prontuario_id, ar.veterinario_id, ar.titulo,
                 ar.nome_original, ar.mime_type, ar.tamanho_bytes,
+                ar.categoria, ar.receita_id, ar.data_documento,
                 ar.created_at,
                 v.nome AS veterinario_nome
          FROM arquivos_clinicos ar
@@ -286,6 +300,169 @@ async function montarFicha(pool, pet, {
                 linha,
                 `${downloadBase}/${linha.id}/download`
             ))
+    };
+}
+
+
+// ---------- linha do tempo única do prontuário (018) ----------
+// Pet da linha do tempo: sem contato do tutor (PII desnecessária
+// nesta resposta; a ficha completa continua nas rotas antigas).
+function serializarPetLinhaTempo(linha) {
+    return {
+        id: idTexto(linha.ficha_pet_id ?? linha.id),
+        nome: linha.nome,
+        especie: linha.especie,
+        raca: linha.raca ?? null,
+        sexo: linha.sexo ?? null,
+        data_nascimento: linha.data_nascimento ?? null,
+        peso_kg: linha.peso_kg === null ||
+            linha.peso_kg === undefined
+            ? null
+            : Number(linha.peso_kg),
+        foto_url: linha.foto_url ?? null,
+        avatar_modelo: linha.avatar_modelo ?? null,
+        ativo: linha.ativo !== false
+    };
+}
+
+// Agendamentos do pet para a linha do tempo: na rota do
+// veterinário só os dele; na do Clube só os do tutor dono do pet.
+async function buscarAgendamentosLinhaTempo(pool, petId, {
+    veterinarioId = null,
+    tutorId = null
+} = {}) {
+    const resultado = await pool.query(
+        `SELECT a.id AS linha_tempo_agendamento_id,
+                a.pet_id, a.customer_id, a.veterinario_id,
+                a.servico, a.data_hora, a.status,
+                a.modalidade_consulta,
+                v.nome AS veterinario_nome
+         FROM appointments a
+         LEFT JOIN veterinarians v ON v.id = a.veterinario_id
+         WHERE a.pet_id = $1
+           AND ($2::bigint IS NULL OR a.veterinario_id = $2)
+           AND ($3::bigint IS NULL OR a.customer_id = $3)
+         ORDER BY a.data_hora DESC, a.id DESC`,
+        [petId, veterinarioId, tutorId]
+    );
+    return resultado.rows.map(linha => ({
+        ...linha,
+        id: linha.linha_tempo_agendamento_id
+    }));
+}
+
+// Revisões (foto anterior de prontuário/receita editados): só a
+// rota do veterinário inclui; o snapshot nunca sai inteiro.
+async function buscarRevisoesLinhaTempo(pool, petId, veterinarioId) {
+    const [prontuario, receita] = await Promise.all([
+        pool.query(
+            `SELECT rv.id AS linha_tempo_revisao_id,
+                    rv.prontuario_id, rv.versao, rv.snapshot,
+                    rv.created_at,
+                    pr.appointment_id, pr.veterinario_id,
+                    v.nome AS veterinario_nome
+             FROM prontuario_revisoes rv
+             INNER JOIN prontuarios pr
+                ON pr.id = rv.prontuario_id
+             LEFT JOIN veterinarians v
+                ON v.id = pr.veterinario_id
+             WHERE pr.pet_id = $1
+               AND ($2::bigint IS NULL OR
+                    pr.veterinario_id = $2)
+             ORDER BY rv.created_at DESC, rv.id DESC`,
+            [petId, veterinarioId]
+        ),
+        pool.query(
+            `SELECT rv.id AS linha_tempo_revisao_id,
+                    rv.receita_id, rv.versao, rv.snapshot,
+                    rv.created_at,
+                    r.appointment_id, r.veterinario_id,
+                    v.nome AS veterinario_nome
+             FROM receita_revisoes rv
+             INNER JOIN receitas r ON r.id = rv.receita_id
+             LEFT JOIN veterinarians v
+                ON v.id = r.veterinario_id
+             WHERE r.pet_id = $1
+               AND ($2::bigint IS NULL OR
+                    r.veterinario_id = $2)
+             ORDER BY rv.created_at DESC, rv.id DESC`,
+            [petId, veterinarioId]
+        )
+    ]);
+    return [
+        ...prontuario.rows.map(linha => ({
+            ...linha,
+            id: linha.linha_tempo_revisao_id,
+            documento: 'prontuario'
+        })),
+        ...receita.rows.map(linha => ({
+            ...linha,
+            id: linha.linha_tempo_revisao_id,
+            documento: 'receita'
+        }))
+    ];
+}
+
+// Resposta da linha do tempo: itens planos ordenados (data desc)
+// e grupos prontos por atendimento/consulta (bloco único com
+// prontuário, receita, arquivo de receita e exames/fotos
+// vinculados; item sem vínculo aparece avulso).
+async function montarProntuarioLinhaTempo(pool, pet, {
+    veterinarioId = null,
+    tutorId = null,
+    incluirObservacaoInterna = false,
+    incluirRevisoes = false,
+    downloadBase
+}) {
+    const petId = pet.ficha_pet_id ?? pet.id;
+    const [agendamentos, prontuarios, receitas, arquivos, revisoes] =
+        await Promise.all([
+            buscarAgendamentosLinhaTempo(pool, petId, {
+                veterinarioId,
+                tutorId
+            }),
+            buscarProntuarios(pool, petId, veterinarioId),
+            buscarReceitas(pool, petId, veterinarioId),
+            buscarArquivos(pool, petId, veterinarioId),
+            incluirRevisoes
+                ? buscarRevisoesLinhaTempo(
+                    pool, petId, veterinarioId
+                )
+                : Promise.resolve([])
+        ]);
+
+    let loja = null;
+    try {
+        const identidade = await obterIdentidade(pool);
+        loja = {
+            nome: identidade.nome,
+            whatsapp: identidade.whatsapp
+        };
+    } catch {
+        // Identidade da loja é complemento da impressão; sem ela
+        // a linha do tempo continua valendo.
+        loja = null;
+    }
+
+    const itens = montarLinhaTempo({
+        agendamentos,
+        prontuarios,
+        receitas,
+        arquivos,
+        revisoes,
+        incluirObservacaoInterna,
+        downloadBase,
+        impressao: {
+            paciente: serializarPetLinhaTempo(pet),
+            tutor: { nome: pet.tutor_nome ?? null },
+            loja
+        }
+    });
+
+    return {
+        pet: serializarPetLinhaTempo(pet),
+        itens,
+        grupos: agruparLinhaTempo(itens)
     };
 }
 
@@ -366,7 +543,7 @@ function criarRotasVeterinario({ pool, exigirAutenticacao }) {
             `SELECT id, nome, especialidade,
                     valor_consulta_centavos, ativo, ordem,
                     modalidade, horarios, whatsapp, crmv,
-                    link_teleconsulta_padrao
+                    link_teleconsulta_padrao, assinatura_url
              FROM veterinarians
              WHERE id = $1`,
             [veterinarioId]
@@ -397,6 +574,135 @@ function criarRotasVeterinario({ pool, exigirAutenticacao }) {
         );
         return resultado.rows[0] || null;
     }
+
+
+    // Vínculos clínicos aceitos na criação de receita/arquivo:
+    // appointment_id ou agendamento_id (a consulta),
+    // prontuario_id ou atendimento_id (o prontuário/atendimento
+    // daquela consulta) e receita_id (a receita estruturada).
+    // Tudo opcional aqui; cada rota decide o que é obrigatório.
+    // Vínculo de outro pet ou de outro veterinário responde 404
+    // (não confirma que existe); vínculo contraditório (ex.:
+    // atendimento de outra consulta) responde 400. Quando só o
+    // atendimento/receita vem, a consulta é derivada dele — é o
+    // vínculo real guardado, nada é inventado.
+    async function resolverVinculosClinicos(petId, corpo, veterinarioId) {
+        const lerId = (...campos) => {
+            for (const campo of campos) {
+                if (corpo[campo] !== undefined &&
+                    corpo[campo] !== null) {
+                    const id = idValido(corpo[campo]);
+                    return id
+                        ? { id }
+                        : { erro: 'Vínculo inválido.' };
+                }
+            }
+            return { id: null };
+        };
+
+        const agendamento = lerId('appointment_id', 'agendamento_id');
+        const atendimento = lerId('prontuario_id', 'atendimento_id');
+        const receita = lerId('receita_id');
+        for (const vinculo of [agendamento, atendimento, receita]) {
+            if (vinculo.erro) {
+                return { status: 400, mensagem: vinculo.erro };
+            }
+        }
+
+        let appointmentId = agendamento.id;
+        let tutorId = null;
+
+        if (appointmentId) {
+            const consulta = await consultaDoVet(
+                appointmentId, veterinarioId, petId
+            );
+            if (!consulta) {
+                return {
+                    status: 404,
+                    mensagem: 'Consulta não encontrada para ' +
+                        'este paciente.'
+                };
+            }
+            tutorId = consulta.customer_id;
+        }
+
+        if (atendimento.id) {
+            const prontuario = await pool.query(
+                `SELECT id AS prontuario_vinculo_id, appointment_id
+                 FROM prontuarios
+                 WHERE id = $1 AND veterinario_id = $2
+                   AND pet_id = $3`,
+                [atendimento.id, veterinarioId, petId]
+            );
+            if (prontuario.rows.length === 0) {
+                return {
+                    status: 404,
+                    mensagem: 'Atendimento não encontrado para ' +
+                        'este paciente.'
+                };
+            }
+            const consultaDoAtendimento =
+                prontuario.rows[0].appointment_id;
+            if (appointmentId && consultaDoAtendimento &&
+                String(appointmentId) !==
+                    String(consultaDoAtendimento)) {
+                return {
+                    status: 400,
+                    mensagem: 'O atendimento não é desta consulta.'
+                };
+            }
+            appointmentId = appointmentId || consultaDoAtendimento;
+        }
+
+        if (receita.id) {
+            const receitaLinha = await pool.query(
+                `SELECT id AS receita_vinculo_id, appointment_id
+                 FROM receitas
+                 WHERE id = $1 AND veterinario_id = $2
+                   AND pet_id = $3`,
+                [receita.id, veterinarioId, petId]
+            );
+            if (receitaLinha.rows.length === 0) {
+                return {
+                    status: 404,
+                    mensagem: 'Receita não encontrada para ' +
+                        'este paciente.'
+                };
+            }
+            const consultaDaReceita =
+                receitaLinha.rows[0].appointment_id;
+            if (appointmentId && consultaDaReceita &&
+                String(appointmentId) !== String(consultaDaReceita)) {
+                return {
+                    status: 400,
+                    mensagem: 'A receita não é desta consulta.'
+                };
+            }
+            appointmentId = appointmentId || consultaDaReceita;
+        }
+
+        if (appointmentId && !tutorId) {
+            const consulta = await consultaDoVet(
+                appointmentId, veterinarioId, petId
+            );
+            if (!consulta) {
+                return {
+                    status: 404,
+                    mensagem: 'Consulta não encontrada para ' +
+                        'este paciente.'
+                };
+            }
+            tutorId = consulta.customer_id;
+        }
+
+        return {
+            appointmentId: appointmentId || null,
+            prontuarioId: atendimento.id,
+            receitaId: receita.id,
+            tutorId
+        };
+    }
+
 
     // ---------- perfil ----------
     router.get('/perfil', async (req, res) => {
@@ -461,6 +767,33 @@ function criarRotasVeterinario({ pool, exigirAutenticacao }) {
                 dados.whatsapp = whatsapp;
             }
 
+            // Assinatura para a receita impressa: só o próprio
+            // veterinário envia/troca/remove a dele, aqui no Meu
+            // perfil. PNG/JPEG/WebP de até cerca de 300 KB,
+            // conferida por magic bytes e dimensões; null ou
+            // vazio remove. Nenhuma assinatura é inventada.
+            const assinatura = req.body.assinatura_url !== undefined
+                ? req.body.assinatura_url
+                : req.body.assinatura;
+            if (assinatura !== undefined) {
+                if (assinatura === null ||
+                    (typeof assinatura === 'string' &&
+                        !assinatura.trim())) {
+                    dados.assinatura_url = null;
+                } else if (typeof assinatura !== 'string' ||
+                    assinatura.length > 450000 ||
+                    /\s/.test(assinatura) ||
+                    !validarDataUrlImagem(assinatura).ok) {
+                    return res.status(400).json({
+                        mensagem: 'Envie a assinatura como imagem ' +
+                            'PNG, JPG ou WebP de até cerca de ' +
+                            '300 KB, ou deixe vazio para remover.'
+                    });
+                } else {
+                    dados.assinatura_url = assinatura;
+                }
+            }
+
             const campos = Object.keys(dados);
             if (campos.length === 0) {
                 return res.status(400).json({
@@ -481,7 +814,8 @@ function criarRotasVeterinario({ pool, exigirAutenticacao }) {
                                valor_consulta_centavos, ativo,
                                ordem, modalidade, horarios,
                                whatsapp, crmv,
-                               link_teleconsulta_padrao`,
+                               link_teleconsulta_padrao,
+                               assinatura_url`,
                     [
                         req.cliente.veterinario_id,
                         ...campos.map(campo => dados[campo])
@@ -524,6 +858,54 @@ function criarRotasVeterinario({ pool, exigirAutenticacao }) {
                 );
                 return res.status(500).json({
                     mensagem: 'Não foi possível atualizar seu perfil.'
+                });
+            }
+        }
+    );
+
+    // Remover a própria assinatura (mesmo efeito de PATCH
+    // /perfil { assinatura_url: null }).
+    router.delete(
+        '/perfil/assinatura',
+        verificarOrigem,
+        limitarEscrita,
+        async (req, res) => {
+            try {
+                const resultado = await pool.query(
+                    `UPDATE veterinarians
+                     SET assinatura_url = $2, updated_at = NOW()
+                     WHERE id = $1
+                     RETURNING id, nome, especialidade,
+                               valor_consulta_centavos, ativo,
+                               ordem, modalidade, horarios,
+                               whatsapp, crmv,
+                               link_teleconsulta_padrao,
+                               assinatura_url`,
+                    [req.cliente.veterinario_id, null]
+                );
+                if (resultado.rows.length === 0) {
+                    return res.status(404).json({
+                        mensagem: 'Veterinário não encontrado.'
+                    });
+                }
+                await registrarAuditoria(pool, {
+                    ator: req.cliente,
+                    acao: 'veterinario_perfil_editado',
+                    entidade: 'veterinario',
+                    entidadeId: req.cliente.veterinario_id,
+                    detalhes: { campos: ['assinatura_url'] }
+                });
+                return res.status(200).json({
+                    mensagem: 'Assinatura removida.',
+                    veterinario: serializarPerfilVeterinario(
+                        resultado.rows[0]
+                    )
+                });
+            } catch (erro) {
+                console.error('Erro ao remover assinatura:',
+                    erro.message);
+                return res.status(500).json({
+                    mensagem: 'Não foi possível remover a assinatura.'
                 });
             }
         }
@@ -1172,13 +1554,6 @@ function criarRotasVeterinario({ pool, exigirAutenticacao }) {
                 });
             }
 
-            const appointmentId = idValido(req.body.appointment_id);
-            if (!appointmentId) {
-                return res.status(400).json({
-                    mensagem: 'Informe a consulta da receita.'
-                });
-            }
-
             const orientacoes = textoOpcional(
                 req.body.orientacoes_gerais, 3000
             );
@@ -1198,15 +1573,22 @@ function criarRotasVeterinario({ pool, exigirAutenticacao }) {
             }
 
             try {
-                const consulta = await consultaDoVet(
-                    appointmentId,
-                    req.cliente.veterinario_id,
-                    petId
+                // Consulta direta (appointment_id/agendamento_id)
+                // ou pelo atendimento (atendimento_id/
+                // prontuario_id), que deriva a consulta real.
+                const vinculos = await resolverVinculosClinicos(
+                    petId, req.body, req.cliente.veterinario_id
                 );
-                if (!consulta) {
-                    return res.status(404).json({
-                        mensagem: 'Consulta não encontrada para ' +
-                            'este paciente.'
+                if (vinculos.status) {
+                    return res.status(vinculos.status).json({
+                        mensagem: vinculos.mensagem
+                    });
+                }
+                const appointmentId = vinculos.appointmentId;
+                if (!appointmentId) {
+                    return res.status(400).json({
+                        mensagem: 'Informe a consulta ou o ' +
+                            'atendimento da receita.'
                     });
                 }
 
@@ -1234,7 +1616,7 @@ function criarRotasVeterinario({ pool, exigirAutenticacao }) {
                 const pet = await buscarPetComTutor(pool, petId);
                 await notificarCliente(
                     pool,
-                    consulta.customer_id,
+                    vinculos.tutorId,
                     notificacaoClinicoDisponivel({
                         tipo: 'receita_disponivel',
                         petNome: pet ? pet.nome : 'seu pet'
@@ -1252,7 +1634,10 @@ function criarRotasVeterinario({ pool, exigirAutenticacao }) {
                 });
 
                 return res.status(201).json({
-                    receita: serializarReceita(resultado.rows[0])
+                    receita: serializarReceita({
+                        ...resultado.rows[0],
+                        atendimento_id: vinculos.prontuarioId
+                    })
                 });
             } catch (erroBanco) {
                 console.error('Erro ao criar receita:',
@@ -1412,12 +1797,16 @@ function criarRotasVeterinario({ pool, exigirAutenticacao }) {
         }
     );
 
-    // ---------- arquivos ----------
-    router.post(
-        '/pacientes/:petId/arquivos',
-        verificarOrigem,
-        limitarArquivo,
-        async (req, res) => {
+    // ---------- arquivos e receita em arquivo ----------
+    // Mesmo armazenamento/limites/tipos dos arquivos clínicos
+    // (migração 016): JPEG/PNG/WebP/PDF por magic bytes, até
+    // 5 MiB. A receita em arquivo é o mesmo arquivo com
+    // categoria 'receita' (migração 018), com data do documento e
+    // vínculos opcionais validados (consulta/agendamento,
+    // atendimento/prontuário e receita estruturada). Sem vínculo,
+    // o arquivo fica avulso na linha do tempo.
+    function criarArquivoClinico(categoriaForcada) {
+        return async (req, res) => {
             const petId = idValido(req.params.petId);
             if (!petId || !corpoValido(req.body)) {
                 return res.status(404).json({
@@ -1425,7 +1814,23 @@ function criarRotasVeterinario({ pool, exigirAutenticacao }) {
                 });
             }
 
-            const titulo = textoObrigatorio(req.body.titulo, 160);
+            const categoria = categoriaForcada ||
+                req.body.categoria || 'arquivo';
+            if (!CATEGORIAS_ARQUIVO_CLINICO.includes(categoria)) {
+                return res.status(400).json({
+                    mensagem: 'Categoria de arquivo inválida.'
+                });
+            }
+
+            const tituloInformado = req.body.titulo !== undefined &&
+                req.body.titulo !== null &&
+                !(typeof req.body.titulo === 'string' &&
+                    !req.body.titulo.trim());
+            const titulo = tituloInformado
+                ? textoObrigatorio(req.body.titulo, 160)
+                : categoria === 'receita'
+                    ? 'Receita'
+                    : null;
             if (!titulo) {
                 return res.status(400).json({
                     mensagem: 'Informe o título do arquivo.'
@@ -1433,7 +1838,8 @@ function criarRotasVeterinario({ pool, exigirAutenticacao }) {
             }
 
             const nomeOriginal = textoOpcional(
-                req.body.nome_original, 255
+                req.body.arquivo_nome ?? req.body.nome_original,
+                255
             );
             if (!nomeOriginal.ok) {
                 return res.status(400).json({
@@ -1441,27 +1847,18 @@ function criarRotasVeterinario({ pool, exigirAutenticacao }) {
                 });
             }
 
-            const appointmentId =
-                req.body.appointment_id === undefined ||
-                req.body.appointment_id === null
-                    ? null
-                    : idValido(req.body.appointment_id);
-            const prontuarioId =
-                req.body.prontuario_id === undefined ||
-                req.body.prontuario_id === null
-                    ? null
-                    : idValido(req.body.prontuario_id);
-            if ((req.body.appointment_id != null &&
-                    !appointmentId) ||
-                (req.body.prontuario_id != null &&
-                    !prontuarioId)) {
+            const dataDocumento = validarDataDocumento(
+                req.body.data_documento ?? req.body.data
+            );
+            if (!dataDocumento.ok) {
                 return res.status(400).json({
-                    mensagem: 'Consulta ou prontuário inválido.'
+                    mensagem: 'Informe uma data válida ' +
+                        '(AAAA-MM-DD) ou deixe a data vazia.'
                 });
             }
 
             const arquivo = validarArquivoClinico({
-                mimeType: req.body.mime_type,
+                mimeType: req.body.mime_tipo ?? req.body.mime_type,
                 conteudoBase64: req.body.conteudo_base64
             });
             if (arquivo.erro) {
@@ -1480,63 +1877,37 @@ function criarRotasVeterinario({ pool, exigirAutenticacao }) {
                     });
                 }
 
-                let tutorId = null;
-                if (appointmentId) {
-                    const consulta = await consultaDoVet(
-                        appointmentId,
-                        req.cliente.veterinario_id,
-                        petId
-                    );
-                    if (!consulta) {
-                        return res.status(404).json({
-                            mensagem: 'Consulta não encontrada ' +
-                                'para este paciente.'
-                        });
-                    }
-                    tutorId = consulta.customer_id;
-                }
-
-                if (prontuarioId) {
-                    const prontuario = await pool.query(
-                        `SELECT id AS prontuario_vinculo_id
-                         FROM prontuarios
-                         WHERE id = $1 AND veterinario_id = $2
-                           AND pet_id = $3`,
-                        [
-                            prontuarioId,
-                            req.cliente.veterinario_id,
-                            petId
-                        ]
-                    );
-                    if (prontuario.rows.length === 0) {
-                        return res.status(404).json({
-                            mensagem: 'Prontuário não encontrado ' +
-                                'para este paciente.'
-                        });
-                    }
+                const vinculos = await resolverVinculosClinicos(
+                    petId, req.body, req.cliente.veterinario_id
+                );
+                if (vinculos.status) {
+                    return res.status(vinculos.status).json({
+                        mensagem: vinculos.mensagem
+                    });
                 }
 
                 const pet = await buscarPetComTutor(pool, petId);
-                if (!tutorId && pet) {
-                    tutorId = pet.customer_id;
-                }
+                const tutorId = vinculos.tutorId ||
+                    (pet ? pet.customer_id : null);
 
                 const resultado = await pool.query(
                     `INSERT INTO arquivos_clinicos
                         (pet_id, appointment_id, prontuario_id,
                          veterinario_id, criado_por, titulo,
                          nome_original, mime_type, tamanho_bytes,
-                         conteudo)
+                         conteudo, categoria, receita_id,
+                         data_documento)
                      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-                             $10)
+                             $10, $11, $12, $13)
                      RETURNING id, pet_id, appointment_id,
                                prontuario_id, veterinario_id,
                                titulo, nome_original, mime_type,
-                               tamanho_bytes, created_at`,
+                               tamanho_bytes, categoria, receita_id,
+                               data_documento, created_at`,
                     [
                         petId,
-                        appointmentId,
-                        prontuarioId,
+                        vinculos.appointmentId,
+                        vinculos.prontuarioId,
                         req.cliente.veterinario_id,
                         req.cliente.id,
                         titulo,
@@ -1546,7 +1917,10 @@ function criarRotasVeterinario({ pool, exigirAutenticacao }) {
                             ),
                         arquivo.mimeType,
                         arquivo.tamanhoBytes,
-                        arquivo.buffer
+                        arquivo.buffer,
+                        categoria,
+                        vinculos.receitaId,
+                        dataDocumento.valor
                     ]
                 );
 
@@ -1554,27 +1928,36 @@ function criarRotasVeterinario({ pool, exigirAutenticacao }) {
                     pool,
                     tutorId,
                     notificacaoClinicoDisponivel({
-                        tipo: 'arquivo_clinico_disponivel',
+                        tipo: categoria === 'receita'
+                            ? 'receita_disponivel'
+                            : 'arquivo_clinico_disponivel',
                         petNome: pet ? pet.nome : 'seu pet'
                     })
                 );
                 await registrarAuditoria(pool, {
                     ator: req.cliente,
-                    acao: 'arquivo_clinico_criado',
+                    acao: categoria === 'receita'
+                        ? 'receita_arquivo_criado'
+                        : 'arquivo_clinico_criado',
                     entidade: 'arquivo_clinico',
                     entidadeId: resultado.rows[0].id,
                     detalhes: {
                         mime_type: arquivo.mimeType,
-                        tamanho_bytes: arquivo.tamanhoBytes
+                        tamanho_bytes: arquivo.tamanhoBytes,
+                        categoria
                     }
                 });
 
+                const arquivoResposta = serializarArquivo(
+                    resultado.rows[0],
+                    '/api/veterinario/arquivos/' +
+                        `${resultado.rows[0].id}/download`
+                );
                 return res.status(201).json({
-                    arquivo: serializarArquivo(
-                        resultado.rows[0],
-                        '/api/veterinario/arquivos/' +
-                            `${resultado.rows[0].id}/download`
-                    )
+                    arquivo: arquivoResposta,
+                    ...(categoria === 'receita'
+                        ? { receita_arquivo: arquivoResposta }
+                        : {})
                 });
             } catch (erroBanco) {
                 console.error('Erro ao enviar arquivo clínico:',
@@ -1583,7 +1966,75 @@ function criarRotasVeterinario({ pool, exigirAutenticacao }) {
                     mensagem: 'Não foi possível enviar o arquivo.'
                 });
             }
+        };
+    }
+
+    router.post(
+        '/pacientes/:petId/arquivos',
+        verificarOrigem,
+        limitarArquivo,
+        criarArquivoClinico(null)
+    );
+
+    // Receita enviada como arquivo (PDF/foto da receita).
+    router.post(
+        '/pets/:petId/receitas-arquivo',
+        verificarOrigem,
+        limitarArquivo,
+        criarArquivoClinico('receita')
+    );
+    router.post(
+        '/pacientes/:petId/receitas-arquivo',
+        verificarOrigem,
+        limitarArquivo,
+        criarArquivoClinico('receita')
+    );
+
+    // Linha do tempo única do prontuário do meu paciente, com
+    // agrupamento por atendimento/consulta.
+    async function responderLinhaTempoVet(req, res) {
+        const petId = idValido(req.params.petId);
+        if (!petId) {
+            return res.status(404).json({
+                mensagem: 'Paciente não encontrado.'
+            });
         }
+        try {
+            const paciente = await petEhPaciente(
+                petId, req.cliente.veterinario_id
+            );
+            if (!paciente) {
+                return res.status(404).json({
+                    mensagem: 'Paciente não encontrado.'
+                });
+            }
+            const pet = await buscarPetComTutor(pool, petId);
+            if (!pet) {
+                return res.status(404).json({
+                    mensagem: 'Paciente não encontrado.'
+                });
+            }
+            const prontuario = await montarProntuarioLinhaTempo(
+                pool, pet, {
+                    veterinarioId: req.cliente.veterinario_id,
+                    incluirObservacaoInterna: true,
+                    incluirRevisoes: true,
+                    downloadBase: '/api/veterinario/arquivos'
+                }
+            );
+            return res.status(200).json(prontuario);
+        } catch (erro) {
+            console.error('Erro ao montar prontuário:',
+                erro.message);
+            return res.status(500).json({
+                mensagem: 'Não foi possível carregar o prontuário.'
+            });
+        }
+    }
+
+    router.get('/pets/:petId/prontuario', responderLinhaTempoVet);
+    router.get(
+        '/pacientes/:petId/prontuario', responderLinhaTempoVet
     );
 
     router.get('/arquivos/:id/download', async (req, res) => {
@@ -1701,6 +2152,42 @@ function criarRotasClinico({ pool, exigirAutenticacao }) {
             return res.status(500).json({
                 mensagem: 'Não foi possível carregar a ficha ' +
                     'clínica.'
+            });
+        }
+    });
+
+    // Linha do tempo única do prontuário do meu pet, agrupada
+    // por atendimento/consulta. Montada em /api/clinico e também
+    // em /api/clube (app.js): GET /api/clube/pets/:petId/prontuario.
+    router.get('/pets/:petId/prontuario', async (req, res) => {
+        const petId = idValido(req.params.petId);
+        if (!petId) {
+            return res.status(404).json({
+                mensagem: 'Pet não encontrado.'
+            });
+        }
+        try {
+            const pet = await buscarPetComTutor(pool, petId);
+            if (!pet ||
+                String(pet.customer_id) !== String(req.cliente.id)) {
+                return res.status(404).json({
+                    mensagem: 'Pet não encontrado.'
+                });
+            }
+            const prontuario = await montarProntuarioLinhaTempo(
+                pool, pet, {
+                    tutorId: req.cliente.id,
+                    incluirObservacaoInterna: false,
+                    incluirRevisoes: false,
+                    downloadBase: '/api/clube/arquivos'
+                }
+            );
+            return res.status(200).json(prontuario);
+        } catch (erro) {
+            console.error('Erro ao montar prontuário do Clube:',
+                erro.message);
+            return res.status(500).json({
+                mensagem: 'Não foi possível carregar o prontuário.'
             });
         }
     });

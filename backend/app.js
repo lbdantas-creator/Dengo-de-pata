@@ -218,10 +218,15 @@ function criarApp({
         '/api/veterinario',
         criarRotasVeterinario({ pool, exigirAutenticacao })
     );
-    app.use(
-        '/api/clinico',
-        criarRotasClinico({ pool, exigirAutenticacao })
-    );
+    // A mesma ficha/linha do tempo do tutor responde em
+    // /api/clinico (contrato antigo) e em /api/clube
+    // (GET /api/clube/pets/:petId/prontuario e download em
+    // /api/clube/arquivos/:id/download).
+    const rotasClinicoTutor = criarRotasClinico({
+        pool, exigirAutenticacao
+    });
+    app.use('/api/clinico', rotasClinicoTutor);
+    app.use('/api/clube', rotasClinicoTutor);
     app.use('/api', criarRotasWhatsappPublico({
         pool, whatsappEnv, whatsappFetch
     }));
