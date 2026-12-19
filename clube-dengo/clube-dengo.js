@@ -456,9 +456,6 @@ function navigateToSection(sectionId) {
         carregarAgendaClube();
     }
 
-    if (sectionId === "consultas") {
-        prepararClinicoClube();
-    }
 
     if (sectionId === "notificacoes") {
         carregarPreferenciasComunicacao();
@@ -900,8 +897,12 @@ function renderizarNotificacoes() {
         item.append(icone, conteudo);
         item.addEventListener("click", async () => {
             await marcarNotificacaoLida(notificacao, item);
-            // Receita, prontuário e arquivo ficam na aba Consultas.
-            if (/receita|prontuario|arquivo|clinico|exame|consulta/
+            // Receita, prontuário e arquivo ficam no card do
+            // pet, na aba Pets; consulta fica em Consultas.
+            if (/receita|prontuario|arquivo|clinico|exame/
+                .test(String(notificacao.tipo || ""))) {
+                navigateToSection("pets");
+            } else if (/consulta/
                 .test(String(notificacao.tipo || ""))) {
                 navigateToSection("consultas");
             }
@@ -1578,7 +1579,7 @@ if (cancelPetButton) {
    textos do usuário como código HTML.
 ========================================================= */
 
-function createPetCard(pet) {
+function createPetCard(pet, comProntuario) {
 
     const card = document.createElement("article");
 
@@ -1636,6 +1637,13 @@ function createPetCard(pet) {
     // Insere os elementos criados dentro do cartão.
     card.append(name, details, weight, health);
 
+    // Na aba Pets, cada card tem o prontuário e as consultas
+    // do próprio pet, expansível. Na prévia da página
+    // inicial o card fica simples, sem prontuário.
+    if (comProntuario) {
+        card.appendChild(montarProntuarioPetCard(pet));
+    }
+
     return card;
 }
 
@@ -1683,7 +1691,7 @@ function renderPets() {
             // Cria e adiciona um cartão para cada pet cadastrado.
             registeredPets.forEach(pet => {
 
-                petsList.appendChild(createPetCard(pet));
+                petsList.appendChild(createPetCard(pet, true));
             });
         }
     }
@@ -3949,45 +3957,135 @@ async function carregarAgendaClube() {
 });
 
 /* =========================================================
-   PRONTUÁRIO, RECEITAS E EXAMES DO PET (aba Consultas)
-   GET /api/clinico/pets/:petId (só o tutor dono do pet):
-   prontuários SEM observação interna (esse campo nunca é
-   exibido aqui), receitas imprimíveis/baixáveis pela
-   impressão e arquivos com download autenticado em
-   GET /api/clinico/arquivos/:id/download.
+   Prontuário do pet (card do pet, aba Pets), linha do tempo
+   agrupada por atendimento: cada atendimento/consulta é um
+   bloco por data/hora reunindo prontuário, receita
+   estruturada, arquivo de receita, exames, fotos e
+   arquivos vinculados; item sem vínculo aparece avulso na
+   sua data. Só registros liberados para o tutor.
+   GET /api/clube/pets/:petId/prontuario
+     -> { pet, itens: [{ id, tipo, data, titulo, resumo,
+          veterinario_nome, agendamento_id, atendimento_id,
+          receita_id, arquivo_id, retorno_recomendado,
+          liberado_tutor, detalhes }] }
+   Sem esse endpoint (API antiga), monta a mesma linha do
+   tempo de GET /api/clinico/pets/:petId. Download sempre
+   autenticado (download_url da API ou
+   GET /api/clinico/arquivos/:id/download).
+   Dados da API sempre via textContent/createElement.
 ========================================================= */
 
-let clinicoClubeCarregandoPets = false;
-
-async function prepararClinicoClube() {
-    const select = document.getElementById("clinicoPetSelect");
-    if (!select || clinicoClubeCarregandoPets) return;
-    if (!registeredPets.length && estadoPetsClube !== "ok") {
-        clinicoClubeCarregandoPets = true;
-        await loadPetsClube();
-        clinicoClubeCarregandoPets = false;
-    }
-    const atual = select.value;
-    select.replaceChildren();
-    if (!registeredPets.length) {
-        const vazio = document.createElement("option");
-        vazio.value = "";
-        vazio.textContent = estadoPetsClube === "erro"
-            ? "Não foi possível carregar seus pets"
-            : "Cadastre um pet na aba Pets primeiro";
-        select.appendChild(vazio);
-        select.disabled = true;
-        return;
-    }
-    select.disabled = false;
-    registeredPets.forEach(pet => {
-        const opcao = document.createElement("option");
-        opcao.value = String(pet.id);
-        opcao.textContent = nomeExibicaoClube(pet.name || "Pet");
-        select.appendChild(opcao);
+/* Prontuário dentro do card de cada pet, na aba Pets:
+   botão expansível "Prontuário e consultas" que carrega a
+   linha do tempo daquele pet na primeira abertura. */
+function montarProntuarioPetCard(pet) {
+    const caixa = document.createElement("div");
+    caixa.className = "pet-prontuario";
+    const painelId = "prontuario-pet-" +
+        String(pet.id).replace(/[^a-zA-Z0-9_-]/g, "");
+    const botao = document.createElement("button");
+    botao.type = "button";
+    botao.className = "pet-prontuario-botao";
+    botao.setAttribute("aria-expanded", "false");
+    botao.setAttribute("aria-controls", painelId);
+    const icone = document.createElementNS(
+        "http://www.w3.org/2000/svg", "svg");
+    icone.setAttribute("class", "icone-svg");
+    icone.setAttribute("viewBox", "0 0 24 24");
+    icone.setAttribute("fill", "none");
+    icone.setAttribute("stroke", "currentColor");
+    icone.setAttribute("stroke-width", "2");
+    icone.setAttribute("stroke-linecap", "round");
+    icone.setAttribute("stroke-linejoin", "round");
+    icone.setAttribute("aria-hidden", "true");
+    icone.setAttribute("focusable", "false");
+    const caminho = document.createElementNS(
+        "http://www.w3.org/2000/svg", "path");
+    caminho.setAttribute("d",
+        "M6 3h9l4 4v14H6z M15 3v4h4 M9 12h6 M9 16h6");
+    icone.appendChild(caminho);
+    botao.append(icone, document.createTextNode(
+        "Prontuário e consultas"));
+    const painel = document.createElement("div");
+    painel.className = "pet-prontuario-painel";
+    painel.id = painelId;
+    painel.hidden = true;
+    painel.setAttribute("aria-live", "polite");
+    let carregado = false;
+    let carregando = false;
+    botao.addEventListener("click", async () => {
+        const abrir = painel.hidden;
+        painel.hidden = !abrir;
+        botao.setAttribute("aria-expanded", String(abrir));
+        if (abrir && !carregado && !carregando) {
+            carregando = true;
+            try {
+                carregado = await carregarProntuarioPetClube(pet, painel);
+            } finally {
+                carregando = false;
+            }
+        }
     });
-    if ([...select.options].some(o => o.value === atual)) {
-        select.value = atual;
+    caixa.append(botao, painel);
+    return caixa;
+}
+
+async function carregarProntuarioPetClube(pet, caixa) {
+    caixa.replaceChildren(mensagemAgendaClube(
+        "Carregando prontuário…"));
+    try {
+        const resposta = await fetch(
+            API_BASE_URL_CLUBE + "/api/clube/pets/" +
+                encodeURIComponent(pet.id) + "/prontuario",
+            { credentials: "include" });
+        const corpo = await resposta.json().catch(() => ({}));
+        if (resposta.status === 401) {
+            window.location.href = "../index.html";
+            return false;
+        }
+        if (resposta.ok && Array.isArray(corpo.itens)) {
+            renderizarLinhaTempoClinicoClube(corpo.itens,
+                (corpo.pet && corpo.pet.nome) || pet.name || "", caixa);
+            return true;
+        }
+        if (resposta.ok || resposta.status === 404 ||
+            resposta.status === 405) {
+            // API antiga, sem a linha do tempo nova.
+            const respostaAntiga = await fetch(
+                API_BASE_URL_CLUBE + "/api/clinico/pets/" +
+                    encodeURIComponent(pet.id),
+                { credentials: "include" });
+            const corpoAntigo =
+                await respostaAntiga.json().catch(() => ({}));
+            if (respostaAntiga.status === 401) {
+                window.location.href = "../index.html";
+                return false;
+            }
+            if (!respostaAntiga.ok) {
+                throw new Error(corpoAntigo.mensagem ||
+                    "Não foi possível carregar o prontuário agora.");
+            }
+            renderizarLinhaTempoClinicoClube(
+                construirItensClinicoClube(corpoAntigo),
+                (corpoAntigo.pet && corpoAntigo.pet.nome) ||
+                    pet.name || "", caixa);
+            return true;
+        }
+        throw new Error(corpo.mensagem ||
+            "Não foi possível carregar o prontuário agora.");
+    } catch (erro) {
+        const mensagem = mensagemAgendaClube(
+            "Não foi possível carregar agora: " + erro.message +
+            " Isso não quer dizer que não haja prontuário.");
+        const tentar = document.createElement("button");
+        tentar.type = "button";
+        tentar.className = "appointment-confirm-presence";
+        tentar.textContent = "Tentar de novo";
+        tentar.addEventListener("click", () =>
+            carregarProntuarioPetClube(pet, caixa));
+        mensagem.appendChild(tentar);
+        caixa.replaceChildren(mensagem);
+        return false;
     }
 }
 
@@ -4001,47 +4099,187 @@ function linhaClinicoClube(rotulo, valor) {
     return p;
 }
 
-function imprimirReceitaClube(receita, petNome) {
+/* Assinatura do veterinário na receita: só aparece quando
+   a API informa a imagem. Sem imagem, linha para assinar
+   com nome/CRMV quando cadastrados — nada é inventado. */
+function urlAssinaturaValidaClube(valor) {
+    if (typeof valor !== "string") return null;
+    const limpo = valor.trim();
+    if (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/
+        .test(limpo)) return limpo;
+    if (limpo.startsWith("/api/")) return API_BASE_URL_CLUBE + limpo;
+    try {
+        const url = new URL(limpo);
+        return url.protocol === "https:" ? url.href : null;
+    } catch (erro) { return null; }
+}
+
+function dadosVeterinarioReceitaClube(fonte) {
+    const detalhes = (fonte && fonte.detalhes) || {};
+    const vet = (fonte && fonte.veterinario) ||
+        detalhes.veterinario || {};
+    const candidatos = [
+        fonte && fonte.assinatura_url,
+        fonte && fonte.assinatura_imagem_url,
+        fonte && fonte.assinatura,
+        detalhes.assinatura_url, detalhes.assinatura_imagem_url,
+        detalhes.assinatura, vet.assinatura_url, vet.assinatura
+    ];
+    let assinaturaUrl = null;
+    for (const candidato of candidatos) {
+        assinaturaUrl = candidato && typeof candidato === "object"
+            ? urlAssinaturaValidaClube(candidato.url ||
+                candidato.imagem_url || candidato.arquivo_url)
+            : urlAssinaturaValidaClube(candidato);
+        if (assinaturaUrl) break;
+    }
+    return {
+        nome: (fonte && fonte.veterinario_nome) || vet.nome ||
+            detalhes.veterinario_nome || "",
+        especialidade: vet.especialidade ||
+            detalhes.veterinario_especialidade ||
+            detalhes.especialidade || "",
+        crmv: vet.crmv || detalhes.veterinario_crmv ||
+            detalhes.crmv || "",
+        assinaturaUrl
+    };
+}
+
+function montarBlocoAssinaturaClube(dados) {
+    const bloco = document.createElement("div");
+    bloco.className = "bloco-assinatura";
+    if (dados.assinaturaUrl) {
+        const img = document.createElement("img");
+        img.className = "imagem-assinatura";
+        img.alt = "Assinatura de " +
+            (nomeExibicaoClube(dados.nome) || "veterinário");
+        if (dados.assinaturaUrl.includes("/api/")) {
+            img.crossOrigin = "use-credentials";
+        }
+        img.src = dados.assinaturaUrl;
+        bloco.appendChild(img);
+    } else {
+        const linha = document.createElement("div");
+        linha.className = "linha-assinatura";
+        bloco.appendChild(linha);
+    }
+    const identificacao = [
+        nomeExibicaoClube(dados.nome),
+        dados.especialidade,
+        dados.crmv ? "CRMV " + dados.crmv : ""
+    ].filter(Boolean).join(" · ");
+    const texto = document.createElement("p");
+    texto.className = "identificacao-assinatura";
+    texto.textContent = identificacao || "Assinatura do veterinário";
+    bloco.appendChild(texto);
+    return bloco;
+}
+
+/* Receita impressa no padrão Dengo: cabeçalho com logo,
+   paciente/tutor/veterinário, medicamentos organizados,
+   orientações, assinatura e rodapé da loja. O CSS de
+   impressão (@page) deixa a página limpa; o cabeçalho e o
+   rodapé do navegador só somem por completo se a pessoa
+   desmarcar essa opção na janela de impressão. */
+function imprimirReceitaClube(receita, petNome, dadosVet) {
     const area = document.getElementById("areaImpressaoClube");
     if (!area) return;
-    area.replaceChildren();
+    const identidade = window.DengoIdentidade || {};
+    const nomeLoja = identidade.nome || "Dengo de Pata";
+    const whatsappLoja = identidade.formatarWhatsapp
+        ? identidade.formatarWhatsapp(
+            identidade.whatsapp || "5574981119595")
+        : "(74) 98111-9595";
+    const vet = dadosVet || { nome: "", especialidade: "",
+        crmv: "", assinaturaUrl: null };
+    const folha = document.createElement("article");
+    folha.className = "receita-impressa";
+    const cabecalho = document.createElement("header");
+    cabecalho.className = "receita-cabecalho";
+    const logo = document.createElement("img");
+    logo.className = "receita-logo";
+    logo.alt = "Logo " + nomeLoja;
+    logo.src = identidade.logoUrl || "../img/logo.png";
+    const cabecalhoTexto = document.createElement("div");
+    const loja = document.createElement("p");
+    loja.className = "receita-loja";
+    loja.textContent = nomeLoja;
     const titulo = document.createElement("h1");
-    titulo.textContent = "Receita veterinária — Dengo de Pata";
-    area.appendChild(titulo);
-    if (petNome) {
-        const paciente = document.createElement("p");
-        paciente.textContent = "Paciente: " + nomeExibicaoClube(petNome);
-        area.appendChild(paciente);
-    }
-    const data = receita.created_at || receita.atualizado_em;
-    if (data) {
-        const linhaData = document.createElement("p");
-        linhaData.textContent = "Data: " + formatarDataHoraAgenda(data);
-        area.appendChild(linhaData);
-    }
+    titulo.textContent = "Receita veterinária";
+    cabecalhoTexto.append(loja, titulo);
+    cabecalho.append(logo, cabecalhoTexto);
+    folha.appendChild(cabecalho);
+
+    const meta = document.createElement("dl");
+    meta.className = "receita-meta";
+    const data = receita.created_at || receita.atualizado_em ||
+        receita.data;
+    [["Paciente", petNome ? nomeExibicaoClube(petNome) : ""],
+     ["Tutor", clubeConfig.customerFullName
+        ? nomeExibicaoClube(clubeConfig.customerFullName) : ""],
+     ["Veterinário", nomeExibicaoClube(vet.nome)],
+     ["Especialidade", vet.especialidade],
+     ["CRMV", vet.crmv],
+     ["Data", data ? formatarDataHoraAgenda(data) : ""]]
+        .forEach(([rotulo, valor]) => {
+            if (!valor) return;
+            const item = document.createElement("div");
+            item.className = "receita-meta-item";
+            const termo = document.createElement("dt");
+            termo.textContent = rotulo;
+            const definicao = document.createElement("dd");
+            definicao.textContent = String(valor);
+            item.append(termo, definicao);
+            meta.appendChild(item);
+        });
+    folha.appendChild(meta);
+
+    const secaoMedicamentos = document.createElement("h2");
+    secaoMedicamentos.className = "receita-secao";
+    secaoMedicamentos.textContent = "Medicamentos";
+    folha.appendChild(secaoMedicamentos);
     const lista = document.createElement("ol");
+    lista.className = "receita-medicamentos";
     (receita.itens || []).forEach(item => {
         const linha = document.createElement("li");
-        linha.textContent = [item.medicamento, item.dose, item.frequencia,
-            item.duracao, item.orientacoes].filter(Boolean).join(" — ");
+        linha.className = "receita-medicamento";
+        const nome = document.createElement("strong");
+        nome.textContent = item.medicamento || "Medicamento";
+        linha.appendChild(nome);
+        const detalhes = [item.dose, item.frequencia,
+            item.duracao, item.orientacoes].filter(Boolean);
+        if (detalhes.length) {
+            const texto = document.createElement("span");
+            texto.textContent = detalhes.join(" — ");
+            linha.appendChild(texto);
+        }
         lista.appendChild(linha);
     });
-    area.appendChild(lista);
+    folha.appendChild(lista);
     if (receita.orientacoes_gerais) {
+        const secao = document.createElement("h2");
+        secao.className = "receita-secao";
+        secao.textContent = "Orientações gerais";
+        folha.appendChild(secao);
         const orientacoes = document.createElement("p");
-        orientacoes.className = "clinico-detalhe";
-        orientacoes.textContent =
-            "Orientações gerais: " + receita.orientacoes_gerais;
-        area.appendChild(orientacoes);
+        orientacoes.className = "receita-orientacoes";
+        orientacoes.textContent = receita.orientacoes_gerais;
+        folha.appendChild(orientacoes);
     }
+    folha.appendChild(montarBlocoAssinaturaClube(vet));
+    const rodape = document.createElement("footer");
+    rodape.className = "receita-rodape";
+    rodape.textContent = nomeLoja +
+        " · Shopping Barra, Salvador · WhatsApp " + whatsappLoja +
+        " · Segunda a sábado, das 8h às 18h";
+    folha.appendChild(rodape);
+    area.replaceChildren(folha);
     window.print();
 }
 
-async function baixarArquivoClinicoClube(arquivo) {
+async function baixarArquivoClinicoClube(caminho, nomeSugerido) {
     const resposta = await fetch(
-        API_BASE_URL_CLUBE + "/api/clinico/arquivos/" +
-            encodeURIComponent(arquivo.id) + "/download",
-        { credentials: "include" });
+        API_BASE_URL_CLUBE + caminho, { credentials: "include" });
     if (!resposta.ok) {
         const corpo = await resposta.json().catch(() => ({}));
         throw new Error(corpo.mensagem ||
@@ -4051,180 +4289,443 @@ async function baixarArquivoClinicoClube(arquivo) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = arquivo.nome_original || arquivo.titulo ||
-        "arquivo-clinico";
+    link.download = nomeSugerido || "arquivo-clinico";
     document.body.appendChild(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
-function renderizarClinicoClube(dados) {
-    const caixa = document.getElementById("clinicoPetResultado");
-    if (!caixa) return;
-    caixa.replaceChildren();
-    const pet = dados.pet || {};
-    const petNome = pet.nome || "";
+const ROTULOS_TIPO_CLINICO_CLUBE = {
+    agendamento: "Consulta", consulta: "Consulta",
+    atendimento: "Atendimento", prontuario: "Atendimento",
+    receita: "Receita", receita_arquivo: "Receita em arquivo",
+    arquivo: "Arquivo", foto: "Foto", exame: "Exame",
+    retorno: "Retorno", revisao: "Revisão"
+};
 
-    const tituloProntuarios = document.createElement("h3");
-    tituloProntuarios.textContent = "Prontuários";
-    caixa.appendChild(tituloProntuarios);
-    const prontuarios = dados.prontuarios || [];
-    if (!prontuarios.length) {
-        caixa.appendChild(mensagemAgendaClube(
-            "Nenhum prontuário ainda para este pet. Depois da " +
-            "consulta, o veterinário registra aqui."));
-    } else {
-        prontuarios.forEach(prontuario => {
-            const cartao = document.createElement("article");
-            cartao.className = "appointment-card clinico-card";
-            const titulo = document.createElement("h4");
-            titulo.textContent = "Consulta de " +
-                formatarDataHoraAgenda(prontuario.created_at);
-            cartao.appendChild(titulo);
-            // Observação interna nunca é exibida ao tutor.
-            [["Motivo", prontuario.motivo],
-             ["Observações do exame", prontuario.observacoes_exame],
-             ["Diagnóstico", prontuario.diagnostico],
-             ["Conduta", prontuario.conduta],
-             ["Retorno recomendado", prontuario.retorno_recomendado]]
-                .forEach(([rotulo, valor]) => {
-                    const linha = linhaClinicoClube(rotulo, valor);
-                    if (linha) cartao.appendChild(linha);
-                });
-            caixa.appendChild(cartao);
-        });
-    }
-
-    const tituloReceitas = document.createElement("h3");
-    tituloReceitas.textContent = "Receitas";
-    caixa.appendChild(tituloReceitas);
-    const receitas = dados.receitas || [];
-    if (!receitas.length) {
-        caixa.appendChild(mensagemAgendaClube(
-            "Nenhuma receita ainda para este pet."));
-    } else {
-        receitas.forEach(receita => {
-            const cartao = document.createElement("article");
-            cartao.className = "appointment-card clinico-card";
-            const titulo = document.createElement("h4");
-            titulo.textContent = "Receita de " +
-                formatarDataHoraAgenda(receita.created_at);
-            cartao.appendChild(titulo);
-            const lista = document.createElement("ol");
-            lista.className = "clinico-medicamentos";
-            (receita.itens || []).forEach(item => {
-                const linha = document.createElement("li");
-                linha.textContent = [item.medicamento, item.dose,
-                    item.frequencia, item.duracao, item.orientacoes]
-                    .filter(Boolean).join(" — ");
-                lista.appendChild(linha);
-            });
-            cartao.appendChild(lista);
-            const orientacoes = linhaClinicoClube(
-                "Orientações gerais", receita.orientacoes_gerais);
-            if (orientacoes) cartao.appendChild(orientacoes);
-            const imprimir = document.createElement("button");
-            imprimir.type = "button";
-            imprimir.className = "appointment-confirm-presence";
-            imprimir.textContent = "Imprimir ou baixar receita";
-            imprimir.addEventListener("click", () =>
-                imprimirReceitaClube(receita, petNome));
-            cartao.appendChild(imprimir);
-            caixa.appendChild(cartao);
-        });
-    }
-
-    const tituloArquivos = document.createElement("h3");
-    tituloArquivos.textContent = "Arquivos e exames";
-    caixa.appendChild(tituloArquivos);
-    const arquivos = dados.arquivos || [];
-    if (!arquivos.length) {
-        caixa.appendChild(mensagemAgendaClube(
-            "Nenhum arquivo ainda para este pet. Fotos de exame " +
-            "e PDFs enviados pelo veterinário aparecem aqui."));
-    } else {
-        arquivos.forEach(arquivo => {
-            const cartao = document.createElement("article");
-            cartao.className = "appointment-card clinico-card";
-            const titulo = document.createElement("h4");
-            titulo.textContent = arquivo.titulo ||
-                arquivo.nome_original || "Arquivo clínico";
-            cartao.appendChild(titulo);
-            const detalhes = [arquivo.nome_original, arquivo.mime_type,
-                arquivo.created_at
-                    ? formatarDataHoraAgenda(arquivo.created_at) : null]
-                .filter(Boolean).join(" · ");
-            if (detalhes) {
-                const linha = document.createElement("p");
-                linha.textContent = detalhes;
-                cartao.appendChild(linha);
-            }
-            const baixar = document.createElement("button");
-            baixar.type = "button";
-            baixar.className = "appointment-confirm-presence";
-            baixar.textContent = "Baixar arquivo";
-            baixar.addEventListener("click", async () => {
-                baixar.disabled = true;
-                try {
-                    await baixarArquivoClinicoClube(arquivo);
-                } catch (erro) {
-                    window.alert(erro.message);
-                } finally { baixar.disabled = false; }
-            });
-            cartao.appendChild(baixar);
-            caixa.appendChild(cartao);
-        });
-    }
+function dataClinicoClube(valor) {
+    if (!valor) return null;
+    const texto = String(valor);
+    const soData = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
+    const data = soData
+        ? new Date(Number(soData[1]), Number(soData[2]) - 1,
+            Number(soData[3]), 12)
+        : new Date(texto);
+    return Number.isNaN(data.getTime()) ? null : data;
 }
 
-const formularioClinicoClube = document.getElementById("clinicoPetForm");
-if (formularioClinicoClube) {
-    formularioClinicoClube.addEventListener("submit", async evento => {
-        evento.preventDefault();
-        const select = document.getElementById("clinicoPetSelect");
-        const caixa = document.getElementById("clinicoPetResultado");
-        const petId = select ? select.value : "";
-        if (!petId) {
-            if (caixa) {
-                caixa.replaceChildren(mensagemAgendaClube(
-                    "Escolha o pet para ver o prontuário, as " +
-                    "receitas e os arquivos dele."));
-            }
-            return;
+function horaClinicoClube(valor) {
+    if (!valor || /^\d{4}-\d{2}-\d{2}$/.test(String(valor))) return "";
+    const data = dataClinicoClube(valor);
+    if (!data) return "";
+    return data.toLocaleTimeString("pt-BR", {
+        timeZone: "America/Bahia", hour: "2-digit", minute: "2-digit"
+    });
+}
+
+function idsVinculoClinicoClube(item) {
+    const detalhes = (item && item.detalhes) || {};
+    const atendimentoId = item.atendimento_id ??
+        detalhes.atendimento_id ??
+        (["atendimento", "prontuario"].includes(item.tipo) ? item.id : null);
+    const agendamentoId = item.agendamento_id ??
+        detalhes.agendamento_id ?? detalhes.appointment_id ??
+        (["agendamento", "consulta"].includes(item.tipo) ? item.id : null);
+    return {
+        atendimentoId: atendimentoId ?? null,
+        agendamentoId: agendamentoId ?? null
+    };
+}
+
+/* Mesmo agrupamento da área do veterinário: vínculo por
+   atendimento_id/agendamento_id; sem vínculo, avulso. */
+function agruparClinicoClube(itens) {
+    const lista = (itens || [])
+        .filter(item => item && item.liberado_tutor !== false);
+    // União por vínculo compartilhado: atendimento_id ou
+    // agendamento_id em comum junta os itens no mesmo
+    // bloco, em qualquer ordem que a API devolva.
+    const pai = lista.map((_, indice) => indice);
+    function raiz(indice) {
+        while (pai[indice] !== indice) {
+            pai[indice] = pai[pai[indice]];
+            indice = pai[indice];
         }
-        const botao = document.getElementById("clinicoPetSubmit");
-        if (botao) botao.disabled = true;
-        if (caixa) {
-            caixa.replaceChildren(mensagemAgendaClube(
-                "Carregando prontuário, receitas e arquivos…"));
+        return indice;
+    }
+    const primeiroPorVinculo = new Map();
+    lista.forEach((item, indice) => {
+        const { atendimentoId, agendamentoId } = idsVinculoClinicoClube(item);
+        [['atendimento', atendimentoId],
+         ['agendamento', agendamentoId]].forEach(([tipo, id]) => {
+            if (id === null || id === undefined) return;
+            const chave = tipo + ':' + String(id);
+            if (primeiroPorVinculo.has(chave)) {
+                const a = raiz(indice);
+                const b = raiz(primeiroPorVinculo.get(chave));
+                if (a !== b) pai[a] = b;
+            } else {
+                primeiroPorVinculo.set(chave, indice);
+            }
+        });
+    });
+    const porRaiz = new Map();
+    lista.forEach((item, indice) => {
+        const r = raiz(indice);
+        if (!porRaiz.has(r)) {
+            porRaiz.set(r, { itens: [], atendimentoId: null,
+                agendamentoId: null });
         }
-        try {
-            const resposta = await fetch(
-                API_BASE_URL_CLUBE + "/api/clinico/pets/" +
-                    encodeURIComponent(petId),
-                { credentials: "include" });
-            const corpo = await resposta.json().catch(() => ({}));
-            if (resposta.status === 401) {
-                window.location.href = "../index.html";
-                return;
-            }
-            if (!resposta.ok) {
-                throw new Error(corpo.mensagem ||
-                    "Não foi possível carregar o prontuário agora.");
-            }
-            renderizarClinicoClube(corpo);
-        } catch (erro) {
-            if (caixa) {
-                caixa.replaceChildren(mensagemAgendaClube(
-                    "Não foi possível carregar agora: " + erro.message +
-                    " Isso não quer dizer que não haja prontuário.",
-                    true));
-            }
-        } finally {
-            if (botao) botao.disabled = false;
+        const grupo = porRaiz.get(r);
+        grupo.itens.push(item);
+        const { atendimentoId, agendamentoId } = idsVinculoClinicoClube(item);
+        if (atendimentoId !== null && atendimentoId !== undefined) {
+            grupo.atendimentoId = atendimentoId;
+        }
+        if (agendamentoId !== null && agendamentoId !== undefined) {
+            grupo.agendamentoId = agendamentoId;
         }
     });
+    const grupos = [...porRaiz.values()];
+    const ordemTipo = { agendamento: 0, consulta: 0, atendimento: 1,
+        prontuario: 1, receita: 2, receita_arquivo: 3, exame: 4,
+        foto: 5, arquivo: 6, retorno: 7, revisao: 8 };
+    grupos.forEach(grupo => {
+        grupo.itens.sort((a, b) =>
+            (ordemTipo[a.tipo] ?? 9) - (ordemTipo[b.tipo] ?? 9) ||
+            String(a.data || "").localeCompare(String(b.data || "")));
+        const principal = grupo.itens.find(item =>
+            ["agendamento", "consulta", "atendimento", "prontuario"]
+                .includes(item.tipo)) || grupo.itens[0];
+        grupo.data = principal ? principal.data : null;
+        grupo.principal = principal || null;
+    });
+    grupos.sort((a, b) => {
+        const dataA = dataClinicoClube(a.data);
+        const dataB = dataClinicoClube(b.data);
+        if (dataA && dataB) return dataB - dataA;
+        if (dataA) return -1;
+        if (dataB) return 1;
+        return 0;
+    });
+    return grupos;
+}
+
+function modalidadeClinicoClube(item) {
+    const detalhes = (item && item.detalhes) || {};
+    const modalidade = detalhes.modalidade_consulta ||
+        detalhes.modalidade || item.modalidade_consulta ||
+        item.modalidade;
+    if (modalidade === "teleconsulta") return "Teleconsulta";
+    if (modalidade === "presencial") return "Presencial";
+    if (modalidade === "ambos") return "Presencial ou teleconsulta";
+    return "";
+}
+
+function renderizarDetalhesClinicoClube(item, cartao) {
+    const detalhes = (item && item.detalhes) || {};
+    if (Array.isArray(detalhes.itens) && detalhes.itens.length) {
+        const lista = document.createElement("ol");
+        lista.className = "clinico-medicamentos";
+        detalhes.itens.forEach(medicamento => {
+            const linha = document.createElement("li");
+            linha.textContent = medicamento &&
+                typeof medicamento === "object"
+                ? [medicamento.medicamento, medicamento.dose,
+                   medicamento.frequencia, medicamento.duracao,
+                   medicamento.orientacoes].filter(Boolean).join(" — ")
+                : String(medicamento || "");
+            lista.appendChild(linha);
+        });
+        cartao.appendChild(lista);
+    }
+    const rotulos = {
+        motivo: "Motivo", observacoes_exame: "Observações do exame",
+        diagnostico: "Diagnóstico", conduta: "Conduta",
+        orientacoes_gerais: "Orientações gerais",
+        observacoes: "Observações", status: "Situação",
+        servico: "Serviço", arquivo_nome: "Arquivo",
+        nome_original: "Arquivo"
+    };
+    const ignorar = new Set(["itens", "observacao_interna", "id",
+        "atendimento_id", "agendamento_id", "appointment_id",
+        "receita_id", "arquivo_id", "prontuario_id", "liberado_tutor",
+        "download_url", "modalidade", "modalidade_consulta",
+        "veterinario_nome", "retorno_recomendado", "assinatura",
+        "assinatura_url", "assinatura_imagem_url", "veterinario",
+        "veterinario_especialidade", "veterinario_crmv",
+        "especialidade", "crmv"]);
+    Object.entries(detalhes).forEach(([chave, valor]) => {
+        if (ignorar.has(chave) || valor === null ||
+            valor === undefined || valor === "") return;
+        if (chave === "mime_type") {
+            const tipos = { "application/pdf": "PDF",
+                "image/jpeg": "foto JPEG", "image/png": "foto PNG",
+                "image/webp": "foto WebP" };
+            const linha = linhaClinicoClube("Tipo de arquivo",
+                tipos[valor] || "arquivo");
+            if (linha) cartao.appendChild(linha);
+            return;
+        }
+        let texto = null;
+        if (typeof valor === "string" || typeof valor === "number") {
+            texto = chave === "status"
+                ? (ROTULOS_STATUS_AGENDA[valor] || String(valor))
+                : String(valor);
+        } else if (typeof valor === "boolean") {
+            texto = valor ? "Sim" : "Não";
+        } else if (Array.isArray(valor) &&
+            valor.every(v => typeof v === "string")) {
+            texto = valor.join(", ");
+        }
+        if (!texto) return;
+        const rotulo = rotulos[chave] || chave.replace(/_/g, " ")
+            .replace(/^./, letra => letra.toLocaleUpperCase("pt-BR"));
+        const linha = linhaClinicoClube(rotulo, texto);
+        if (linha) cartao.appendChild(linha);
+    });
+}
+
+function montarItemClinicoClube(item, petNome) {
+    const cartao = document.createElement("article");
+    cartao.className = "appointment-card clinico-card clinico-item";
+    const selo = document.createElement("span");
+    selo.className = "clinico-selo clinico-selo-" +
+        String(item.tipo || "registro").replace(/[^a-z_]/g, "");
+    selo.textContent = ROTULOS_TIPO_CLINICO_CLUBE[item.tipo] ||
+        String(item.tipo || "Registro").replace(/_/g, " ");
+    cartao.appendChild(selo);
+    const titulo = document.createElement("h4");
+    titulo.textContent = item.titulo ||
+        ROTULOS_TIPO_CLINICO_CLUBE[item.tipo] || "Registro";
+    cartao.appendChild(titulo);
+    const meta = [horaClinicoClube(item.data),
+        item.veterinario_nome
+            ? nomeExibicaoClube(item.veterinario_nome) : "",
+        modalidadeClinicoClube(item)].filter(Boolean).join(" · ");
+    if (meta) {
+        const linhaMeta = document.createElement("p");
+        linhaMeta.className = "clinico-meta";
+        linhaMeta.textContent = meta;
+        cartao.appendChild(linhaMeta);
+    }
+    if (item.resumo && item.resumo !== item.titulo) {
+        const resumo = document.createElement("p");
+        resumo.textContent = item.resumo;
+        cartao.appendChild(resumo);
+    }
+    renderizarDetalhesClinicoClube(item, cartao);
+    const retorno = item.retorno_recomendado ||
+        (item.detalhes && item.detalhes.retorno_recomendado);
+    if (retorno) {
+        const linha = linhaClinicoClube("Retorno recomendado", retorno);
+        if (linha) cartao.appendChild(linha);
+    }
+    if (item.tipo === "receita" && item.detalhes &&
+        Array.isArray(item.detalhes.itens) && item.detalhes.itens.length) {
+        const dadosVet = dadosVeterinarioReceitaClube(item);
+        cartao.appendChild(montarBlocoAssinaturaClube(dadosVet));
+        const imprimir = document.createElement("button");
+        imprimir.type = "button";
+        imprimir.className = "appointment-confirm-presence";
+        imprimir.textContent = "Imprimir receita";
+        imprimir.addEventListener("click", () =>
+            imprimirReceitaClube({
+                itens: item.detalhes.itens,
+                orientacoes_gerais: item.detalhes.orientacoes_gerais,
+                data: item.data
+            }, petNome, dadosVet));
+        cartao.appendChild(imprimir);
+    }
+    const detalhes = item.detalhes || {};
+    const arquivoId = item.arquivo_id ??
+        (["arquivo", "foto", "exame", "receita_arquivo"]
+            .includes(item.tipo) ? item.id : null);
+    const downloadUrl = typeof detalhes.download_url === "string" &&
+        detalhes.download_url.startsWith("/api/")
+        ? detalhes.download_url
+        : arquivoId !== null && arquivoId !== undefined
+            ? "/api/clinico/arquivos/" +
+              encodeURIComponent(arquivoId) + "/download"
+            : null;
+    if (downloadUrl && ["arquivo", "foto", "exame", "receita_arquivo"]
+        .includes(item.tipo)) {
+        const baixar = document.createElement("button");
+        baixar.type = "button";
+        baixar.className = "appointment-confirm-presence";
+        baixar.textContent = item.tipo === "receita_arquivo"
+            ? "Baixar arquivo da receita" : "Baixar arquivo";
+        baixar.addEventListener("click", async () => {
+            baixar.disabled = true;
+            try {
+                await baixarArquivoClinicoClube(downloadUrl,
+                    detalhes.arquivo_nome || detalhes.nome_original ||
+                    item.titulo || "arquivo-clinico");
+            } catch (erro) {
+                window.alert(erro.message);
+            } finally { baixar.disabled = false; }
+        });
+        cartao.appendChild(baixar);
+    }
+    return cartao;
+}
+
+function renderizarLinhaTempoClinicoClube(itens, petNome, caixa) {
+    if (!caixa) return;
+    caixa.replaceChildren();
+    const grupos = agruparClinicoClube(itens);
+    if (!grupos.length) {
+        caixa.appendChild(mensagemAgendaClube(
+            "Nenhum registro ainda neste prontuário. Depois da " +
+            "consulta, o atendimento, a receita e os exames " +
+            "aparecem aqui, agrupados por atendimento."));
+        return;
+    }
+    let diaAtual = null;
+    grupos.forEach(grupo => {
+        const data = dataClinicoClube(grupo.data);
+        const chave = data
+            ? data.toLocaleDateString("en-CA",
+                { timeZone: "America/Bahia" })
+            : "sem-data";
+        if (chave !== diaAtual) {
+            diaAtual = chave;
+            const dia = document.createElement("h3");
+            dia.className = "clinico-dia";
+            if (data) {
+                const rotulo = data.toLocaleDateString("pt-BR", {
+                    timeZone: "America/Bahia", weekday: "long",
+                    day: "numeric", month: "long", year: "numeric"
+                });
+                dia.textContent =
+                    rotulo.charAt(0).toLocaleUpperCase("pt-BR") +
+                    rotulo.slice(1);
+            } else {
+                dia.textContent = "Sem data";
+            }
+            caixa.appendChild(dia);
+        }
+        const bloco = document.createElement("section");
+        bloco.className = "clinico-grupo";
+        const temVinculo = grupo.atendimentoId !== null &&
+            grupo.atendimentoId !== undefined ||
+            grupo.agendamentoId !== null &&
+            grupo.agendamentoId !== undefined;
+        const cabecalho = document.createElement("div");
+        cabecalho.className = "clinico-grupo-cabecalho";
+        const tituloGrupo = document.createElement("h4");
+        tituloGrupo.textContent = temVinculo
+            ? (grupo.atendimentoId !== null &&
+               grupo.atendimentoId !== undefined
+                ? "Atendimento" : "Consulta") +
+              (horaClinicoClube(grupo.data)
+                ? " das " + horaClinicoClube(grupo.data) : "")
+            : (ROTULOS_TIPO_CLINICO_CLUBE[grupo.principal.tipo] ||
+               "Registro") + " avulso" +
+              (horaClinicoClube(grupo.data)
+                ? " das " + horaClinicoClube(grupo.data) : "");
+        cabecalho.appendChild(tituloGrupo);
+        const veterinario = grupo.itens
+            .map(item => item.veterinario_nome).find(Boolean);
+        const modalidade = grupo.itens
+            .map(modalidadeClinicoClube).find(Boolean);
+        const meta = [veterinario ? nomeExibicaoClube(veterinario) : "",
+            modalidade].filter(Boolean).join(" · ");
+        if (meta) {
+            const linhaMeta = document.createElement("p");
+            linhaMeta.className = "clinico-meta";
+            linhaMeta.textContent = meta;
+            cabecalho.appendChild(linhaMeta);
+        }
+        bloco.appendChild(cabecalho);
+        grupo.itens.forEach(item => {
+            bloco.appendChild(montarItemClinicoClube(item, petNome));
+        });
+        caixa.appendChild(bloco);
+    });
+}
+
+/* Fallback da API antiga: mesma linha do tempo a partir de
+   prontuários, receitas e arquivos da rota atual. */
+function construirItensClinicoClube(dados) {
+    const itens = [];
+    (dados.consultas || dados.agendamentos || []).forEach(consulta => {
+        itens.push({
+            id: consulta.id, tipo: "agendamento",
+            data: consulta.data_hora,
+            titulo: consulta.servico || "Consulta veterinária",
+            resumo: ROTULOS_STATUS_AGENDA[consulta.status] ||
+                consulta.status,
+            agendamento_id: consulta.id,
+            veterinario_nome: consulta.veterinario_nome || null,
+            detalhes: {
+                modalidade_consulta: consulta.modalidade_consulta
+            }
+        });
+    });
+    (dados.prontuarios || []).forEach(prontuario => {
+        itens.push({
+            id: prontuario.id, tipo: "atendimento",
+            data: prontuario.created_at, titulo: "Atendimento",
+            resumo: prontuario.motivo || prontuario.diagnostico,
+            atendimento_id: prontuario.id,
+            agendamento_id: prontuario.appointment_id ?? null,
+            retorno_recomendado: prontuario.retorno_recomendado,
+            detalhes: {
+                motivo: prontuario.motivo,
+                observacoes_exame: prontuario.observacoes_exame,
+                diagnostico: prontuario.diagnostico,
+                conduta: prontuario.conduta
+            }
+        });
+    });
+    (dados.receitas || []).forEach(receita => {
+        itens.push({
+            id: receita.id, tipo: "receita",
+            data: receita.created_at, titulo: "Receita",
+            resumo: (receita.itens || [])
+                .map(item => item.medicamento).filter(Boolean).join(", "),
+            receita_id: receita.id,
+            atendimento_id: receita.atendimento_id ??
+                receita.prontuario_id ?? null,
+            agendamento_id: receita.appointment_id ?? null,
+            detalhes: { itens: receita.itens || [],
+                orientacoes_gerais: receita.orientacoes_gerais }
+        });
+    });
+    (dados.receitas_arquivo || dados.receitasArquivo || [])
+        .forEach(receita => {
+            itens.push({
+                id: receita.id, tipo: "receita_arquivo",
+                data: receita.data || receita.created_at,
+                titulo: receita.titulo || "Receita em arquivo",
+                arquivo_id: receita.arquivo_id ?? receita.id,
+                atendimento_id: receita.atendimento_id ?? null,
+                agendamento_id: receita.agendamento_id ??
+                    receita.appointment_id ?? null,
+                detalhes: { arquivo_nome: receita.arquivo_nome ||
+                    receita.nome_original,
+                    mime_tipo: receita.mime_tipo || receita.mime_type }
+            });
+        });
+    (dados.arquivos || []).forEach(arquivo => {
+        const ehFoto = String(arquivo.mime_type || "")
+            .startsWith("image/");
+        itens.push({
+            id: arquivo.id, tipo: ehFoto ? "foto" : "arquivo",
+            data: arquivo.created_at,
+            titulo: arquivo.titulo || arquivo.nome_original ||
+                "Arquivo clínico",
+            arquivo_id: arquivo.id,
+            atendimento_id: arquivo.atendimento_id ??
+                arquivo.prontuario_id ?? null,
+            agendamento_id: arquivo.appointment_id ?? null,
+            detalhes: { nome_original: arquivo.nome_original,
+                mime_type: arquivo.mime_type }
+        });
+    });
+    return itens;
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -4524,6 +5025,997 @@ async function carregarComprasClube() {
     }
     renderizarComprasClube();
 }
+
+/* =========================================================
+   Nova compra dentro do Clube (modal)
+   Reusa os contratos existentes da lojinha/checkout:
+     GET  /api/produtos
+     GET  /api/entregas/config
+     POST /api/entregas/cotar { cep }
+     POST /api/entregas/correios/cotacao { cep_destino, itens }
+       (PAC/SEDEX só quando a integração/Frenet está ativa;
+       sem integração, indisponível, sem frete inventado)
+     POST /api/pedidos com Idempotency-Key
+   Retirada no Shopping Barra, entrega local por km em
+   Salvador, Pix após confirmação ou pagar na retirada.
+   Esgotado ou sem preço não entra na sacola. Ao concluir,
+   o pedido pendente aparece em Minhas compras e os pontos
+   ficam pendentes até a conclusão. WhatsApp da loja só
+   pelo clique da pessoa, nunca automático.
+========================================================= */
+
+let produtosNovaCompra = [];
+let sacolaNovaCompra = new Map(); // produto_id -> quantidade
+let configEntregasNovaCompra = null;
+let cotacaoEntregaNovaCompra = null;
+let cotacaoCorreiosNovaCompra = null;
+let correiosIndisponivelNovaCompra = false;
+let enviandoPedidoNovaCompra = false;
+let chaveIdempotenciaNovaCompra = null;
+let assinaturaPedidoNovaCompra = null;
+
+function elementoNovaCompra(id) {
+    return document.getElementById(id);
+}
+
+function criarNovaCompra(tag, classe, texto) {
+    const elemento = document.createElement(tag);
+    if (classe) elemento.className = classe;
+    if (texto !== undefined && texto !== null) {
+        elemento.textContent = texto;
+    }
+    return elemento;
+}
+
+async function chamarApiNovaCompra(caminho, opcoes) {
+    const opcoesApi = opcoes || {};
+    const resposta = await fetch(API_BASE_URL_CLUBE + caminho, {
+        credentials: "include",
+        ...opcoesApi,
+        headers: {
+            "Content-Type": "application/json",
+            ...(opcoesApi.headers || {})
+        }
+    });
+    const corpo = await resposta.json().catch(() => null);
+    if (!resposta.ok) {
+        const erro = new Error((corpo &&
+            (corpo.mensagem || corpo.erro)) ||
+            "Não foi possível concluir agora. Tente novamente.");
+        erro.status = resposta.status;
+        erro.dados = corpo;
+        throw erro;
+    }
+    return corpo || {};
+}
+
+function somenteDigitosNovaCompra(valor) {
+    return String(valor || "").replace(/\D/g, "");
+}
+
+function produtoComprávelNovaCompra(produto) {
+    return produto && produto.publicado !== false &&
+        produto.preco_centavos !== null &&
+        produto.preco_centavos !== undefined &&
+        Number(produto.preco_centavos) > 0 &&
+        produto.disponivel !== false &&
+        !(produto.estoque !== null && produto.estoque !== undefined &&
+            Number(produto.estoque) <= 0);
+}
+
+function estoqueTextoNovaCompra(produto) {
+    if (produto.disponivel === false ||
+        (produto.estoque !== null && produto.estoque !== undefined &&
+            Number(produto.estoque) <= 0)) {
+        return "Esgotado";
+    }
+    if (produto.estoque !== null && produto.estoque !== undefined) {
+        const estoque = Number(produto.estoque);
+        return estoque === 1 ? "1 em estoque" : estoque + " em estoque";
+    }
+    return "Disponível";
+}
+
+function imagemProdutoNovaCompra(produto) {
+    const url = produto.imagem_url;
+    if (typeof url !== "string" || !url) return null;
+    if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/
+        .test(url)) return url;
+    if (/^(\.\.\/img\/|img\/|\/)/.test(url)) {
+        return url.startsWith("img/") ? "../" + url : url;
+    }
+    try {
+        const analisada = new URL(url);
+        return analisada.protocol === "https:" ||
+            analisada.protocol === "http:" ? url : null;
+    } catch (erro) { return null; }
+}
+
+function quantidadeMaximaNovaCompra(produto) {
+    if (produto.estoque === null || produto.estoque === undefined) {
+        return 99;
+    }
+    return Math.max(0, Number(produto.estoque));
+}
+
+function definirQuantidadeNovaCompra(produto, quantidade) {
+    const maxima = quantidadeMaximaNovaCompra(produto);
+    const nova = Math.max(0, Math.min(maxima, quantidade));
+    if (nova === 0) sacolaNovaCompra.delete(String(produto.id));
+    else sacolaNovaCompra.set(String(produto.id), nova);
+    if (cotacaoCorreiosNovaCompra) {
+        // PAC/SEDEX dependem dos itens: sacola mudou, a
+        // cotação anterior não vale mais.
+        cotacaoCorreiosNovaCompra = null;
+        const opcoes = elementoNovaCompra("novaCompraOpcoesCorreios");
+        if (opcoes) opcoes.replaceChildren();
+        const resultado = elementoNovaCompra(
+            "novaCompraResultadoCorreios");
+        if (resultado) {
+            resultado.textContent =
+                "Sacola alterada: calcule PAC e SEDEX novamente.";
+        }
+    }
+    renderizarProdutosNovaCompra();
+    renderizarSacolaNovaCompra();
+}
+
+function montarCartaoProdutoNovaCompra(produto) {
+    const compravel = produtoComprávelNovaCompra(produto);
+    const quantidade = sacolaNovaCompra.get(String(produto.id)) || 0;
+    const cartao = criarNovaCompra("article",
+        "nova-compra-produto" + (compravel ? "" : " indisponivel"));
+    const caixaFoto = criarNovaCompra("div", "nova-compra-foto");
+    const urlFoto = imagemProdutoNovaCompra(produto);
+    if (urlFoto) {
+        const img = document.createElement("img");
+        img.src = urlFoto;
+        img.alt = produto.nome || "Produto da loja";
+        img.loading = "lazy";
+        img.addEventListener("error", () => {
+            caixaFoto.replaceChildren(criarNovaCompra("span",
+                "nova-compra-sem-foto", "Foto em breve"));
+        }, { once: true });
+        caixaFoto.appendChild(img);
+    } else {
+        caixaFoto.appendChild(criarNovaCompra("span",
+            "nova-compra-sem-foto", "Foto em breve"));
+    }
+    cartao.appendChild(caixaFoto);
+    const info = criarNovaCompra("div", "nova-compra-produto-info");
+    const rotulosPara = { caes: "Cães", gatos: "Gatos",
+        caes_e_gatos: "Cães e gatos" };
+    info.appendChild(criarNovaCompra("small", "nova-compra-categoria",
+        [produto.categoria, rotulosPara[produto.para] || produto.para]
+            .filter(Boolean).join(" · ") || "Curadoria Dengo"));
+    info.appendChild(criarNovaCompra("h4", null,
+        produto.nome || "Produto"));
+    const detalhe = [produto.marca, produto.tamanho_volume]
+        .filter(Boolean).join(" · ");
+    if (detalhe) info.appendChild(criarNovaCompra("p", null, detalhe));
+    const semPreco = produto.preco_centavos === null ||
+        produto.preco_centavos === undefined ||
+        Number(produto.preco_centavos) <= 0;
+    info.appendChild(criarNovaCompra("strong", "nova-compra-preco",
+        semPreco ? "Preço a confirmar na loja"
+            : formatarReaisClube(produto.preco_centavos)));
+    info.appendChild(criarNovaCompra("p", "nova-compra-estoque",
+        semPreco && estoqueTextoNovaCompra(produto) !== "Esgotado"
+            ? estoqueTextoNovaCompra(produto) +
+              " · sem preço, não dá para comprar por aqui"
+            : estoqueTextoNovaCompra(produto)));
+    cartao.appendChild(info);
+
+    const controle = criarNovaCompra("div", "nova-compra-quantidade");
+    if (!compravel) {
+        controle.appendChild(criarNovaCompra("span",
+            "nova-compra-indisponivel",
+            estoqueTextoNovaCompra(produto) === "Esgotado"
+                ? "Esgotado" : "Indisponível"));
+    } else if (quantidade === 0) {
+        const adicionar = criarNovaCompra("button",
+            "primary-button nova-compra-adicionar", "Adicionar");
+        adicionar.type = "button";
+        adicionar.setAttribute("aria-label",
+            "Adicionar " + (produto.nome || "produto") + " à sacola");
+        adicionar.addEventListener("click", () =>
+            definirQuantidadeNovaCompra(produto, 1));
+        controle.appendChild(adicionar);
+    } else {
+        const diminuir = criarNovaCompra("button",
+            "nova-compra-qtd-botao", "−");
+        diminuir.type = "button";
+        diminuir.setAttribute("aria-label",
+            "Diminuir quantidade de " + (produto.nome || "produto"));
+        diminuir.addEventListener("click", () =>
+            definirQuantidadeNovaCompra(produto, quantidade - 1));
+        const valor = criarNovaCompra("span",
+            "nova-compra-qtd-valor", String(quantidade));
+        valor.setAttribute("aria-label",
+            quantidade + " na sacola");
+        const aumentar = criarNovaCompra("button",
+            "nova-compra-qtd-botao", "+");
+        aumentar.type = "button";
+        aumentar.disabled =
+            quantidade >= quantidadeMaximaNovaCompra(produto);
+        aumentar.setAttribute("aria-label",
+            "Aumentar quantidade de " + (produto.nome || "produto"));
+        aumentar.addEventListener("click", () =>
+            definirQuantidadeNovaCompra(produto, quantidade + 1));
+        controle.append(diminuir, valor, aumentar);
+    }
+    cartao.appendChild(controle);
+    return cartao;
+}
+
+function renderizarProdutosNovaCompra() {
+    const caixa = elementoNovaCompra("novaCompraProdutos");
+    if (!caixa) return;
+    const busca = (elementoNovaCompra("novaCompraBusca").value || "")
+        .trim().toLocaleLowerCase("pt-BR");
+    const categoria = elementoNovaCompra("novaCompraCategoria").value;
+    const soDisponiveis =
+        elementoNovaCompra("novaCompraSoDisponiveis").checked;
+    const filtrados = produtosNovaCompra.filter(produto => {
+        if (categoria && produto.categoria !== categoria) return false;
+        if (soDisponiveis && !produtoComprávelNovaCompra(produto)) {
+            return false;
+        }
+        if (!busca) return true;
+        return [produto.nome, produto.marca, produto.categoria,
+            produto.tamanho_volume].filter(Boolean).join(" ")
+            .toLocaleLowerCase("pt-BR").includes(busca);
+    });
+    if (!produtosNovaCompra.length) {
+        caixa.replaceChildren(criarNovaCompra("p", "empty-state",
+            "Nenhum produto publicado na loja ainda."));
+        return;
+    }
+    if (!filtrados.length) {
+        caixa.replaceChildren(criarNovaCompra("p", "empty-state",
+            "Nenhum produto encontrado para esta busca e filtro."));
+        return;
+    }
+    caixa.replaceChildren(
+        ...filtrados.map(montarCartaoProdutoNovaCompra));
+}
+
+function itensSacolaNovaCompra() {
+    return [...sacolaNovaCompra.entries()].map(([id, quantidade]) => {
+        const produto = produtosNovaCompra.find(p =>
+            String(p.id) === id);
+        return produto ? { produto, quantidade } : null;
+    }).filter(Boolean);
+}
+
+function recebimentoNovaCompra() {
+    const marcado = document.querySelector(
+        'input[name="novaCompraRecebimento"]:checked');
+    return marcado ? marcado.value : "retirada";
+}
+
+function pagamentoNovaCompra() {
+    const marcado = document.querySelector(
+        'input[name="novaCompraPagamento"]:checked');
+    return marcado ? marcado.value : "pix_apos_confirmacao";
+}
+
+function freteNovaCompra() {
+    const recebimento = recebimentoNovaCompra();
+    if (recebimento === "retirada") return 0;
+    if (recebimento === "correios") {
+        if (!cotacaoCorreiosNovaCompra) return null;
+        const opcao = cotacaoCorreiosNovaCompra.opcoes.find(o =>
+            o.servico === cotacaoCorreiosNovaCompra.servico);
+        return opcao ? Number(opcao.preco_centavos || 0) : null;
+    }
+    return cotacaoEntregaNovaCompra
+        ? Number(cotacaoEntregaNovaCompra.frete_centavos || 0) : null;
+}
+
+function renderizarSacolaNovaCompra() {
+    const caixa = elementoNovaCompra("novaCompraSacola");
+    if (!caixa) return;
+    const itens = itensSacolaNovaCompra();
+    if (!itens.length) {
+        caixa.replaceChildren(criarNovaCompra("p", null,
+            "Sua sacola está vazia. Adicione produtos acima."));
+    } else {
+        caixa.replaceChildren(...itens.map(({ produto, quantidade }) => {
+            const linha = criarNovaCompra("div", "nova-compra-sacola-item");
+            const texto = criarNovaCompra("span", null,
+                quantidade + " × " + (produto.nome || "Produto"));
+            const valor = criarNovaCompra("strong", null,
+                formatarReaisClube(
+                    Number(produto.preco_centavos) * quantidade));
+            const remover = criarNovaCompra("button",
+                "nova-compra-remover", "Remover");
+            remover.type = "button";
+            remover.setAttribute("aria-label",
+                "Remover " + (produto.nome || "produto") + " da sacola");
+            remover.addEventListener("click", () =>
+                definirQuantidadeNovaCompra(produto, 0));
+            linha.append(texto, valor, remover);
+            return linha;
+        }));
+    }
+    const subtotal = itens.reduce((total, { produto, quantidade }) =>
+        total + Number(produto.preco_centavos) * quantidade, 0);
+    const frete = freteNovaCompra();
+    elementoNovaCompra("novaCompraSubtotal").textContent =
+        formatarReaisClube(subtotal);
+    elementoNovaCompra("novaCompraFrete").textContent = frete === null
+        ? (recebimentoNovaCompra() === "correios" &&
+           correiosIndisponivelNovaCompra
+            ? "Indisponível no momento" : "Calcular pelo CEP")
+        : frete === 0 ? "Grátis" : formatarReaisClube(frete);
+    elementoNovaCompra("novaCompraTotal").textContent = frete === null
+        ? formatarReaisClube(subtotal) + " + frete"
+        : formatarReaisClube(subtotal + frete);
+    const pontos = frete === null ? null
+        : Math.floor((subtotal + frete) / 100);
+    elementoNovaCompra("novaCompraPontos").textContent = itens.length
+        ? pontos === null
+            ? "Os pontos desta compra ficam pendentes e somam " +
+              "no saldo quando ela for concluída."
+            : "Pontos pendentes desta compra: " + pontos +
+              " — somam no saldo quando ela for concluída."
+        : "";
+    const enviar = elementoNovaCompra("novaCompraEnviar");
+    enviar.disabled = !itens.length || enviandoPedidoNovaCompra;
+    enviar.textContent = enviandoPedidoNovaCompra
+        ? "Enviando pedido…" : "Enviar pedido";
+}
+
+function atualizarRecebimentoNovaCompra() {
+    const recebimento = recebimentoNovaCompra();
+    elementoNovaCompra("novaCompraCamposEntrega").hidden =
+        recebimento !== "entrega";
+    elementoNovaCompra("novaCompraCamposCorreios").hidden =
+        recebimento !== "correios";
+    const pagarRetirada = document.querySelector(
+        'input[name="novaCompraPagamento"][value="pagar_na_retirada"]');
+    if (pagarRetirada) {
+        pagarRetirada.disabled = recebimento !== "retirada";
+        if (recebimento !== "retirada" && pagarRetirada.checked) {
+            document.querySelector(
+                'input[name="novaCompraPagamento"]' +
+                '[value="pix_apos_confirmacao"]').checked = true;
+        }
+    }
+    renderizarSacolaNovaCompra();
+}
+
+function mostrarMensagemNovaCompra(texto) {
+    const mensagem = elementoNovaCompra("novaCompraMensagem");
+    mensagem.textContent = texto || "";
+    mensagem.hidden = !texto;
+    if (texto) mensagem.scrollIntoView({ behavior: "smooth",
+        block: "center" });
+}
+
+async function carregarProdutosNovaCompra() {
+    const caixa = elementoNovaCompra("novaCompraProdutos");
+    caixa.replaceChildren(criarNovaCompra("p", "empty-state",
+        "Carregando produtos…"));
+    try {
+        const resultado = await chamarApiNovaCompra("/api/produtos",
+            { method: "GET" });
+        produtosNovaCompra = (resultado.produtos || [])
+            .filter(produto => produto.publicado !== false);
+        // Sacola só mantém produto ainda comprável e dentro
+        // do estoque atual.
+        [...sacolaNovaCompra.entries()].forEach(([id, quantidade]) => {
+            const produto = produtosNovaCompra.find(p =>
+                String(p.id) === id);
+            if (!produto || !produtoComprávelNovaCompra(produto)) {
+                sacolaNovaCompra.delete(id);
+            } else if (quantidade >
+                quantidadeMaximaNovaCompra(produto)) {
+                sacolaNovaCompra.set(id,
+                    quantidadeMaximaNovaCompra(produto));
+            }
+        });
+        const selectCategoria =
+            elementoNovaCompra("novaCompraCategoria");
+        const atual = selectCategoria.value;
+        const categorias = [...new Set(produtosNovaCompra
+            .map(p => p.categoria).filter(Boolean))]
+            .sort((a, b) => a.localeCompare(b, "pt-BR"));
+        selectCategoria.replaceChildren(
+            criarNovaCompra("option", null, "Todas as categorias"));
+        selectCategoria.firstChild.value = "";
+        categorias.forEach(categoria => {
+            const opcao = criarNovaCompra("option", null, categoria);
+            opcao.value = categoria;
+            selectCategoria.appendChild(opcao);
+        });
+        if (categorias.includes(atual)) selectCategoria.value = atual;
+    } catch (erro) {
+        produtosNovaCompra = [];
+        caixa.replaceChildren(criarNovaCompra("p", "empty-state",
+            "Não foi possível carregar os produtos agora: " +
+            erro.message));
+        return;
+    }
+    renderizarProdutosNovaCompra();
+    renderizarSacolaNovaCompra();
+}
+
+async function carregarConfigNovaCompra() {
+    try {
+        configEntregasNovaCompra = await chamarApiNovaCompra(
+            "/api/entregas/config", { method: "GET" });
+    } catch (erro) {
+        configEntregasNovaCompra = null;
+    }
+    const retirada = configEntregasNovaCompra &&
+        configEntregasNovaCompra.retirada;
+    const radioRetirada = document.querySelector(
+        'input[name="novaCompraRecebimento"][value="retirada"]');
+    if (retirada && retirada.ativa === false) {
+        radioRetirada.disabled = true;
+        elementoNovaCompra("novaCompraRetiradaInfo").textContent =
+            "Retirada indisponível no momento.";
+        if (radioRetirada.checked) {
+            document.querySelector(
+                'input[name="novaCompraRecebimento"][value="entrega"]')
+                .checked = true;
+        }
+    } else {
+        radioRetirada.disabled = false;
+        elementoNovaCompra("novaCompraRetiradaInfo").textContent =
+            (retirada && retirada.orientacao) ||
+            "Grátis no Shopping Barra, após a confirmação da loja.";
+    }
+    const frete = configEntregasNovaCompra &&
+        configEntregasNovaCompra.frete;
+    elementoNovaCompra("novaCompraEntregaInfo").textContent =
+        frete && frete.base_centavos !== null &&
+        frete.base_centavos !== undefined &&
+        frete.por_km_centavos !== null &&
+        frete.por_km_centavos !== undefined
+            ? "Entrega local em Salvador: " +
+              formatarReaisClube(frete.base_centavos) + " de base + " +
+              formatarReaisClube(frete.por_km_centavos) +
+              " por km a partir do Shopping Barra, calculado pelo CEP."
+            : "Entrega local em Salvador: frete calculado pela " +
+              "distância a partir do Shopping Barra, pelo CEP.";
+    atualizarRecebimentoNovaCompra();
+}
+
+function abrirNovaCompra() {
+    const dialogo = elementoNovaCompra("novaCompraDialog");
+    elementoNovaCompra("novaCompraSucesso").hidden = true;
+    elementoNovaCompra("novaCompraForm").hidden = false;
+    mostrarMensagemNovaCompra("");
+    if (typeof dialogo.showModal === "function") {
+        if (!dialogo.open) dialogo.showModal();
+    } else {
+        dialogo.setAttribute("open", "");
+    }
+    elementoNovaCompra("novaCompraBusca").focus();
+    carregarProdutosNovaCompra();
+    carregarConfigNovaCompra();
+}
+
+function fecharNovaCompra() {
+    const dialogo = elementoNovaCompra("novaCompraDialog");
+    if (dialogo.open && typeof dialogo.close === "function") {
+        dialogo.close();
+    } else {
+        dialogo.removeAttribute("open");
+    }
+    const botao = elementoNovaCompra("novaCompraButton");
+    if (botao) botao.focus();
+}
+
+function linkWhatsappPedidoNovaCompra(pedido, itens) {
+    const identidade = window.DengoIdentidade || {};
+    const nomeLoja = identidade.nome || "Dengo de Pata";
+    const whatsapp = String(identidade.whatsapp ||
+        (configEntregasNovaCompra &&
+            configEntregasNovaCompra.whatsapp_loja) ||
+        "5574981119595").replace(/\D/g, "");
+    const linhas = ["*" + nomeLoja + " — novo pedido*", "",
+        "*Pedido:* #" + pedido.id,
+        "*Cliente:* " + (clubeConfig.customerFullName || ""), "",
+        "*Itens:*"];
+    itens.forEach(item => {
+        const nome = item.nome ||
+            (item.produto && item.produto.nome) || "Produto";
+        const detalhe = [item.marca, item.tamanho_volume]
+            .filter(Boolean).join(" · ");
+        linhas.push("• " + item.quantidade + "x " + nome +
+            (detalhe ? " (" + detalhe + ")" : ""));
+    });
+    linhas.push("");
+    const metodo = pedido.metodo === "correios_sedex" ||
+        pedido.recebimento === "correios_sedex"
+        ? "Correios SEDEX"
+        : pedido.metodo === "correios_pac" ||
+          pedido.recebimento === "correios_pac"
+            ? "Correios PAC" : null;
+    linhas.push("*Recebimento:* " + (metodo ||
+        (pedido.recebimento === "entrega"
+            ? "Entrega em Salvador"
+            : pedido.recebimento === "correios"
+                ? "Envio pelos Correios"
+                : "Retirada na loja (Shopping Barra)")));
+    if (pedido.frete_centavos !== null &&
+        pedido.frete_centavos !== undefined) {
+        linhas.push("*Frete:* " +
+            formatarReaisClube(pedido.frete_centavos));
+    }
+    linhas.push("*Pagamento:* " +
+        (pedido.pagamento === "pagar_na_retirada"
+            ? "Pagar na retirada" : "Pix após a loja confirmar"));
+    if (pedido.total_centavos !== null &&
+        pedido.total_centavos !== undefined) {
+        linhas.push("*Total:* " +
+            formatarReaisClube(pedido.total_centavos));
+    }
+    if (pedido.observacoes) {
+        linhas.push("*Observações:* " + pedido.observacoes);
+    }
+    linhas.push("", "Acabei de fazer esse pedido no Clube. " +
+        "Podem confirmar, por favor?");
+    return "https://wa.me/" + whatsapp +
+        "?text=" + encodeURIComponent(linhas.join("\n"));
+}
+
+function chaveIdempotenciaParaNovaCompra(dados) {
+    const assinatura = JSON.stringify(dados);
+    if (!chaveIdempotenciaNovaCompra ||
+        assinatura !== assinaturaPedidoNovaCompra) {
+        chaveIdempotenciaNovaCompra =
+            window.crypto && window.crypto.randomUUID
+                ? window.crypto.randomUUID()
+                : Array.from(window.crypto.getRandomValues(
+                    new Uint8Array(16)), byte =>
+                    byte.toString(16).padStart(2, "0")).join("");
+        assinaturaPedidoNovaCompra = assinatura;
+    }
+    return chaveIdempotenciaNovaCompra;
+}
+
+async function enviarPedidoNovaCompra(evento) {
+    evento.preventDefault();
+    if (enviandoPedidoNovaCompra) return;
+    mostrarMensagemNovaCompra("");
+    const itens = itensSacolaNovaCompra();
+    if (!itens.length) {
+        mostrarMensagemNovaCompra("Sua sacola está vazia.");
+        return;
+    }
+    const recebimento = recebimentoNovaCompra();
+    const dados = {
+        itens: itens.map(({ produto, quantidade }) => ({
+            produto_id: produto.id, quantidade
+        })),
+        recebimento,
+        pagamento: pagamentoNovaCompra(),
+        observacoes: elementoNovaCompra("novaCompraObservacoes")
+            .value.trim() || null
+    };
+    if (recebimento === "entrega") {
+        const cep = somenteDigitosNovaCompra(
+            elementoNovaCompra("novaCompraCep").value);
+        if (cep.length !== 8) {
+            mostrarMensagemNovaCompra(
+                "Informe um CEP válido com 8 dígitos.");
+            elementoNovaCompra("novaCompraCep").focus();
+            return;
+        }
+        if (!cotacaoEntregaNovaCompra ||
+            cotacaoEntregaNovaCompra.cep !== cep) {
+            mostrarMensagemNovaCompra(
+                "Calcule o frete desse CEP antes de enviar o pedido.");
+            elementoNovaCompra("novaCompraCotarEntrega").focus();
+            return;
+        }
+        dados.endereco = {
+            cep,
+            rua: elementoNovaCompra("novaCompraRua").value.trim(),
+            numero: elementoNovaCompra("novaCompraNumero").value.trim(),
+            complemento: elementoNovaCompra("novaCompraComplemento")
+                .value.trim() || null,
+            bairro: elementoNovaCompra("novaCompraBairro").value.trim(),
+            cidade: elementoNovaCompra("novaCompraCidade").value.trim()
+        };
+        if (!dados.endereco.rua || !dados.endereco.numero ||
+            !dados.endereco.bairro || !dados.endereco.cidade) {
+            mostrarMensagemNovaCompra(
+                "Preencha rua, número, bairro e cidade para a entrega.");
+            return;
+        }
+    }
+    if (recebimento === "correios") {
+        const cep = somenteDigitosNovaCompra(
+            elementoNovaCompra("novaCompraCorreiosCep").value);
+        const opcao = cotacaoCorreiosNovaCompra &&
+            cotacaoCorreiosNovaCompra.opcoes.find(o =>
+                o.servico === cotacaoCorreiosNovaCompra.servico);
+        if (correiosIndisponivelNovaCompra) {
+            mostrarMensagemNovaCompra(
+                "O envio nacional pelos Correios ainda não está " +
+                "disponível. Escolha retirada ou entrega em Salvador.");
+            return;
+        }
+        if (cep.length !== 8 || !cotacaoCorreiosNovaCompra ||
+            cotacaoCorreiosNovaCompra.cep !== cep || !opcao) {
+            mostrarMensagemNovaCompra(
+                "Calcule PAC e SEDEX desse CEP e escolha uma opção " +
+                "antes de enviar o pedido.");
+            elementoNovaCompra("novaCompraCotarCorreios").focus();
+            return;
+        }
+        const enderecoEnvio = {
+            destinatario: elementoNovaCompra(
+                "novaCompraCorreiosDestinatario").value.trim(),
+            cep,
+            rua: elementoNovaCompra("novaCompraCorreiosRua")
+                .value.trim(),
+            numero: elementoNovaCompra("novaCompraCorreiosNumero")
+                .value.trim(),
+            complemento: elementoNovaCompra(
+                "novaCompraCorreiosComplemento").value.trim() || null,
+            bairro: elementoNovaCompra("novaCompraCorreiosBairro")
+                .value.trim(),
+            cidade: elementoNovaCompra("novaCompraCorreiosCidade")
+                .value.trim(),
+            uf: elementoNovaCompra("novaCompraCorreiosUf")
+                .value.trim().toUpperCase(),
+            referencia: elementoNovaCompra(
+                "novaCompraCorreiosReferencia").value.trim() || null
+        };
+        if (!enderecoEnvio.destinatario || !enderecoEnvio.rua ||
+            !enderecoEnvio.numero || !enderecoEnvio.bairro ||
+            !enderecoEnvio.cidade ||
+            !/^[A-Z]{2}$/.test(enderecoEnvio.uf)) {
+            mostrarMensagemNovaCompra(
+                "Preencha quem recebe, rua, número, bairro, cidade " +
+                "e UF para o envio pelos Correios.");
+            return;
+        }
+        dados.metodo = opcao.servico === "SEDEX"
+            ? "correios_sedex" : "correios_pac";
+        dados.endereco_envio = enderecoEnvio;
+        dados.endereco = enderecoEnvio;
+    }
+    enviandoPedidoNovaCompra = true;
+    renderizarSacolaNovaCompra();
+    try {
+        const resultado = await chamarApiNovaCompra("/api/pedidos", {
+            method: "POST",
+            headers: {
+                "Idempotency-Key":
+                    chaveIdempotenciaParaNovaCompra(dados)
+            },
+            body: JSON.stringify(dados)
+        });
+        const pedido = resultado.pedido || resultado;
+        const itensPedido = pedido.itens && pedido.itens.length
+            ? pedido.itens
+            : itens.map(({ produto, quantidade }) => ({
+                nome: produto.nome, marca: produto.marca,
+                tamanho_volume: produto.tamanho_volume, quantidade
+            }));
+        const pedidoCompleto = {
+            ...pedido,
+            recebimento: pedido.recebimento || dados.recebimento,
+            metodo: pedido.metodo || dados.metodo,
+            pagamento: pedido.pagamento || dados.pagamento,
+            observacoes: pedido.observacoes || dados.observacoes
+        };
+        sacolaNovaCompra.clear();
+        cotacaoEntregaNovaCompra = null;
+        cotacaoCorreiosNovaCompra = null;
+        chaveIdempotenciaNovaCompra = null;
+        assinaturaPedidoNovaCompra = null;
+        renderizarProdutosNovaCompra();
+        renderizarSacolaNovaCompra();
+        const pontos = pontosDaCompraClube(pedidoCompleto);
+        elementoNovaCompra("novaCompraSucessoDetalhe").textContent =
+            "Pedido nº " + pedido.id +
+            " criado e pendente, aguardando confirmação da loja" +
+            (pedido.total_centavos !== null &&
+             pedido.total_centavos !== undefined
+                ? ", total de " +
+                  formatarReaisClube(pedido.total_centavos) : "") +
+            ". " + pontos + " pontos ficam pendentes e somam " +
+            "no saldo quando a compra for concluída.";
+        elementoNovaCompra("novaCompraWhatsapp").href =
+            linkWhatsappPedidoNovaCompra(pedidoCompleto, itensPedido);
+        elementoNovaCompra("novaCompraForm").hidden = true;
+        elementoNovaCompra("novaCompraSucesso").hidden = false;
+        elementoNovaCompra("novaCompraVerPedidos").focus();
+        // Minhas compras e pontos já atualizados atrás do modal.
+        carregarComprasClube();
+        if (typeof carregarPontosClube === "function") {
+            carregarPontosClube();
+        }
+    } catch (erro) {
+        mostrarMensagemNovaCompra(erro.status === 401
+            ? "Sua sessão expirou. Entre novamente para enviar o pedido."
+            : erro.message);
+    } finally {
+        enviandoPedidoNovaCompra = false;
+        renderizarSacolaNovaCompra();
+    }
+}
+
+function ligarNovaCompraClube() {
+    const botao = elementoNovaCompra("novaCompraButton");
+    const dialogo = elementoNovaCompra("novaCompraDialog");
+    if (!botao || !dialogo) return;
+    botao.addEventListener("click", abrirNovaCompra);
+    elementoNovaCompra("novaCompraFechar")
+        .addEventListener("click", fecharNovaCompra);
+    elementoNovaCompra("novaCompraCancelar")
+        .addEventListener("click", fecharNovaCompra);
+    elementoNovaCompra("novaCompraContinuar")
+        .addEventListener("click", fecharNovaCompra);
+    elementoNovaCompra("novaCompraVerPedidos")
+        .addEventListener("click", async () => {
+            fecharNovaCompra();
+            const filtro = elementoNovaCompra("purchaseStatusFilter");
+            if (filtro) filtro.value = "pendente";
+            navigateToSection("compras");
+            await carregarComprasClube();
+        });
+    dialogo.addEventListener("click", evento => {
+        if (evento.target === dialogo) fecharNovaCompra();
+    });
+    dialogo.addEventListener("cancel", evento => {
+        evento.preventDefault();
+        fecharNovaCompra();
+    });
+    ["novaCompraBusca", "novaCompraCategoria",
+     "novaCompraSoDisponiveis"].forEach(id => {
+        elementoNovaCompra(id).addEventListener("input",
+            renderizarProdutosNovaCompra);
+        elementoNovaCompra(id).addEventListener("change",
+            renderizarProdutosNovaCompra);
+    });
+    document.querySelectorAll(
+        'input[name="novaCompraRecebimento"]').forEach(radio => {
+        radio.addEventListener("change",
+            atualizarRecebimentoNovaCompra);
+    });
+    if (window.DengoCep) {
+        window.DengoCep.ligarCampo(elementoNovaCompra("novaCompraCep"), {
+            rua: elementoNovaCompra("novaCompraRua"),
+            bairro: elementoNovaCompra("novaCompraBairro"),
+            cidade: elementoNovaCompra("novaCompraCidade")
+        }, {
+            contexto: "local",
+            aoDigitar: () => {
+                if (cotacaoEntregaNovaCompra &&
+                    somenteDigitosNovaCompra(
+                        elementoNovaCompra("novaCompraCep").value) !==
+                        cotacaoEntregaNovaCompra.cep) {
+                    cotacaoEntregaNovaCompra = null;
+                    elementoNovaCompra("novaCompraResultadoFrete")
+                        .textContent =
+                        "CEP alterado: calcule o frete novamente.";
+                    renderizarSacolaNovaCompra();
+                }
+            },
+            aoErro: (codigo, mensagem) => {
+                elementoNovaCompra("novaCompraResultadoFrete")
+                    .textContent = mensagem;
+            }
+        });
+        window.DengoCep.ligarCampo(
+            elementoNovaCompra("novaCompraCorreiosCep"), {
+                rua: elementoNovaCompra("novaCompraCorreiosRua"),
+                bairro: elementoNovaCompra("novaCompraCorreiosBairro"),
+                cidade: elementoNovaCompra("novaCompraCorreiosCidade"),
+                uf: elementoNovaCompra("novaCompraCorreiosUf")
+            }, {
+                aoDigitar: () => {
+                    if (cotacaoCorreiosNovaCompra &&
+                        somenteDigitosNovaCompra(elementoNovaCompra(
+                            "novaCompraCorreiosCep").value) !==
+                            cotacaoCorreiosNovaCompra.cep) {
+                        cotacaoCorreiosNovaCompra = null;
+                        elementoNovaCompra("novaCompraOpcoesCorreios")
+                            .replaceChildren();
+                        elementoNovaCompra("novaCompraResultadoCorreios")
+                            .textContent =
+                            "CEP alterado: calcule PAC e SEDEX novamente.";
+                        renderizarSacolaNovaCompra();
+                    }
+                },
+                aoErro: (codigo, mensagem) => {
+                    elementoNovaCompra("novaCompraResultadoCorreios")
+                        .textContent = mensagem;
+                }
+            });
+    }
+    elementoNovaCompra("novaCompraCotarEntrega")
+        .addEventListener("click", async () => {
+            const cep = somenteDigitosNovaCompra(
+                elementoNovaCompra("novaCompraCep").value);
+            const resultadoCaixa =
+                elementoNovaCompra("novaCompraResultadoFrete");
+            if (cep.length !== 8) {
+                resultadoCaixa.textContent = window.DengoCep
+                    ? window.DengoCep.mensagemErro("cep_incompleto")
+                    : "Confira o CEP: são 8 dígitos, no formato 00000-000.";
+                elementoNovaCompra("novaCompraCep").focus();
+                return;
+            }
+            resultadoCaixa.textContent = "Calculando frete…";
+            try {
+                const resultado = await chamarApiNovaCompra(
+                    "/api/entregas/cotar", {
+                        method: "POST",
+                        body: JSON.stringify({ cep })
+                    });
+                if (!resultado.atende) {
+                    cotacaoEntregaNovaCompra = null;
+                    const codigo = resultado.codigo || resultado.code;
+                    resultadoCaixa.textContent =
+                        (window.DengoCep &&
+                         window.DengoCep.mensagemErro(codigo, "local")) ||
+                        resultado.mensagem || resultado.erro ||
+                        "A entrega local não atende este CEP. Você pode " +
+                        "retirar no Shopping Barra ou usar o envio " +
+                        "nacional pelos Correios quando ativado.";
+                } else {
+                    cotacaoEntregaNovaCompra = {
+                        cep,
+                        frete_centavos:
+                            Number(resultado.frete_centavos || 0),
+                        distancia_km: resultado.distancia_km ??
+                            (resultado.frete &&
+                                resultado.frete.distancia_km) ?? null
+                    };
+                    const km = cotacaoEntregaNovaCompra.distancia_km;
+                    resultadoCaixa.textContent = "Entrega: " +
+                        formatarReaisClube(
+                            cotacaoEntregaNovaCompra.frete_centavos) +
+                        (km !== null && km !== undefined
+                            ? " — " + Number(km).toLocaleString("pt-BR", {
+                                minimumFractionDigits: 1,
+                                maximumFractionDigits: 1 }) +
+                              " km a partir do Shopping Barra"
+                            : " a partir do Shopping Barra") + ".";
+                }
+            } catch (erro) {
+                cotacaoEntregaNovaCompra = null;
+                const codigo = erro.dados &&
+                    (erro.dados.codigo || erro.dados.code);
+                resultadoCaixa.textContent =
+                    (window.DengoCep &&
+                     window.DengoCep.mensagemErro(codigo, "local")) ||
+                    erro.message;
+            }
+            renderizarSacolaNovaCompra();
+        });
+    elementoNovaCompra("novaCompraCotarCorreios")
+        .addEventListener("click", async () => {
+            const cep = somenteDigitosNovaCompra(
+                elementoNovaCompra("novaCompraCorreiosCep").value);
+            const resultadoCaixa =
+                elementoNovaCompra("novaCompraResultadoCorreios");
+            const caixaOpcoes =
+                elementoNovaCompra("novaCompraOpcoesCorreios");
+            if (cep.length !== 8) {
+                resultadoCaixa.textContent = window.DengoCep
+                    ? window.DengoCep.mensagemErro("cep_incompleto")
+                    : "Confira o CEP de destino: são 8 dígitos.";
+                elementoNovaCompra("novaCompraCorreiosCep").focus();
+                return;
+            }
+            const itens = itensSacolaNovaCompra();
+            if (!itens.length) {
+                resultadoCaixa.textContent = "Sua sacola está vazia.";
+                return;
+            }
+            resultadoCaixa.textContent =
+                "Calculando PAC e SEDEX nos Correios…";
+            const botao = elementoNovaCompra("novaCompraCotarCorreios");
+            botao.disabled = true;
+            try {
+                const resultado = await chamarApiNovaCompra(
+                    "/api/entregas/correios/cotacao", {
+                        method: "POST",
+                        body: JSON.stringify({
+                            cep_destino: cep,
+                            itens: itens.map(({ produto, quantidade }) => ({
+                                produto_id: produto.id, quantidade
+                            }))
+                        })
+                    });
+                const opcoes = Array.isArray(resultado.opcoes)
+                    ? resultado.opcoes.filter(opcao => opcao &&
+                        (opcao.servico === "PAC" ||
+                         opcao.servico === "SEDEX"))
+                    : [];
+                if (resultado.integracao_configurada === false ||
+                    !opcoes.length) {
+                    cotacaoCorreiosNovaCompra = null;
+                    correiosIndisponivelNovaCompra = true;
+                    caixaOpcoes.replaceChildren();
+                    resultadoCaixa.textContent =
+                        resultado.mensagem || resultado.erro ||
+                        "O envio nacional pelos Correios ainda não " +
+                        "está disponível nesta loja. Você pode retirar " +
+                        "no Shopping Barra ou, em Salvador, usar a " +
+                        "entrega local.";
+                    return;
+                }
+                correiosIndisponivelNovaCompra = false;
+                cotacaoCorreiosNovaCompra = {
+                    cep, opcoes, servico: opcoes[0].servico
+                };
+                caixaOpcoes.replaceChildren(...opcoes.map(opcao => {
+                    const rotulo = criarNovaCompra("label",
+                        "nova-compra-opcao");
+                    const radio = document.createElement("input");
+                    radio.type = "radio";
+                    radio.name = "novaCompraServicoCorreios";
+                    radio.value = opcao.servico;
+                    radio.checked =
+                        opcao.servico === cotacaoCorreiosNovaCompra.servico;
+                    radio.addEventListener("change", () => {
+                        cotacaoCorreiosNovaCompra.servico = opcao.servico;
+                        renderizarSacolaNovaCompra();
+                    });
+                    const prazo = opcao.prazo_dias_uteis
+                        ? opcao.prazo_dias_uteis +
+                          (opcao.prazo_dias_uteis === 1
+                              ? " dia útil" : " dias úteis")
+                        : "prazo a confirmar";
+                    const prevista = opcao.data_prevista
+                        ? " · previsão " + new Date(
+                            opcao.data_prevista + "T12:00:00")
+                            .toLocaleDateString("pt-BR")
+                        : "";
+                    const texto = criarNovaCompra("span");
+                    texto.append(
+                        criarNovaCompra("strong", null,
+                            "Correios " + opcao.servico),
+                        criarNovaCompra("small", null,
+                            formatarReaisClube(opcao.preco_centavos) +
+                            " · " + prazo + prevista));
+                    rotulo.append(radio, texto);
+                    return rotulo;
+                }));
+                resultadoCaixa.textContent =
+                    "Escolha PAC ou SEDEX. O valor final é recalculado " +
+                    "pela loja ao confirmar o pedido.";
+            } catch (erro) {
+                cotacaoCorreiosNovaCompra = null;
+                const codigo = erro.dados &&
+                    (erro.dados.codigo || erro.dados.code);
+                correiosIndisponivelNovaCompra = Boolean(erro.dados &&
+                    erro.dados.integracao_configurada === false);
+                caixaOpcoes.replaceChildren();
+                resultadoCaixa.textContent =
+                    (window.DengoCep &&
+                     window.DengoCep.mensagemErro(codigo)) ||
+                    (correiosIndisponivelNovaCompra
+                        ? "O envio nacional pelos Correios ainda não " +
+                          "está disponível nesta loja. Você pode retirar " +
+                          "no Shopping Barra ou, em Salvador, usar a " +
+                          "entrega local."
+                        : "Não foi possível calcular o envio agora: " +
+                          erro.message);
+            } finally {
+                botao.disabled = false;
+                renderizarSacolaNovaCompra();
+            }
+        });
+    elementoNovaCompra("novaCompraForm")
+        .addEventListener("submit", enviarPedidoNovaCompra);
+}
+
+ligarNovaCompraClube();
+
 
 function renderizarHistoricoPontosClube() {
     const caixa = document.getElementById("pointsHistory");

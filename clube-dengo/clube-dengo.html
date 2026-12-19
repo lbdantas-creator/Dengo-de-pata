@@ -15,6 +15,7 @@
     <link rel="icon" type="image/png" href="../img/favicon.png">
     <link rel="stylesheet" href="clube-dengo.css">
 
+    <script src="../loja/cep.js" defer></script>
     <script src="../loja/identidade.js" defer></script>
     <script src="clube-dengo.js" defer></script>
 </head>
@@ -984,22 +985,6 @@
                     </div>
                 </section>
 
-                <section class="clinico-pet" aria-labelledby="clinicoPetTitle">
-                    <h2 id="clinicoPetTitle">Prontuário, receitas e exames do seu pet</h2>
-                    <p>Depois da consulta, o prontuário (sem as anotações internas do veterinário), a receita para imprimir ou baixar e os arquivos de exame aparecem aqui.</p>
-                    <form id="clinicoPetForm" class="clinico-pet-form">
-                        <label for="clinicoPetSelect">Pet
-                            <select id="clinicoPetSelect">
-                                <option value="">Carregando seus pets…</option>
-                            </select>
-                        </label>
-                        <button type="submit" class="primary-button" id="clinicoPetSubmit">Ver prontuário e receitas</button>
-                    </form>
-                    <div id="clinicoPetResultado" aria-live="polite">
-                        <div class="empty-state"><p>Escolha o pet para ver o prontuário, as receitas e os arquivos dele.</p></div>
-                    </div>
-                </section>
-
             </section>
 
 
@@ -1261,7 +1246,8 @@
                     >
 
                     <p class="personal-data-note">
-                        Aqui você corrige seu nome e sobrenome.
+                        Só você altera seu nome e sobrenome, aqui no
+                        seu Perfil. A loja não altera seu nome por você.
                         E-mail, WhatsApp e CPF não mudam nesta tela.
                     </p>
 
@@ -1538,13 +1524,15 @@
                         </p>
                     </div>
 
-                    <a
+                    <button
+                        type="button"
                         class="primary-button nova-compra-button"
-                        href="../index.html#loja"
+                        id="novaCompraButton"
+                        aria-haspopup="dialog"
                     >
                         <svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
                         Nova compra
-                    </a>
+                    </button>
 
                 </div>
 
@@ -1998,6 +1986,209 @@
 
         </nav>
 
+
+        <!-- Nova compra dentro do Clube: produtos, sacola e
+             finalização na mesma janela, sem sair para a
+             página inicial. -->
+        <dialog class="nova-compra-dialog" id="novaCompraDialog"
+            aria-labelledby="novaCompraTitulo">
+            <div class="nova-compra-cabecalho">
+                <div>
+                    <h2 id="novaCompraTitulo">Nova compra</h2>
+                    <p>Escolha os produtos, monte sua sacola e finalize aqui mesmo, sem sair do Clube.</p>
+                </div>
+                <button type="button" class="nova-compra-fechar"
+                    id="novaCompraFechar" aria-label="Fechar nova compra">
+                    <svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>
+                </button>
+            </div>
+
+            <section class="nova-compra-sucesso" id="novaCompraSucesso" hidden>
+                <h3>Pedido recebido!</h3>
+                <p id="novaCompraSucessoDetalhe" aria-live="polite"></p>
+                <p>Para a loja receber seu pedido agora, toque no botão abaixo e envie a mensagem já pronta no WhatsApp. Nada é enviado sem o seu clique.</p>
+                <div class="nova-compra-acoes">
+                    <a class="primary-button nova-compra-whatsapp"
+                        id="novaCompraWhatsapp" href="#" target="_blank"
+                        rel="noopener noreferrer">Enviar pedido no WhatsApp</a>
+                    <button type="button" class="primary-button"
+                        id="novaCompraVerPedidos">Ver em Minhas compras</button>
+                    <button type="button" class="nova-compra-secundario"
+                        id="novaCompraContinuar">Continuar no Clube</button>
+                </div>
+            </section>
+
+            <form id="novaCompraForm" novalidate>
+                <p class="nova-compra-mensagem" id="novaCompraMensagem"
+                    role="status" aria-live="polite" hidden></p>
+
+                <fieldset class="nova-compra-etapa">
+                    <legend>Produtos da loja</legend>
+                    <div class="nova-compra-filtros">
+                        <label for="novaCompraBusca">Buscar produto
+                            <input id="novaCompraBusca" type="search"
+                                placeholder="Nome, marca ou categoria">
+                        </label>
+                        <label for="novaCompraCategoria">Categoria
+                            <select id="novaCompraCategoria">
+                                <option value="">Todas as categorias</option>
+                            </select>
+                        </label>
+                        <label class="nova-compra-check" for="novaCompraSoDisponiveis">
+                            <input id="novaCompraSoDisponiveis" type="checkbox">
+                            Só disponíveis
+                        </label>
+                    </div>
+                    <div class="nova-compra-produtos" id="novaCompraProdutos"
+                        aria-live="polite">
+                        <p class="empty-state">Carregando produtos…</p>
+                    </div>
+                </fieldset>
+
+                <fieldset class="nova-compra-etapa">
+                    <legend>Sua sacola</legend>
+                    <div id="novaCompraSacola" aria-live="polite">
+                        <p>Sua sacola está vazia. Adicione produtos acima.</p>
+                    </div>
+                </fieldset>
+
+                <fieldset class="nova-compra-etapa">
+                    <legend>Como quer receber?</legend>
+                    <label class="nova-compra-opcao">
+                        <input type="radio" name="novaCompraRecebimento"
+                            value="retirada" checked>
+                        <span><strong>Retirada na loja</strong>
+                        <small id="novaCompraRetiradaInfo">Grátis no Shopping Barra, após a confirmação da loja.</small></span>
+                    </label>
+                    <label class="nova-compra-opcao">
+                        <input type="radio" name="novaCompraRecebimento"
+                            value="entrega">
+                        <span><strong>Entrega em Salvador</strong>
+                        <small id="novaCompraEntregaInfo">Frete calculado pela distância a partir do Shopping Barra, pelo CEP.</small></span>
+                    </label>
+                    <label class="nova-compra-opcao">
+                        <input type="radio" name="novaCompraRecebimento"
+                            value="correios">
+                        <span><strong>Envio pelos Correios</strong>
+                        <small>Todo o Brasil, PAC ou SEDEX: preço e prazo oficiais calculados pelo CEP de destino, quando o envio nacional estiver ativo.</small></span>
+                    </label>
+
+                    <div id="novaCompraCamposEntrega" hidden>
+                        <div class="nova-compra-linha-cep">
+                            <label for="novaCompraCep">CEP *
+                                <input id="novaCompraCep" inputmode="numeric"
+                                    autocomplete="postal-code" maxlength="9"
+                                    placeholder="00000-000">
+                            </label>
+                            <button type="button" class="nova-compra-secundario"
+                                id="novaCompraCotarEntrega">Calcular frete</button>
+                        </div>
+                        <p class="nova-compra-resultado" id="novaCompraResultadoFrete"
+                            aria-live="polite"></p>
+                        <div class="nova-compra-grade">
+                            <label for="novaCompraRua">Rua *
+                                <input id="novaCompraRua" autocomplete="street-address" maxlength="160">
+                            </label>
+                            <label for="novaCompraNumero">Número *
+                                <input id="novaCompraNumero" autocomplete="address-line2" maxlength="20">
+                            </label>
+                            <label for="novaCompraComplemento">Complemento
+                                <input id="novaCompraComplemento" maxlength="80">
+                            </label>
+                            <label for="novaCompraBairro">Bairro *
+                                <input id="novaCompraBairro" maxlength="80">
+                            </label>
+                            <label for="novaCompraCidade">Cidade *
+                                <input id="novaCompraCidade" autocomplete="address-level2" maxlength="80">
+                            </label>
+                        </div>
+                    </div>
+
+                    <div id="novaCompraCamposCorreios" hidden>
+                        <div class="nova-compra-grade">
+                            <label for="novaCompraCorreiosDestinatario">Nome de quem recebe *
+                                <input id="novaCompraCorreiosDestinatario" autocomplete="name" maxlength="100">
+                            </label>
+                        </div>
+                        <div class="nova-compra-linha-cep">
+                            <label for="novaCompraCorreiosCep">CEP de destino *
+                                <input id="novaCompraCorreiosCep" inputmode="numeric"
+                                    autocomplete="postal-code" maxlength="9"
+                                    placeholder="00000-000">
+                            </label>
+                            <button type="button" class="nova-compra-secundario"
+                                id="novaCompraCotarCorreios">Calcular PAC e SEDEX</button>
+                        </div>
+                        <p class="nova-compra-resultado" id="novaCompraResultadoCorreios"
+                            aria-live="polite"></p>
+                        <div id="novaCompraOpcoesCorreios" role="radiogroup"
+                            aria-label="Opções de envio pelos Correios"></div>
+                        <div class="nova-compra-grade">
+                            <label for="novaCompraCorreiosRua">Rua *
+                                <input id="novaCompraCorreiosRua" autocomplete="street-address" maxlength="160">
+                            </label>
+                            <label for="novaCompraCorreiosNumero">Número *
+                                <input id="novaCompraCorreiosNumero" maxlength="20">
+                            </label>
+                            <label for="novaCompraCorreiosComplemento">Complemento
+                                <input id="novaCompraCorreiosComplemento" maxlength="80">
+                            </label>
+                            <label for="novaCompraCorreiosBairro">Bairro *
+                                <input id="novaCompraCorreiosBairro" maxlength="80">
+                            </label>
+                            <label for="novaCompraCorreiosCidade">Cidade *
+                                <input id="novaCompraCorreiosCidade" autocomplete="address-level2" maxlength="80">
+                            </label>
+                            <label for="novaCompraCorreiosUf">UF *
+                                <input id="novaCompraCorreiosUf" autocomplete="address-level1" maxlength="2" placeholder="BA">
+                            </label>
+                            <label for="novaCompraCorreiosReferencia">Ponto de referência
+                                <input id="novaCompraCorreiosReferencia" maxlength="120">
+                            </label>
+                        </div>
+                    </div>
+                </fieldset>
+
+                <fieldset class="nova-compra-etapa">
+                    <legend>Pagamento</legend>
+                    <label class="nova-compra-opcao">
+                        <input type="radio" name="novaCompraPagamento"
+                            value="pix_apos_confirmacao" checked>
+                        <span><strong>Pix após a loja confirmar</strong>
+                        <small>A loja envia os dados do Pix na confirmação.</small></span>
+                    </label>
+                    <label class="nova-compra-opcao">
+                        <input type="radio" name="novaCompraPagamento"
+                            value="pagar_na_retirada">
+                        <span><strong>Pagar na retirada</strong>
+                        <small>Disponível somente para retirada na loja.</small></span>
+                    </label>
+                    <p class="nova-compra-nota">Nada é cobrado online agora. O pedido entra como pendente e só é confirmado pela loja.</p>
+                    <label for="novaCompraObservacoes">Observações
+                        <textarea id="novaCompraObservacoes" rows="3"
+                            maxlength="500"
+                            placeholder="Algum cuidado especial com o pedido?"></textarea>
+                    </label>
+                </fieldset>
+
+                <section class="nova-compra-resumo" aria-labelledby="novaCompraResumoTitulo">
+                    <h3 id="novaCompraResumoTitulo">Resumo</h3>
+                    <dl>
+                        <div><dt>Produtos</dt><dd id="novaCompraSubtotal">R$ 0,00</dd></div>
+                        <div><dt>Frete</dt><dd id="novaCompraFrete">Grátis</dd></div>
+                        <div class="nova-compra-total"><dt>Total</dt><dd id="novaCompraTotal">R$ 0,00</dd></div>
+                    </dl>
+                    <p class="nova-compra-pontos" id="novaCompraPontos"></p>
+                    <div class="nova-compra-acoes">
+                        <button type="submit" class="primary-button"
+                            id="novaCompraEnviar" disabled>Enviar pedido</button>
+                        <button type="button" class="nova-compra-secundario"
+                            id="novaCompraCancelar">Cancelar e voltar ao Clube</button>
+                    </div>
+                    <p class="nova-compra-nota">Fechar ou cancelar não apaga sua sacola nesta janela e você continua no Clube.</p>
+                </section>
+            </form>
+        </dialog>
 
         <!-- Janela de apresentação do Clube Dengo Premium -->
             <div

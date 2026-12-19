@@ -37,8 +37,9 @@
 //        -> serviço + agendamentos_futuros
 //   DELETE /api/admin/servicos/:id  (dono; 409 com
 //        { erro, agendamentos_futuros } se houver futuros)
-//   PATCH  /api/admin/clientes/:id/nome { nome, sobrenome }
-//        (dono; funcionário não altera dado pessoal)
+//   Nome do cliente: só o próprio cliente altera, no
+//   Perfil do Clube (PATCH /api/perfil/nome). Na Central,
+//   Clientes e Clube é só visualização, sem edição de nome.
 //   GET    /api/admin/resumo        (dono)
 //   GET    /api/admin/pedidos?status=
 //   PATCH  /api/admin/pedidos/:id/status { status }
@@ -90,7 +91,9 @@
 //   paginação são aplicados no navegador como fallback.
 //   Auditoria é só do dono e a lista vem em registros[]:
 //   { ator_nome, ator_papel, acao, entidade, entidade_id,
-//     detalhes, created_at }.
+//     detalhes, created_at } e, quando a API fornecer,
+//   descricao_humana/detalhe_humano. A tela mostra tudo
+//   humanizado, nunca JSON cru nem dado pessoal.
 //   Agendamento pode trazer veterinario_id, veterinario_nome,
 //   valor_consulta_centavos e modalidade_consulta
 //   ('presencial'|'teleconsulta').
@@ -3029,9 +3032,12 @@
 
     // ---------- Veterinários da consulta ----------
 
-    // Dentro da seção Serviços (04), sem mexer na numeração:
-    // dono cadastra/edita/desativa; funcionário só consulta
-    // quem atende. A API também recusa alteração do
+    // Dentro da seção Equipe e acessos (07), junto dos
+    // funcionários e dos acessos — saiu de Serviços, que
+    // ficou só com os serviços e um aviso com atalho para
+    // cá. Só a proprietária tem esta área: funcionário não
+    // vê cadastro, WhatsApp, link, acesso nem dado clínico
+    // de veterinário. A API também recusa alteração do
     // funcionário (403).
     let veterinariosCache = [];
 
@@ -3186,20 +3192,17 @@
 
     async function carregarVeterinariosAdmin() {
         const lista = document.getElementById('lista-veterinarios');
-        if (!lista) return;
+        if (!lista || areaEsperada !== 'dono') return;
         estadoVazio(lista, 'Carregando veterinários…');
         try {
             const resultado = await chamarApi(
                 '/api/admin/veterinarios', { method: 'GET' });
             veterinariosCache = resultado.veterinarios || [];
             if (!veterinariosCache.length) {
-                estadoVazio(lista, areaEsperada === 'dono'
-                    ? 'Nenhum veterinário cadastrado ainda. Cadastre ' +
-                      'os veterinários da loja para o cliente escolher ' +
-                      'quem vai atender na consulta.'
-                    : 'Nenhum veterinário cadastrado ainda. O ' +
-                      'proprietário cadastra os veterinários na ' +
-                      'Central dele.');
+                estadoVazio(lista,
+                    'Nenhum veterinário cadastrado ainda. Cadastre ' +
+                    'os veterinários da loja para o cliente escolher ' +
+                    'quem vai atender na consulta.');
                 return;
             }
             lista.replaceChildren(
@@ -3386,6 +3389,8 @@
         if (!formulario) return;
         formulario.reset();
         formulario.hidden = true;
+        const botaoNovo = document.getElementById('botao-novo-veterinario');
+        if (botaoNovo) botaoNovo.setAttribute('aria-expanded', 'false');
         document.getElementById('veterinario-id').value = '';
         document.getElementById('titulo-formulario-veterinario')
             .textContent = 'Novo veterinário';
@@ -3401,6 +3406,8 @@
         const formulario = document.getElementById('formulario-veterinario');
         if (!formulario) return;
         formulario.hidden = false;
+        const botaoNovo = document.getElementById('botao-novo-veterinario');
+        if (botaoNovo) botaoNovo.setAttribute('aria-expanded', 'true');
         document.getElementById('titulo-formulario-veterinario')
             .textContent = 'Editar veterinário';
         document.getElementById('veterinario-id').value = veterinario.id;
@@ -3432,10 +3439,15 @@
         document.getElementById('formulario-veterinario');
     if (formularioVeterinario && areaEsperada === 'dono') {
         montarGradeHorariosVeterinario();
-        document.getElementById('botao-novo-veterinario')
-            .addEventListener('click', () => {
+        const botaoNovoVeterinario =
+            document.getElementById('botao-novo-veterinario');
+        botaoNovoVeterinario.setAttribute('aria-expanded', 'false');
+        botaoNovoVeterinario.setAttribute(
+            'aria-controls', 'formulario-veterinario');
+        botaoNovoVeterinario.addEventListener('click', () => {
                 limparFormularioVeterinario();
                 formularioVeterinario.hidden = false;
+                botaoNovoVeterinario.setAttribute('aria-expanded', 'true');
                 formularioVeterinario.scrollIntoView({
                     behavior: 'smooth', block: 'start'
                 });
@@ -4047,122 +4059,17 @@
             }
             cartao.appendChild(chips);
 
-            if (areaEsperada === 'dono') {
-                const acoes = criarElemento('div', 'acoes');
-                const botaoNome = criarElemento(
-                    'button', 'botao secundario', 'Editar nome');
-                botaoNome.type = 'button';
-                botaoNome.addEventListener('click',
-                    () => editarNomeCliente(cliente));
-                acoes.appendChild(botaoNome);
-                cartao.appendChild(acoes);
-            }
+            // Só visualização: quem altera nome e sobrenome é
+            // o próprio cliente, no Perfil do Clube.
+            cartao.appendChild(criarElemento('p', 'ajuda',
+                'Nome e sobrenome são alterados pelo próprio ' +
+                'cliente, no Perfil do Clube.'));
             return cartao;
         }));
         renderizarPaginacao('paginacao-clientes', 'clientes', () => {
             if (clientesPaginadosServidor) carregarClientes();
             else renderizarClientes();
         });
-    }
-
-    /* Editar nome do cliente (só proprietária; o funcionário
-       nem tem esta seção e a API recusa). Diálogo próprio com
-       Nome e Sobrenome; e-mail e CPF não mudam aqui. */
-    function editarNomeCliente(cliente) {
-        const nomeAtual = nomeExibicao(
-            cliente.full_name || cliente.nome || '');
-        const partes = nomeAtual.split(/\s+/).filter(Boolean);
-        const dialogo = criarElemento('dialog', 'dialogo-confirmacao');
-        dialogo.setAttribute('aria-labelledby',
-            'dialogo-nome-cliente-titulo');
-        const titulo = criarElemento('h3', null, 'Editar nome do cliente');
-        titulo.id = 'dialogo-nome-cliente-titulo';
-        dialogo.appendChild(titulo);
-        dialogo.appendChild(criarElemento('p', null,
-            'Corrija o nome e o sobrenome de ' +
-            (nomeAtual || 'este cliente') +
-            '. E-mail e CPF não mudam nesta tela.'));
-
-        const rotuloNome = criarElemento('label', null, 'Nome');
-        const campoNome = document.createElement('input');
-        campoNome.maxLength = 60;
-        campoNome.autocomplete = 'given-name';
-        campoNome.value = partes[0] || '';
-        rotuloNome.appendChild(campoNome);
-        dialogo.appendChild(rotuloNome);
-
-        const rotuloSobrenome = criarElemento('label', null, 'Sobrenome');
-        const campoSobrenome = document.createElement('input');
-        campoSobrenome.maxLength = 80;
-        campoSobrenome.autocomplete = 'family-name';
-        campoSobrenome.value = partes.slice(1).join(' ');
-        rotuloSobrenome.appendChild(campoSobrenome);
-        dialogo.appendChild(rotuloSobrenome);
-
-        const retorno = criarElemento('p', 'servico-retorno');
-        retorno.setAttribute('aria-live', 'polite');
-        dialogo.appendChild(retorno);
-
-        const acoes = criarElemento('div', 'dialogo-acoes');
-        const cancelar = criarElemento(
-            'button', 'botao secundario', 'Cancelar');
-        cancelar.type = 'button';
-        const salvar = criarElemento(
-            'button', 'botao', 'Salvar nome');
-        salvar.type = 'button';
-        acoes.append(cancelar, salvar);
-        dialogo.appendChild(acoes);
-        document.body.appendChild(dialogo);
-
-        function fechar() {
-            if (dialogo.open) dialogo.close();
-            dialogo.remove();
-        }
-        cancelar.addEventListener('click', fechar);
-        dialogo.addEventListener('cancel', evento => {
-            evento.preventDefault();
-            fechar();
-        });
-        dialogo.addEventListener('click', evento => {
-            if (evento.target === dialogo) fechar();
-        });
-        salvar.addEventListener('click', async () => {
-            const nome = campoNome.value.trim();
-            const sobrenome = campoSobrenome.value.trim();
-            if (!nome || !sobrenome) {
-                retorno.textContent =
-                    'Informe o nome e o sobrenome do cliente.';
-                (nome ? campoSobrenome : campoNome).focus();
-                return;
-            }
-            retorno.textContent = '';
-            salvar.disabled = true;
-            salvar.textContent = 'Salvando…';
-            try {
-                await chamarApi(
-                    '/api/admin/clientes/' +
-                        encodeURIComponent(cliente.id) + '/nome',
-                    { method: 'PATCH',
-                      body: JSON.stringify({ nome, sobrenome }) });
-                fechar();
-                mostrarMensagem('Nome do cliente atualizado para ' +
-                    nomeExibicao(nome + ' ' + sobrenome) + '.',
-                    'sucesso');
-                await carregarClientes();
-            } catch (erro) {
-                // Erro fica no diálogo, sem apagar o digitado.
-                retorno.textContent =
-                    'Não foi possível salvar: ' + erro.message;
-                salvar.disabled = false;
-                salvar.textContent = 'Salvar nome';
-            }
-        });
-        if (typeof dialogo.showModal === 'function') {
-            dialogo.showModal();
-        } else {
-            dialogo.setAttribute('open', '');
-        }
-        campoNome.focus();
     }
 
     // Todos os clientes cadastrados vêm da rota do proprietário
@@ -4277,37 +4184,285 @@
        entidade, entidade_id, detalhes, created_at }],
        paginacao: {...} }
        Sem a rota (404/403), a área avisa e não inventa
-       registros. Funcionário não tem esta seção no HTML. */
+       registros. Funcionário não tem esta seção no HTML.
+       Títulos e detalhes são humanizados na tela (mapa
+       local + descricao_humana/detalhe_humano da API),
+       nunca JSON cru como {ativo:false}. */
+    /* Auditoria em linguagem simples: título e detalhes
+       humanos, nunca JSON cru (nada de {ativo:false} na
+       tela) e sem dado pessoal. Se a API fornecer
+       descricao_humana/detalhe_humano, eles têm prioridade;
+       senão, o mapa local abaixo traduz as ações principais
+       e os detalhes conhecidos. Valor de campo sensível
+       (e-mail, WhatsApp, CPF, endereço, senha, token) nunca
+       é exibido — no máximo o nome do campo alterado. */
+    const TITULOS_AUDITORIA = {
+        funcionario_criado: 'Funcionário cadastrado',
+        funcionario_editado: 'Funcionário atualizado',
+        funcionario_desativado: 'Funcionário desativado',
+        funcionario_reativado: 'Funcionário reativado',
+        funcionario_excluido: 'Funcionário excluído',
+        veterinario_criado: 'Veterinário cadastrado',
+        veterinario_editado: 'Veterinário atualizado',
+        veterinario_desativado: 'Veterinário desativado',
+        veterinario_reativado: 'Veterinário reativado',
+        veterinario_acesso_criado: 'Acesso de veterinário criado',
+        veterinario_acesso_desativado: 'Acesso de veterinário desativado',
+        veterinario_acesso_reativado: 'Acesso de veterinário reativado',
+        veterinario_acesso_senha_redefinida:
+            'Senha de veterinário redefinida',
+        veterinario_perfil_editado: 'Perfil do veterinário atualizado',
+        link_teleconsulta_editado: 'Link da teleconsulta atualizado',
+        servico_criado: 'Serviço criado',
+        servico_editado: 'Serviço atualizado',
+        servico_desativado: 'Serviço desativado',
+        servico_reativado: 'Serviço reativado',
+        servico_excluido: 'Serviço excluído',
+        produto_criado: 'Produto cadastrado',
+        produto_editado: 'Produto atualizado',
+        pedido_status: 'Situação do pedido alterada',
+        agendamento_status: 'Situação do agendamento alterada',
+        presenca_confirmada: 'Presença confirmada pelo tutor',
+        cliente_nome_corrigido: 'Nome do cliente corrigido',
+        nome_atualizado: 'Nome atualizado pelo cliente',
+        conta_anonimizada: 'Conta excluída e anonimizada',
+        area_entrega_criada: 'Área de entrega criada',
+        area_entrega_editada: 'Área de entrega atualizada',
+        area_entrega_apagada: 'Área de entrega apagada',
+        configuracao_loja_alterada: 'Configuração da loja alterada',
+        frete_nacional_config_alterada:
+            'Envio nacional (Correios) reconfigurado',
+        identidade_loja_alterada: 'Identidade da loja alterada',
+        prontuario_criado: 'Atendimento registrado no prontuário',
+        prontuario_editado: 'Prontuário atualizado',
+        receita_criada: 'Receita criada',
+        receita_editada: 'Receita atualizada',
+        receita_arquivo_criada: 'Arquivo de receita enviado',
+        arquivo_clinico_criado: 'Arquivo clínico enviado'
+    };
+    const ENTIDADES_AUDITORIA = {
+        funcionario: 'Funcionário', veterinario: 'Veterinário',
+        servico: 'Serviço', produto: 'Produto', pedido: 'Pedido',
+        agendamento: 'Agendamento', cliente: 'Cliente',
+        conta: 'Conta', pet: 'Pet', prontuario: 'Prontuário',
+        receita: 'Receita', arquivo_clinico: 'Arquivo clínico',
+        area_entrega: 'Área de entrega', loja: 'Loja',
+        configuracao: 'Configuração'
+    };
+    const PAPEIS_AUDITORIA = {
+        dono: 'proprietária', funcionario: 'funcionário',
+        veterinario: 'veterinário', cliente: 'cliente'
+    };
+    const CAMPOS_AUDITORIA = {
+        nome: 'nome', sobrenome: 'sobrenome', email: 'e-mail',
+        whatsapp: 'WhatsApp', cpf: 'CPF', foto_url: 'foto',
+        cargo: 'cargo', data_nascimento: 'data de nascimento',
+        data_inicio: 'data de início', endereco: 'endereço',
+        contato_emergencia_nome: 'contato de emergência',
+        contato_emergencia_telefone: 'telefone de emergência',
+        observacoes_internas: 'observações internas',
+        especialidade: 'especialidade', crmv: 'CRMV',
+        modalidade: 'modalidade', horarios: 'horários',
+        link_teleconsulta_padrao: 'link padrão da teleconsulta',
+        valor_consulta_centavos: 'valor da consulta',
+        preco_centavos: 'preço', publicado: 'publicação na vitrine',
+        ativo: 'situação (ativo ou inativo)', ordem: 'ordem',
+        descricao: 'descrição', duracao_min: 'duração',
+        cobrado_por: 'cobrança', especie: 'espécie',
+        imagem_url: 'foto', estoque: 'estoque',
+        disponivel: 'disponibilidade', senha: 'senha',
+        orientacoes_gerais: 'orientações gerais', itens: 'medicamentos',
+        motivo: 'motivo', diagnostico: 'diagnóstico',
+        conduta: 'conduta', retorno_recomendado: 'retorno recomendado'
+    };
+    const SITUACOES_AUDITORIA = {
+        aguardando_confirmacao: 'aguardando confirmação',
+        confirmado: 'confirmado', em_andamento: 'em andamento',
+        concluido: 'concluído', cancelado: 'cancelado',
+        recusado: 'recusado', preparando: 'preparando',
+        pronto_retirada: 'pronto para retirada',
+        saiu_entrega: 'saiu para entrega', enviado: 'enviado',
+        ativo: 'ativo', inativo: 'inativo'
+    };
+
+    function humanizarPalavraAuditoria(texto) {
+        const acentos = {
+            funcionario: 'funcionário', veterinario: 'veterinário',
+            servico: 'serviço', prontuario: 'prontuário',
+            configuracao: 'configuração', presenca: 'presença',
+            clinico: 'clínico', area: 'área', situacao: 'situação'
+        };
+        const frase = String(texto || '').replace(/_/g, ' ')
+            .split(/\s+/).filter(Boolean)
+            .map(palavra => acentos[palavra] || palavra).join(' ');
+        return frase
+            ? frase.charAt(0).toLocaleUpperCase('pt-BR') + frase.slice(1)
+            : '';
+    }
+
+    function rotuloCampoAuditoria(campo) {
+        return CAMPOS_AUDITORIA[campo] ||
+            humanizarPalavraAuditoria(
+                String(campo).replace(/_centavos$/, ''))
+                .toLocaleLowerCase('pt-BR');
+    }
+
+    function formatarTamanhoAuditoria(bytes) {
+        const numero = Number(bytes);
+        if (!Number.isFinite(numero) || numero < 0) return null;
+        if (numero < 1024) return numero + ' bytes';
+        if (numero < 1024 * 1024) {
+            return Math.round(numero / 1024) + ' KB';
+        }
+        return (numero / (1024 * 1024))
+            .toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' MB';
+    }
+
+    /* Detalhes viram frases curtas. Só chaves seguras são
+       mostradas; texto livre desconhecido é omitido para não
+       vazar dado pessoal nem código interno. */
+    function detalhesHumanosAuditoria(detalhesBrutos) {
+        let detalhes = detalhesBrutos;
+        if (typeof detalhes === 'string') {
+            const texto = detalhes.trim();
+            if (!texto) return [];
+            if (texto.startsWith('{') || texto.startsWith('[')) {
+                try { detalhes = JSON.parse(texto); }
+                catch (erro) { return []; }
+            } else {
+                // Frase pronta da API: mostra se não parecer código.
+                return /[{}[\]]|_/.test(texto) ? [] : [texto];
+            }
+        }
+        if (!detalhes || typeof detalhes !== 'object' ||
+            Array.isArray(detalhes)) {
+            return [];
+        }
+        const frases = [];
+        const chaves = Object.keys(detalhes);
+        if (detalhes.de !== undefined && detalhes.para !== undefined) {
+            frases.push('Situação: de ' +
+                (SITUACOES_AUDITORIA[detalhes.de] ||
+                    humanizarPalavraAuditoria(detalhes.de)
+                        .toLocaleLowerCase('pt-BR')) +
+                ' para ' +
+                (SITUACOES_AUDITORIA[detalhes.para] ||
+                    humanizarPalavraAuditoria(detalhes.para)
+                        .toLocaleLowerCase('pt-BR')) + '.');
+        }
+        chaves.forEach(chave => {
+            const valor = detalhes[chave];
+            if (chave === 'de' || chave === 'para') return;
+            if (chave === 'ativo' && typeof valor === 'boolean') {
+                frases.push(valor ? 'Ficou ativo.' : 'Ficou inativo.');
+            } else if (chave === 'definido' &&
+                typeof valor === 'boolean') {
+                frases.push(valor
+                    ? 'Link definido.' : 'Link removido.');
+            } else if (chave === 'publicado' &&
+                typeof valor === 'boolean') {
+                frases.push(valor
+                    ? 'Publicado na vitrine.'
+                    : 'Fora da vitrine.');
+            } else if (chave === 'campos' && Array.isArray(valor)) {
+                const campos = valor
+                    .map(campo => rotuloCampoAuditoria(campo))
+                    .filter(Boolean);
+                if (campos.length) {
+                    frases.push('Campos alterados: ' +
+                        campos.join(', ') + '.');
+                }
+            } else if (/_centavos(_de|_para)?$/.test(chave) &&
+                Number.isFinite(Number(valor))) {
+                const base = chave.replace(/(_de|_para)$/, '');
+                const sufixo = chave.endsWith('_de') ? ' (antes)'
+                    : chave.endsWith('_para') ? ' (depois)' : '';
+                frases.push(humanizarPalavraAuditoria(
+                    base.replace(/_centavos$/, '')) + sufixo + ': ' +
+                    formatarCentavosEquipe(Number(valor)) + '.');
+            } else if (chave === 'agendamentos_futuros' &&
+                Number.isFinite(Number(valor))) {
+                frases.push(Number(valor) === 1
+                    ? 'Havia 1 agendamento futuro.'
+                    : 'Havia ' + Number(valor) +
+                      ' agendamentos futuros.');
+            } else if (chave === 'appointment_id' && valor) {
+                frases.push('Consulta nº ' + valor + '.');
+            } else if (chave === 'itens' &&
+                Number.isFinite(Number(valor))) {
+                frases.push(Number(valor) === 1
+                    ? '1 medicamento na receita.'
+                    : Number(valor) + ' medicamentos na receita.');
+            } else if (chave === 'versao' && valor) {
+                frases.push('Versão ' + valor + ' do registro.');
+            } else if (chave === 'mime_type' && valor) {
+                const tipos = {
+                    'application/pdf': 'PDF', 'image/jpeg': 'foto JPEG',
+                    'image/png': 'foto PNG', 'image/webp': 'foto WebP'
+                };
+                frases.push('Tipo de arquivo: ' +
+                    (tipos[valor] || 'arquivo') + '.');
+            } else if (chave === 'tamanho_bytes') {
+                const tamanho = formatarTamanhoAuditoria(valor);
+                if (tamanho) frases.push('Tamanho: ' + tamanho + '.');
+            }
+            // Demais chaves: omitidas de propósito (sem JSON
+            // cru, sem dado pessoal, sem código interno).
+        });
+        return frases;
+    }
+
     function montarRegistroAuditoria(registro) {
         const cartao = criarElemento('article', 'item registro-auditoria');
-        cartao.appendChild(criarElemento('h4', null,
-            String(registro.acao || 'Ação registrada')
-                .replace(/_/g, ' ')));
+        const descricaoHumana =
+            typeof registro.descricao_humana === 'string'
+                ? registro.descricao_humana.trim() : '';
+        const titulo = TITULOS_AUDITORIA[registro.acao] ||
+            (descricaoHumana && !/[{}[\]]/.test(descricaoHumana)
+                ? descricaoHumana
+                : humanizarPalavraAuditoria(registro.acao) ||
+                  'Ação registrada');
+        cartao.appendChild(criarElemento('h4', null, titulo));
         const ator = nomeExibicao(registro.ator_nome || '');
-        const papelAtor = registro.ator_papel === 'dono'
-            ? 'proprietário'
-            : registro.ator_papel === 'funcionario'
-                ? 'funcionário' : registro.ator_papel;
-        const alvo = [registro.entidade, registro.entidade_id]
-            .filter(valor => valor !== undefined && valor !== null &&
-                valor !== '')
-            .join(' #');
+        const papelAtor = PAPEIS_AUDITORIA[registro.ator_papel] ||
+            (registro.ator_papel
+                ? humanizarPalavraAuditoria(registro.ator_papel)
+                    .toLocaleLowerCase('pt-BR') : '');
+        const entidade = ENTIDADES_AUDITORIA[registro.entidade] ||
+            (registro.entidade
+                ? humanizarPalavraAuditoria(registro.entidade) : '');
+        const alvo = entidade
+            ? entidade + (registro.entidade_id !== undefined &&
+                registro.entidade_id !== null && registro.entidade_id !== ''
+                ? ' nº ' + registro.entidade_id : '')
+            : '';
         const linhas = [
             registro.created_at
                 ? formatarDataHora(registro.created_at) : '',
             ator ? 'Por: ' + ator +
                 (papelAtor ? ' (' + papelAtor + ')' : '') : '',
-            alvo ? 'Alvo: ' + alvo : ''
+            alvo ? 'Registro: ' + alvo : ''
         ].filter(Boolean);
         if (linhas.length) {
             cartao.appendChild(criarElemento('p', null, linhas.join(' · ')));
         }
-        if (registro.detalhes) {
-            cartao.appendChild(criarElemento('p', null,
-                typeof registro.detalhes === 'string'
-                    ? registro.detalhes
-                    : JSON.stringify(registro.detalhes)));
+        const detalheHumano =
+            typeof registro.detalhe_humano === 'string'
+                ? registro.detalhe_humano.trim() : '';
+        const frases = [];
+        if (descricaoHumana && descricaoHumana !== titulo &&
+            !/[{}[\]]/.test(descricaoHumana)) {
+            frases.push(descricaoHumana);
         }
+        if (detalheHumano && !/[{}[\]]/.test(detalheHumano)) {
+            frases.push(detalheHumano);
+        }
+        if (!frases.length) {
+            frases.push(...detalhesHumanosAuditoria(registro.detalhes));
+        }
+        frases.forEach(frase => {
+            cartao.appendChild(criarElemento('p', null, frase));
+        });
         return cartao;
     }
 

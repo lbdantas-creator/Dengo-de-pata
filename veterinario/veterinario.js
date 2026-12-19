@@ -1,5 +1,21 @@
 // Área do veterinário — Dengo de Pata.
 // Contrato: /api/veterinario (só role veterinario vinculado).
+// Prontuário em linha do tempo única:
+//   GET /api/veterinario/pets/:petId/prontuario
+//     -> { pet, itens: [{ id, tipo, data, titulo, resumo,
+//          veterinario_nome, agendamento_id, atendimento_id,
+//          receita_id, arquivo_id, retorno_recomendado,
+//          liberado_tutor, observacao_interna, detalhes }] }
+//   Sem esse endpoint (API antiga), a linha do tempo é
+//   montada no navegador a partir da ficha existente
+//   (consultas, prontuários, receitas e arquivos).
+// Receita em arquivo:
+//   POST /api/veterinario/pets/:petId/receitas-arquivo
+//     { titulo, data, arquivo_nome, mime_tipo,
+//       conteudo_base64 } (PDF/JPEG/PNG/WebP, até 5 MB)
+// Formulários clínicos fechados por padrão: abrem só pelos
+// botões Novo atendimento/Nova receita/Novo arquivo/Nova
+// foto (ou Editar), cancelam sem salvar e fecham ao salvar.
 // Dados da API sempre via textContent/createElement.
 (function () {
     'use strict';
@@ -12,9 +28,14 @@
                 : '';
 
     let perfil = null;
+    let emailAcesso = ''; // só em Meu perfil, nunca no menu lateral
     let pacientesCache = [];
     let fichaAtual = null; // { paciente, consultas, prontuarios, receitas, arquivos }
     let petFichaId = null;
+    let linhaTempoAtual = [];
+    let linhaTempoFallback = false;
+    let modoReceita = 'estruturada'; // ou 'arquivo'
+    let modoArquivo = 'arquivo'; // ou 'foto'
 
     const elementoMensagem = document.getElementById('mensagem');
     /* Mesmo padrão da Central: aviso temporário, fecha no
@@ -111,6 +132,55 @@
         confirmado: 'Confirmado', em_andamento: 'Em andamento',
         concluido: 'Concluído', cancelado: 'Cancelado', recusado: 'Recusado'
     };
+    const ROTULOS_TIPO_LINHA_TEMPO = {
+        agendamento: 'Consulta', consulta: 'Consulta',
+        atendimento: 'Atendimento', prontuario: 'Atendimento',
+        receita: 'Receita', receita_arquivo: 'Receita em arquivo',
+        arquivo: 'Arquivo', foto: 'Foto', exame: 'Exame',
+        retorno: 'Retorno', revisao: 'Revisão'
+    };
+    function rotuloTipoLinhaTempo(tipo) {
+        return ROTULOS_TIPO_LINHA_TEMPO[tipo] ||
+            String(tipo || 'Registro').replace(/_/g, ' ')
+                .replace(/^./, letra => letra.toLocaleUpperCase('pt-BR'));
+    }
+    function dataLinhaTempo(valor) {
+        if (!valor) return null;
+        const texto = String(valor);
+        const soData = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
+        const data = soData
+            ? new Date(Number(soData[1]), Number(soData[2]) - 1,
+                Number(soData[3]), 12)
+            : new Date(texto);
+        return Number.isNaN(data.getTime()) ? null : data;
+    }
+    function chaveDiaLinhaTempo(data) {
+        return data.toLocaleDateString('en-CA', { timeZone: 'America/Bahia' });
+    }
+    function rotuloDiaLinhaTempo(data) {
+        const rotulo = data.toLocaleDateString('pt-BR', {
+            timeZone: 'America/Bahia', weekday: 'long',
+            day: 'numeric', month: 'long', year: 'numeric'
+        });
+        return rotulo.charAt(0).toLocaleUpperCase('pt-BR') +
+            rotulo.slice(1);
+    }
+    function horaLinhaTempo(valor) {
+        if (!valor || /^\d{4}-\d{2}-\d{2}$/.test(String(valor))) return '';
+        const data = dataLinhaTempo(valor);
+        if (!data) return '';
+        return data.toLocaleTimeString('pt-BR', {
+            timeZone: 'America/Bahia', hour: '2-digit', minute: '2-digit'
+        });
+    }
+    function formatarTamanhoArquivo(bytes) {
+        const numero = Number(bytes);
+        if (!Number.isFinite(numero) || numero < 0) return '';
+        if (numero < 1024) return numero + ' bytes';
+        if (numero < 1024 * 1024) return Math.round(numero / 1024) + ' KB';
+        return (numero / (1024 * 1024))
+            .toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' MB';
+    }
     function paginaDaArea(papel) {
         if (papel === 'dono') return '../dono/dono.html';
         if (papel === 'funcionario') return '../funcionario/funcionario.html';
@@ -150,30 +220,174 @@
         link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 4000);
     }
-    function imprimirReceita(receita, petNome) {
+    /* Assinatura do veterinário: só aparece quando a API
+       informa a imagem (perfil, receita ou detalhes da linha
+       do tempo). Sem imagem, a receita mostra a linha para
+       assinar com nome/CRMV — nada é inventado. */
+    function urlAssinaturaValida(valor) {
+        if (typeof valor !== 'string') return null;
+        const limpo = valor.trim();
+        if (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/
+            .test(limpo)) return limpo;
+        if (limpo.startsWith('/api/')) return API_BASE_URL + limpo;
+        try {
+            const url = new URL(limpo);
+            return url.protocol === 'https:' ? url.href : null;
+        } catch (erro) { return null; }
+    }
+    function extrairAssinatura(fonte) {
+        if (!fonte || typeof fonte !== 'object') return null;
+        const candidatos = [
+            fonte.assinatura_url, fonte.assinatura_imagem_url,
+            fonte.assinatura,
+            fonte.detalhes && fonte.detalhes.assinatura_url,
+            fonte.detalhes && fonte.detalhes.assinatura_imagem_url,
+            fonte.detalhes && fonte.detalhes.assinatura,
+            fonte.veterinario && fonte.veterinario.assinatura_url,
+            fonte.veterinario && fonte.veterinario.assinatura,
+            fonte.detalhes && fonte.detalhes.veterinario &&
+                fonte.detalhes.veterinario.assinatura_url,
+            fonte.detalhes && fonte.detalhes.veterinario &&
+                fonte.detalhes.veterinario.assinatura
+        ];
+        for (const candidato of candidatos) {
+            if (candidato && typeof candidato === 'object') {
+                const url = urlAssinaturaValida(
+                    candidato.url || candidato.imagem_url ||
+                    candidato.arquivo_url);
+                if (url) return url;
+            } else {
+                const url = urlAssinaturaValida(candidato);
+                if (url) return url;
+            }
+        }
+        return null;
+    }
+    function dadosVeterinarioReceita(fonte) {
+        const detalhes = (fonte && fonte.detalhes) || {};
+        const vet = (fonte && fonte.veterinario) ||
+            detalhes.veterinario || {};
+        return {
+            nome: (fonte && fonte.veterinario_nome) || vet.nome ||
+                detalhes.veterinario_nome || '',
+            especialidade: vet.especialidade ||
+                detalhes.veterinario_especialidade ||
+                detalhes.especialidade || '',
+            crmv: vet.crmv || detalhes.veterinario_crmv ||
+                detalhes.crmv || '',
+            assinaturaUrl: extrairAssinatura(fonte)
+        };
+    }
+    function montarBlocoAssinatura(dados) {
+        const bloco = criar('div', 'bloco-assinatura');
+        if (dados.assinaturaUrl) {
+            const img = document.createElement('img');
+            img.className = 'imagem-assinatura';
+            img.alt = 'Assinatura de ' +
+                (nomeExibicao(dados.nome) || 'veterinário');
+            if (dados.assinaturaUrl.includes('/api/')) {
+                img.crossOrigin = 'use-credentials';
+            }
+            img.src = dados.assinaturaUrl;
+            bloco.appendChild(img);
+        } else {
+            bloco.appendChild(criar('div', 'linha-assinatura'));
+        }
+        const identificacao = [
+            nomeExibicao(dados.nome),
+            dados.especialidade,
+            dados.crmv ? 'CRMV ' + dados.crmv : ''
+        ].filter(Boolean).join(' · ');
+        bloco.appendChild(criar('p', 'identificacao-assinatura',
+            identificacao || 'Assinatura do veterinário'));
+        return bloco;
+    }
+    function identidadeLojaImpressao() {
+        const identidade = window.DengoIdentidade || {};
+        const nome = identidade.nome || 'Dengo de Pata';
+        const whatsapp = identidade.formatarWhatsapp
+            ? identidade.formatarWhatsapp(
+                identidade.whatsapp || '5574981119595')
+            : '(74) 98111-9595';
+        return { nome, whatsapp, logoUrl: identidade.logoUrl || null };
+    }
+    /* Receita impressa no padrão Dengo: cabeçalho com logo,
+       paciente/tutor/veterinário, medicamentos organizados,
+       orientações, assinatura e rodapé da loja. O CSS de
+       impressão (@page) deixa a página limpa; o cabeçalho e
+       o rodapé do navegador só somem por completo se a
+       pessoa desmarcar essa opção na janela de impressão. */
+    function imprimirReceita(receita, petNome, opcoes) {
         const area = document.getElementById('area-impressao');
-        area.replaceChildren();
-        area.appendChild(criar('h1', null, 'Receita veterinária — Dengo de Pata'));
-        if (perfil) {
-            area.appendChild(criar('p', null,
-                nomeExibicao(perfil.nome) +
-                (perfil.especialidade ? ' · ' + perfil.especialidade : '') +
-                (perfil.crmv ? ' · CRMV ' + perfil.crmv : '')));
-        }
-        if (petNome) area.appendChild(criar('p', null, 'Paciente: ' + nomeExibicao(petNome)));
-        const data = receita.created_at || receita.atualizado_em;
-        if (data) area.appendChild(criar('p', null, 'Data: ' + formatarDataHora(data)));
-        const lista = criar('ol', 'lista-medicamentos');
+        const loja = identidadeLojaImpressao();
+        const dadosVet = {
+            nome: (opcoes && opcoes.veterinarioNome) ||
+                (perfil && perfil.nome) || '',
+            especialidade: (opcoes && opcoes.especialidade) ||
+                (perfil && perfil.especialidade) || '',
+            crmv: (opcoes && opcoes.crmv) ||
+                (perfil && perfil.crmv) || '',
+            assinaturaUrl: (opcoes && opcoes.assinaturaUrl) ||
+                extrairAssinatura(perfil) ||
+                extrairAssinatura(receita)
+        };
+        const folha = criar('article', 'receita-impressa');
+        const cabecalho = criar('header', 'receita-cabecalho');
+        const logo = document.createElement('img');
+        logo.className = 'receita-logo';
+        logo.alt = 'Logo ' + loja.nome;
+        logo.src = loja.logoUrl || '../img/logo.png';
+        const cabecalhoTexto = criar('div', 'receita-cabecalho-texto');
+        cabecalhoTexto.appendChild(criar('p', 'receita-loja', loja.nome));
+        cabecalhoTexto.appendChild(criar('h1', null, 'Receita veterinária'));
+        cabecalho.append(logo, cabecalhoTexto);
+        folha.appendChild(cabecalho);
+
+        const meta = criar('dl', 'receita-meta');
+        const data = receita.created_at || receita.atualizado_em ||
+            receita.data;
+        [['Paciente', petNome ? nomeExibicao(petNome) : ''],
+         ['Tutor', opcoes && opcoes.tutorNome
+            ? nomeExibicao(opcoes.tutorNome) : ''],
+         ['Veterinário', nomeExibicao(dadosVet.nome)],
+         ['Especialidade', dadosVet.especialidade],
+         ['CRMV', dadosVet.crmv],
+         ['Data', data ? formatarDataHora(data) : '']]
+            .forEach(([rotulo, valor]) => {
+                if (!valor) return;
+                const item = criar('div', 'receita-meta-item');
+                item.append(criar('dt', null, rotulo),
+                    criar('dd', null, String(valor)));
+                meta.appendChild(item);
+            });
+        folha.appendChild(meta);
+
+        folha.appendChild(criar('h2', 'receita-secao', 'Medicamentos'));
+        const lista = criar('ol', 'receita-medicamentos');
         (receita.itens || []).forEach(item => {
-            const partes = [item.medicamento, item.dose, item.frequencia,
+            const linha = criar('li', 'receita-medicamento');
+            linha.appendChild(criar('strong', null,
+                item.medicamento || 'Medicamento'));
+            const detalhes = [item.dose, item.frequencia,
                 item.duracao, item.orientacoes].filter(Boolean);
-            lista.appendChild(criar('li', null, partes.join(' — ')));
+            if (detalhes.length) {
+                linha.appendChild(criar('span', null,
+                    detalhes.join(' — ')));
+            }
+            lista.appendChild(linha);
         });
-        area.appendChild(lista);
+        folha.appendChild(lista);
         if (receita.orientacoes_gerais) {
-            area.appendChild(criar('p', 'detalhe-clinico',
-                'Orientações gerais: ' + receita.orientacoes_gerais));
+            folha.appendChild(criar('h2', 'receita-secao',
+                'Orientações gerais'));
+            folha.appendChild(criar('p', 'receita-orientacoes',
+                receita.orientacoes_gerais));
         }
+        folha.appendChild(montarBlocoAssinatura(dadosVet));
+        folha.appendChild(criar('footer', 'receita-rodape',
+            loja.nome + ' · Shopping Barra, Salvador · WhatsApp ' +
+            loja.whatsapp + ' · Segunda a sábado, das 8h às 18h'));
+        area.replaceChildren(folha);
         window.print();
     }
 
@@ -194,7 +408,17 @@
             : 'Abrir menu da área do veterinário');
     });
     document.addEventListener('keydown', evento => {
-        if (evento.key === 'Escape') fecharMenu();
+        if (evento.key !== 'Escape') return;
+        const aberto = ['formulario-prontuario', 'formulario-receita',
+            'formulario-arquivo'].map(id => document.getElementById(id))
+            .find(form => form && !form.hidden &&
+                form.contains(document.activeElement));
+        if (aberto) {
+            evento.preventDefault();
+            cancelarFormularioClinico(aberto.id);
+            return;
+        }
+        fecharMenu();
     });
     function irParaSecao(chave) {
         limparMensagem();
@@ -235,9 +459,11 @@
         const usuario = resultado.cliente || {};
         const papel = usuario.role || 'cliente';
         const nomeReal = nomeExibicao(usuario.full_name || usuario.nome || '');
-        document.getElementById('nome-usuario').textContent = nomeReal || usuario.email || '';
-        document.getElementById('email-usuario').textContent =
-            nomeReal && usuario.email ? usuario.email : '';
+        emailAcesso = usuario.email || '';
+        // Menu lateral só com nome e selo Veterinário, sem
+        // e-mail embaixo; o e-mail aparece em Meu perfil.
+        document.getElementById('nome-usuario').textContent =
+            nomeReal || (papel === 'veterinario' ? 'Veterinário' : 'Conta');
         const hora = new Date().getHours();
         const periodo = hora < 12 ? 'Bom dia' : (hora < 18 ? 'Boa tarde' : 'Boa noite');
         document.getElementById('saudacao').textContent =
@@ -263,6 +489,7 @@
             resumo.replaceChildren();
             const linhas = [
                 ['Nome', nomeExibicao(perfil.nome)],
+                ['E-mail de acesso', perfil.email || emailAcesso],
                 ['Especialidade', perfil.especialidade],
                 ['Modalidade', perfil.modalidade === 'ambos' ? 'Presencial ou teleconsulta'
                     : perfil.modalidade === 'teleconsulta' ? 'Teleconsulta' : 'Presencial'],
@@ -279,6 +506,7 @@
             document.getElementById('perfil-whatsapp').value = perfil.whatsapp || '';
             document.getElementById('perfil-link-padrao').value =
                 perfil.link_teleconsulta_padrao || '';
+            atualizarPreviaAssinatura();
         } catch (erro) {
             estadoVazio(resumo, 'Não foi possível carregar seu perfil: ' + erro.message);
         }
@@ -311,6 +539,169 @@
             retorno.textContent = 'Não foi possível salvar: ' + erro.message;
         } finally { botao.disabled = false; }
     });
+
+    /* Assinatura em Meu perfil: enviar, trocar e remover.
+       Contrato consumido (backend em andamento):
+         POST   /api/veterinario/perfil/assinatura
+                { arquivo_nome, mime_tipo, conteudo_base64 }
+         DELETE /api/veterinario/perfil/assinatura
+       A imagem atual vem no perfil (assinatura_url e
+       equivalentes aceitos em extrairAssinatura). Se a rota
+       nova ainda não existir (404/405), tenta o PATCH do
+       perfil e avisa com honestidade se não salvar. */
+    let assinaturaPendente = null; // arquivo escolhido, não salvo
+    let assinaturaPendenteUrl = null;
+    function atualizarPreviaAssinatura() {
+        const previa = document.getElementById('previa-assinatura');
+        const remover = document.getElementById('botao-remover-assinatura');
+        const urlAtual = extrairAssinatura(perfil);
+        previa.replaceChildren();
+        const url = assinaturaPendenteUrl || urlAtual;
+        if (url) {
+            const img = document.createElement('img');
+            img.className = 'imagem-assinatura-previa';
+            img.alt = assinaturaPendente
+                ? 'Prévia da nova assinatura, ainda não salva'
+                : 'Sua assinatura atual';
+            if (url.includes('/api/')) {
+                img.crossOrigin = 'use-credentials';
+            }
+            img.src = url;
+            previa.appendChild(img);
+            previa.appendChild(criar('p', 'ajuda',
+                assinaturaPendente
+                    ? 'Prévia da nova assinatura. Clique em Salvar assinatura para trocar.'
+                    : 'Assinatura atual, usada nas receitas.'));
+        } else {
+            previa.appendChild(criar('p', 'estado',
+                'Nenhuma assinatura enviada ainda.'));
+        }
+        remover.hidden = !urlAtual || Boolean(assinaturaPendente);
+        document.getElementById('botao-salvar-assinatura').disabled =
+            !assinaturaPendente;
+        document.getElementById('botao-cancelar-assinatura').hidden =
+            !assinaturaPendente;
+    }
+    function limparAssinaturaPendente() {
+        assinaturaPendente = null;
+        if (assinaturaPendenteUrl) {
+            URL.revokeObjectURL(assinaturaPendenteUrl);
+            assinaturaPendenteUrl = null;
+        }
+        document.getElementById('assinatura-arquivo').value = '';
+        document.getElementById('assinatura-previa-texto').textContent = '';
+    }
+    document.getElementById('assinatura-arquivo')
+        .addEventListener('change', evento => {
+            const retorno = document.getElementById('assinatura-retorno');
+            retorno.textContent = '';
+            const arquivo = evento.target.files &&
+                evento.target.files[0];
+            limparAssinaturaPendente();
+            if (!arquivo) { atualizarPreviaAssinatura(); return; }
+            const tipos = ['image/png', 'image/jpeg', 'image/webp'];
+            if (!tipos.includes(arquivo.type)) {
+                retorno.textContent =
+                    'Formato não aceito: envie a assinatura em PNG, JPG ou WebP.';
+                atualizarPreviaAssinatura();
+                return;
+            }
+            if (arquivo.size > 5 * 1024 * 1024) {
+                retorno.textContent =
+                    'Imagem maior que 5 MB. Envie uma imagem menor da assinatura.';
+                atualizarPreviaAssinatura();
+                return;
+            }
+            assinaturaPendente = arquivo;
+            assinaturaPendenteUrl = URL.createObjectURL(arquivo);
+            document.getElementById('assinatura-previa-texto').textContent =
+                'Arquivo escolhido: ' + arquivo.name + ' (' +
+                formatarTamanhoArquivo(arquivo.size) + ').';
+            atualizarPreviaAssinatura();
+        });
+    document.getElementById('botao-cancelar-assinatura')
+        .addEventListener('click', () => {
+            limparAssinaturaPendente();
+            atualizarPreviaAssinatura();
+        });
+    document.getElementById('formulario-assinatura')
+        .addEventListener('submit', async evento => {
+            evento.preventDefault();
+            const retorno = document.getElementById('assinatura-retorno');
+            retorno.textContent = '';
+            if (!assinaturaPendente) {
+                retorno.textContent =
+                    'Escolha a imagem da assinatura primeiro.';
+                return;
+            }
+            const botao = document.getElementById('botao-salvar-assinatura');
+            botao.disabled = true;
+            botao.textContent = 'Salvando…';
+            try {
+                const dados = {
+                    arquivo_nome: assinaturaPendente.name,
+                    mime_tipo: assinaturaPendente.type,
+                    conteudo_base64:
+                        await lerArquivoBase64(assinaturaPendente)
+                };
+                try {
+                    await chamarApi('/api/veterinario/perfil/assinatura',
+                        { method: 'POST', body: JSON.stringify(dados) });
+                } catch (erro) {
+                    if (erro.status !== 404 && erro.status !== 405) {
+                        throw erro;
+                    }
+                    await chamarApi('/api/veterinario/perfil', {
+                        method: 'PATCH',
+                        body: JSON.stringify({ assinatura: dados })
+                    });
+                }
+                limparAssinaturaPendente();
+                mostrarMensagem('Assinatura salva.', 'sucesso');
+                await carregarPerfil();
+            } catch (erro) {
+                retorno.textContent =
+                    'Não foi possível salvar a assinatura: ' + erro.message;
+            } finally {
+                botao.textContent = 'Salvar assinatura';
+                atualizarPreviaAssinatura();
+            }
+        });
+    document.getElementById('botao-remover-assinatura')
+        .addEventListener('click', async () => {
+            if (!window.confirm(
+                'Remover sua assinatura das receitas? ' +
+                'As receitas passam a mostrar a linha para assinar.')) {
+                return;
+            }
+            const retorno = document.getElementById('assinatura-retorno');
+            retorno.textContent = '';
+            const botao = document.getElementById('botao-remover-assinatura');
+            botao.disabled = true;
+            try {
+                try {
+                    await chamarApi('/api/veterinario/perfil/assinatura',
+                        { method: 'DELETE' });
+                } catch (erro) {
+                    if (erro.status !== 404 && erro.status !== 405) {
+                        throw erro;
+                    }
+                    await chamarApi('/api/veterinario/perfil', {
+                        method: 'PATCH',
+                        body: JSON.stringify({ assinatura_url: null })
+                    });
+                }
+                limparAssinaturaPendente();
+                mostrarMensagem('Assinatura removida.', 'sucesso');
+                await carregarPerfil();
+            } catch (erro) {
+                retorno.textContent =
+                    'Não foi possível remover a assinatura: ' + erro.message;
+            } finally {
+                botao.disabled = false;
+                atualizarPreviaAssinatura();
+            }
+        });
 
     // ---------- Agenda ----------
     async function alterarStatusConsulta(consulta, status) {
@@ -552,8 +943,9 @@
     }
     document.getElementById('busca-paciente').addEventListener('input', renderizarPacientes);
     document.getElementById('botao-fechar-ficha').addEventListener('click', () => {
+        fecharTodosFormulariosClinicos();
         document.getElementById('ficha-paciente').hidden = true;
-        fichaAtual = null; petFichaId = null;
+        fichaAtual = null; petFichaId = null; linhaTempoAtual = [];
     });
 
     // ---------- Ficha ----------
@@ -580,6 +972,643 @@
         p.append(criar('strong', null, rotulo + ': '), document.createTextNode(String(valor)));
         return p;
     }
+    function idsVinculoLinhaTempo(item) {
+        const detalhes = (item && item.detalhes) || {};
+        const atendimentoId = item.atendimento_id ??
+            detalhes.atendimento_id ??
+            (['atendimento', 'prontuario'].includes(item.tipo) ? item.id : null);
+        const agendamentoId = item.agendamento_id ??
+            detalhes.agendamento_id ?? detalhes.appointment_id ??
+            (['agendamento', 'consulta'].includes(item.tipo) ? item.id : null);
+        return {
+            atendimentoId: atendimentoId ?? null,
+            agendamentoId: agendamentoId ?? null
+        };
+    }
+
+    /* Agrupa por atendimento/consulta: itens que compartilham
+       atendimento_id ou agendamento_id ficam no mesmo bloco,
+       reunindo prontuário, receita, arquivo de receita,
+       exames, fotos e arquivos vinculados. Item sem vínculo
+       aparece avulso na sua data, sem inventar ligação. */
+    function agruparLinhaTempo(itens) {
+        const lista = (itens || []);
+        // União por vínculo compartilhado: atendimento_id ou
+        // agendamento_id em comum junta os itens no mesmo
+        // bloco, em qualquer ordem que a API devolva.
+        const pai = lista.map((_, indice) => indice);
+        function raiz(indice) {
+            while (pai[indice] !== indice) {
+                pai[indice] = pai[pai[indice]];
+                indice = pai[indice];
+            }
+            return indice;
+        }
+        const primeiroPorVinculo = new Map();
+        lista.forEach((item, indice) => {
+            const { atendimentoId, agendamentoId } = idsVinculoLinhaTempo(item);
+            [['atendimento', atendimentoId],
+             ['agendamento', agendamentoId]].forEach(([tipo, id]) => {
+                if (id === null || id === undefined) return;
+                const chave = tipo + ':' + String(id);
+                if (primeiroPorVinculo.has(chave)) {
+                    const a = raiz(indice);
+                    const b = raiz(primeiroPorVinculo.get(chave));
+                    if (a !== b) pai[a] = b;
+                } else {
+                    primeiroPorVinculo.set(chave, indice);
+                }
+            });
+        });
+        const porRaiz = new Map();
+        lista.forEach((item, indice) => {
+            const r = raiz(indice);
+            if (!porRaiz.has(r)) {
+                porRaiz.set(r, { itens: [], atendimentoId: null,
+                    agendamentoId: null });
+            }
+            const grupo = porRaiz.get(r);
+            grupo.itens.push(item);
+            const { atendimentoId, agendamentoId } = idsVinculoLinhaTempo(item);
+            if (atendimentoId !== null && atendimentoId !== undefined) {
+                grupo.atendimentoId = atendimentoId;
+            }
+            if (agendamentoId !== null && agendamentoId !== undefined) {
+                grupo.agendamentoId = agendamentoId;
+            }
+        });
+        const grupos = [...porRaiz.values()];
+        const ordemTipo = { agendamento: 0, consulta: 0, atendimento: 1,
+            prontuario: 1, receita: 2, receita_arquivo: 3, exame: 4,
+            foto: 5, arquivo: 6, retorno: 7, revisao: 8 };
+        grupos.forEach(grupo => {
+            grupo.itens.sort((a, b) =>
+                (ordemTipo[a.tipo] ?? 9) - (ordemTipo[b.tipo] ?? 9) ||
+                String(a.data || '').localeCompare(String(b.data || '')));
+            const principal = grupo.itens.find(item =>
+                ['agendamento', 'consulta', 'atendimento', 'prontuario']
+                    .includes(item.tipo)) || grupo.itens[0];
+            grupo.data = principal ? principal.data : null;
+            grupo.principal = principal || null;
+        });
+        grupos.sort((a, b) => {
+            const dataA = dataLinhaTempo(a.data);
+            const dataB = dataLinhaTempo(b.data);
+            if (dataA && dataB) return dataB - dataA;
+            if (dataA) return -1;
+            if (dataB) return 1;
+            return 0;
+        });
+        return grupos;
+    }
+
+    function modalidadeItemLinhaTempo(item) {
+        const detalhes = (item && item.detalhes) || {};
+        const modalidade = detalhes.modalidade_consulta ||
+            detalhes.modalidade || item.modalidade_consulta ||
+            item.modalidade;
+        if (modalidade === 'teleconsulta') return 'Teleconsulta';
+        if (modalidade === 'presencial') return 'Presencial';
+        if (modalidade === 'ambos') return 'Presencial ou teleconsulta';
+        return '';
+    }
+
+    function renderizarDetalhesLinhaTempo(item, cartao) {
+        const detalhes = (item && item.detalhes) || {};
+        if (Array.isArray(detalhes.itens) && detalhes.itens.length) {
+            const lista = criar('ol', 'lista-medicamentos');
+            detalhes.itens.forEach(medicamento => {
+                if (medicamento && typeof medicamento === 'object') {
+                    lista.appendChild(criar('li', null,
+                        [medicamento.medicamento, medicamento.dose,
+                         medicamento.frequencia, medicamento.duracao,
+                         medicamento.orientacoes]
+                            .filter(Boolean).join(' — ')));
+                } else if (medicamento) {
+                    lista.appendChild(criar('li', null, String(medicamento)));
+                }
+            });
+            cartao.appendChild(lista);
+        }
+        const rotulos = {
+            motivo: 'Motivo', observacoes_exame: 'Observações do exame',
+            diagnostico: 'Diagnóstico', conduta: 'Conduta',
+            orientacoes_gerais: 'Orientações gerais',
+            observacoes: 'Observações', status: 'Situação',
+            servico: 'Serviço', arquivo_nome: 'Arquivo',
+            nome_original: 'Arquivo', titulo_arquivo: 'Arquivo'
+        };
+        const ignorar = new Set(['itens', 'observacao_interna', 'id',
+            'atendimento_id', 'agendamento_id', 'appointment_id',
+            'receita_id', 'arquivo_id', 'prontuario_id',
+            'liberado_tutor', 'download_url', 'modalidade',
+            'modalidade_consulta', 'veterinario_nome', 'retorno_recomendado',
+            'assinatura', 'assinatura_url', 'assinatura_imagem_url',
+            'veterinario', 'veterinario_especialidade',
+            'veterinario_crmv', 'especialidade', 'crmv']);
+        Object.entries(detalhes).forEach(([chave, valor]) => {
+            if (ignorar.has(chave) || valor === null ||
+                valor === undefined || valor === '') return;
+            if (chave === 'mime_type') {
+                const tipos = { 'application/pdf': 'PDF',
+                    'image/jpeg': 'foto JPEG', 'image/png': 'foto PNG',
+                    'image/webp': 'foto WebP' };
+                const linha = linhaDetalhe('Tipo de arquivo',
+                    tipos[valor] || 'arquivo');
+                if (linha) cartao.appendChild(linha);
+                return;
+            }
+            if (chave === 'tamanho_bytes' || chave === 'tamanho') {
+                const linha = linhaDetalhe('Tamanho',
+                    formatarTamanhoArquivo(valor));
+                if (linha) cartao.appendChild(linha);
+                return;
+            }
+            let texto = null;
+            if (typeof valor === 'string' || typeof valor === 'number') {
+                texto = chave === 'status'
+                    ? (ROTULOS_STATUS[valor] || String(valor))
+                    : String(valor);
+            } else if (typeof valor === 'boolean') {
+                texto = valor ? 'Sim' : 'Não';
+            } else if (Array.isArray(valor) &&
+                valor.every(v => typeof v === 'string')) {
+                texto = valor.join(', ');
+            }
+            if (!texto) return;
+            const rotulo = rotulos[chave] || chave.replace(/_/g, ' ')
+                .replace(/^./, letra => letra.toLocaleUpperCase('pt-BR'));
+            const linha = linhaDetalhe(rotulo, texto);
+            if (linha) cartao.appendChild(linha);
+        });
+    }
+
+    function urlDownloadLinhaTempo(item) {
+        const detalhes = (item && item.detalhes) || {};
+        const url = detalhes.download_url || item.download_url;
+        if (typeof url === 'string' && url.startsWith('/api/')) return url;
+        const arquivoId = item.arquivo_id ??
+            (['arquivo', 'foto', 'exame', 'receita_arquivo']
+                .includes(item.tipo) ? item.id : null);
+        return arquivoId !== null && arquivoId !== undefined
+            ? '/api/veterinario/arquivos/' +
+              encodeURIComponent(arquivoId) + '/download'
+            : null;
+    }
+
+    function montarItemLinhaTempo(item) {
+        const cartao = criar('article', 'item item-linha-tempo');
+        const cabecalho = criar('div', 'cabecalho-linha-tempo');
+        cabecalho.appendChild(criar('span',
+            'selo-tipo selo-tipo-' + String(item.tipo || 'registro')
+                .replace(/[^a-z_]/g, ''),
+            rotuloTipoLinhaTempo(item.tipo)));
+        if (item.liberado_tutor === false) {
+            cabecalho.appendChild(criar('span', 'selo-tipo selo-interno',
+                'Não liberado para o tutor'));
+        }
+        cartao.appendChild(cabecalho);
+        cartao.appendChild(criar('h4', null,
+            item.titulo || rotuloTipoLinhaTempo(item.tipo)));
+        const meta = [horaLinhaTempo(item.data),
+            item.veterinario_nome
+                ? nomeExibicao(item.veterinario_nome) : '',
+            modalidadeItemLinhaTempo(item)].filter(Boolean).join(' · ');
+        if (meta) cartao.appendChild(criar('p', 'ajuda', meta));
+        if (item.resumo && item.resumo !== item.titulo) {
+            cartao.appendChild(criar('p', null, item.resumo));
+        }
+        renderizarDetalhesLinhaTempo(item, cartao);
+        const retorno = item.retorno_recomendado ||
+            (item.detalhes && item.detalhes.retorno_recomendado);
+        if (retorno) {
+            const linha = linhaDetalhe('Retorno recomendado', retorno);
+            if (linha) cartao.appendChild(linha);
+        }
+        const interna = item.observacao_interna ||
+            (item.detalhes && item.detalhes.observacao_interna);
+        if (interna) {
+            const caixa = criar('p', 'observacao-interna');
+            caixa.append(
+                criar('strong', null,
+                    'Observação interna (só você vê): '),
+                document.createTextNode(String(interna)));
+            cartao.appendChild(caixa);
+        }
+        const acoes = criar('div', 'acoes');
+        const prontuarios = (fichaAtual && fichaAtual.prontuarios) || [];
+        const receitas = (fichaAtual && fichaAtual.receitas) || [];
+        if (['atendimento', 'prontuario'].includes(item.tipo)) {
+            const atendimentoId = item.atendimento_id ?? item.id;
+            const prontuario = prontuarios.find(p =>
+                String(p.id) === String(atendimentoId));
+            if (prontuario) {
+                const editar = criar('button', 'botao secundario',
+                    'Editar atendimento');
+                editar.type = 'button';
+                editar.addEventListener('click', () =>
+                    preencherFormularioProntuario(prontuario));
+                acoes.appendChild(editar);
+            }
+        }
+        if (item.tipo === 'receita') {
+            const receitaId = item.receita_id ?? item.id;
+            const receita = receitas.find(r =>
+                String(r.id) === String(receitaId));
+            const receitaImprimir = receita ||
+                (item.detalhes && Array.isArray(item.detalhes.itens)
+                    ? { itens: item.detalhes.itens,
+                        orientacoes_gerais:
+                            item.detalhes.orientacoes_gerais,
+                        created_at: item.data }
+                    : null);
+            if (receita) {
+                const editar = criar('button', 'botao secundario',
+                    'Editar receita');
+                editar.type = 'button';
+                editar.addEventListener('click', () =>
+                    preencherFormularioReceita(receita));
+                acoes.appendChild(editar);
+            }
+            if (receitaImprimir) {
+                const imprimir = criar('button', 'botao secundario',
+                    'Imprimir receita');
+                imprimir.type = 'button';
+                imprimir.addEventListener('click', () => {
+                    const dadosVet = dadosVeterinarioReceita(item);
+                    const paciente = fichaAtual.paciente || {};
+                    const tutor = paciente.tutor || paciente.cliente || {};
+                    imprimirReceita(receitaImprimir, paciente.nome, {
+                        veterinarioNome: dadosVet.nome,
+                        especialidade: dadosVet.especialidade,
+                        crmv: dadosVet.crmv,
+                        assinaturaUrl: dadosVet.assinaturaUrl,
+                        tutorNome: tutor.full_name || tutor.nome || ''
+                    });
+                });
+                acoes.appendChild(imprimir);
+            }
+        }
+        const download = urlDownloadLinhaTempo(item);
+        if (download && ['arquivo', 'foto', 'exame', 'receita_arquivo']
+            .includes(item.tipo)) {
+            const baixar = criar('button', 'botao secundario',
+                item.tipo === 'receita_arquivo'
+                    ? 'Baixar arquivo da receita' : 'Baixar arquivo');
+            baixar.type = 'button';
+            baixar.addEventListener('click', async () => {
+                baixar.disabled = true;
+                try {
+                    await baixarArquivo(download,
+                        (item.detalhes &&
+                            (item.detalhes.arquivo_nome ||
+                             item.detalhes.nome_original)) ||
+                        item.titulo || 'arquivo-clinico');
+                } catch (erro) { mostrarMensagem(erro.message, 'erro'); }
+                finally { baixar.disabled = false; }
+            });
+            acoes.appendChild(baixar);
+        }
+        if (acoes.children.length) cartao.appendChild(acoes);
+        return cartao;
+    }
+
+    function montarGrupoLinhaTempo(grupo) {
+        const bloco = criar('section', 'grupo-linha-tempo');
+        const principal = grupo.principal || {};
+        const temVinculo = grupo.atendimentoId !== null &&
+            grupo.atendimentoId !== undefined ||
+            grupo.agendamentoId !== null &&
+            grupo.agendamentoId !== undefined;
+        const cabecalho = criar('div', 'cabecalho-grupo-linha-tempo');
+        const tituloGrupo = temVinculo
+            ? (grupo.atendimentoId !== null &&
+               grupo.atendimentoId !== undefined
+                ? 'Atendimento' : 'Consulta') +
+              (horaLinhaTempo(grupo.data)
+                ? ' das ' + horaLinhaTempo(grupo.data) : '')
+            : rotuloTipoLinhaTempo(principal.tipo) + ' avulso' +
+              (horaLinhaTempo(grupo.data)
+                ? ' das ' + horaLinhaTempo(grupo.data) : '');
+        cabecalho.appendChild(criar('h4', null, tituloGrupo));
+        const veterinario = grupo.itens
+            .map(item => item.veterinario_nome).find(Boolean);
+        const modalidade = grupo.itens
+            .map(modalidadeItemLinhaTempo).find(Boolean);
+        const meta = [veterinario ? nomeExibicao(veterinario) : '',
+            modalidade].filter(Boolean).join(' · ');
+        if (meta) cabecalho.appendChild(criar('p', 'ajuda', meta));
+        bloco.appendChild(cabecalho);
+        const lista = criar('div', 'lista lista-grupo-linha-tempo');
+        lista.replaceChildren(...grupo.itens.map(montarItemLinhaTempo));
+        bloco.appendChild(lista);
+        if (temVinculo) {
+            const acoes = criar('div', 'acoes acoes-grupo-linha-tempo');
+            const temAtendimento = grupo.atendimentoId !== null &&
+                grupo.atendimentoId !== undefined;
+            if (!temAtendimento && grupo.agendamentoId !== null &&
+                grupo.agendamentoId !== undefined) {
+                const registrar = criar('button', 'botao secundario',
+                    'Registrar atendimento');
+                registrar.type = 'button';
+                registrar.addEventListener('click', () => {
+                    limparFormularioProntuario();
+                    const select = document
+                        .getElementById('prontuario-consulta');
+                    if ([...select.options].some(o =>
+                        o.value === String(grupo.agendamentoId))) {
+                        select.value = String(grupo.agendamentoId);
+                    }
+                    abrirFormularioClinico('atendimento',
+                        'prontuario-motivo');
+                });
+                acoes.appendChild(registrar);
+            }
+            const novaReceita = criar('button', 'botao secundario',
+                'Nova receita neste atendimento');
+            novaReceita.type = 'button';
+            novaReceita.addEventListener('click', () => {
+                limparFormularioReceita();
+                vincularFormularioAoGrupo('receita', grupo);
+                abrirFormularioClinico('receita', 'receita-orientacoes');
+            });
+            const novoArquivo = criar('button', 'botao secundario',
+                'Novo arquivo neste atendimento');
+            novoArquivo.type = 'button';
+            novoArquivo.addEventListener('click', () => {
+                prepararFormularioArquivo('arquivo');
+                vincularFormularioAoGrupo('arquivo', grupo);
+                abrirFormularioClinico('arquivo', 'arquivo-titulo');
+            });
+            const novaFoto = criar('button', 'botao secundario',
+                'Nova foto neste atendimento');
+            novaFoto.type = 'button';
+            novaFoto.addEventListener('click', () => {
+                prepararFormularioArquivo('foto');
+                vincularFormularioAoGrupo('arquivo', grupo);
+                abrirFormularioClinico('arquivo', 'arquivo-titulo');
+            });
+            acoes.append(novaReceita, novoArquivo, novaFoto);
+            bloco.appendChild(acoes);
+        }
+        return bloco;
+    }
+
+    /* Pré-seleciona atendimento/consulta do bloco nos
+       formulários de receita e arquivo, para o novo registro
+       nascer vinculado ao mesmo atendimento. */
+    function vincularFormularioAoGrupo(formulario, grupo) {
+        const selectAtendimento = document.getElementById(
+            formulario === 'receita'
+                ? 'receita-atendimento' : 'arquivo-prontuario');
+        if (selectAtendimento && grupo.atendimentoId !== null &&
+            grupo.atendimentoId !== undefined &&
+            [...selectAtendimento.options].some(o =>
+                o.value === String(grupo.atendimentoId))) {
+            selectAtendimento.value = String(grupo.atendimentoId);
+        }
+        const selectConsulta = document.getElementById(
+            formulario === 'receita'
+                ? 'receita-consulta' : 'arquivo-consulta');
+        if (selectConsulta && grupo.agendamentoId !== null &&
+            grupo.agendamentoId !== undefined &&
+            [...selectConsulta.options].some(o =>
+                o.value === String(grupo.agendamentoId))) {
+            selectConsulta.value = String(grupo.agendamentoId);
+        }
+    }
+
+    function renderizarLinhaTempo() {
+        const lista = document.getElementById(
+            'lista-linha-tempo-prontuario');
+        if (!lista) return;
+        const nota = document.getElementById('nota-linha-tempo');
+        if (nota) {
+            nota.textContent = linhaTempoFallback
+                ? 'Mostrando os registros da ficha do paciente, ' +
+                  'agrupados por atendimento.'
+                : '';
+        }
+        const grupos = agruparLinhaTempo(linhaTempoAtual);
+        if (!grupos.length) {
+            estadoVazio(lista,
+                'Nenhum registro ainda neste prontuário. Use ' +
+                'Novo atendimento, Nova receita, Novo arquivo ' +
+                'ou Nova foto para começar.');
+            return;
+        }
+        const filhos = [];
+        let diaAtual = null;
+        grupos.forEach(grupo => {
+            const data = dataLinhaTempo(grupo.data);
+            const chave = data ? chaveDiaLinhaTempo(data) : 'sem-data';
+            if (chave !== diaAtual) {
+                diaAtual = chave;
+                filhos.push(criar('h4', 'dia-linha-tempo',
+                    data ? rotuloDiaLinhaTempo(data) : 'Sem data'));
+            }
+            filhos.push(montarGrupoLinhaTempo(grupo));
+        });
+        lista.replaceChildren(...filhos);
+    }
+
+    /* Fallback da API antiga: monta a mesma linha do tempo a
+       partir da ficha (consultas, prontuários, receitas,
+       arquivos e, se vierem, receitas em arquivo), ligando
+       pelo atendimento/consulta quando a ficha informa. */
+    function construirLinhaTempoFallback(ficha) {
+        const itens = [];
+        (ficha.consultas || []).forEach(consulta => {
+            itens.push({
+                id: consulta.id, tipo: 'agendamento',
+                data: consulta.data_hora,
+                titulo: consulta.servico || 'Consulta veterinária',
+                resumo: ROTULOS_STATUS[consulta.status] || consulta.status,
+                agendamento_id: consulta.id,
+                veterinario_nome: consulta.veterinario_nome || null,
+                detalhes: {
+                    modalidade_consulta: consulta.modalidade_consulta,
+                    observacoes: consulta.observacoes
+                }
+            });
+        });
+        (ficha.prontuarios || []).forEach(prontuario => {
+            itens.push({
+                id: prontuario.id, tipo: 'atendimento',
+                data: prontuario.created_at,
+                titulo: 'Atendimento',
+                resumo: prontuario.motivo || prontuario.diagnostico,
+                atendimento_id: prontuario.id,
+                agendamento_id: prontuario.appointment_id ?? null,
+                retorno_recomendado: prontuario.retorno_recomendado,
+                observacao_interna: prontuario.observacao_interna,
+                detalhes: {
+                    motivo: prontuario.motivo,
+                    observacoes_exame: prontuario.observacoes_exame,
+                    diagnostico: prontuario.diagnostico,
+                    conduta: prontuario.conduta
+                }
+            });
+        });
+        (ficha.receitas || []).forEach(receita => {
+            itens.push({
+                id: receita.id, tipo: 'receita',
+                data: receita.created_at, titulo: 'Receita',
+                resumo: (receita.itens || [])
+                    .map(item => item.medicamento).filter(Boolean)
+                    .join(', '),
+                receita_id: receita.id,
+                atendimento_id: receita.atendimento_id ??
+                    receita.prontuario_id ?? null,
+                agendamento_id: receita.appointment_id ?? null,
+                detalhes: { itens: receita.itens || [],
+                    orientacoes_gerais: receita.orientacoes_gerais }
+            });
+        });
+        const receitasArquivo = ficha.receitas_arquivo ||
+            ficha.receitasArquivo || [];
+        receitasArquivo.forEach(receita => {
+            itens.push({
+                id: receita.id, tipo: 'receita_arquivo',
+                data: receita.data || receita.created_at,
+                titulo: receita.titulo || 'Receita em arquivo',
+                arquivo_id: receita.arquivo_id ?? receita.id,
+                atendimento_id: receita.atendimento_id ?? null,
+                agendamento_id: receita.agendamento_id ??
+                    receita.appointment_id ?? null,
+                detalhes: { arquivo_nome: receita.arquivo_nome ||
+                    receita.nome_original, mime_tipo: receita.mime_tipo ||
+                    receita.mime_type }
+            });
+        });
+        (ficha.arquivos || []).forEach(arquivo => {
+            const ehFoto = String(arquivo.mime_type || '')
+                .startsWith('image/');
+            itens.push({
+                id: arquivo.id, tipo: ehFoto ? 'foto' : 'arquivo',
+                data: arquivo.created_at,
+                titulo: arquivo.titulo || arquivo.nome_original ||
+                    'Arquivo clínico',
+                arquivo_id: arquivo.id,
+                atendimento_id: arquivo.atendimento_id ??
+                    arquivo.prontuario_id ?? null,
+                agendamento_id: arquivo.appointment_id ?? null,
+                detalhes: { nome_original: arquivo.nome_original,
+                    mime_type: arquivo.mime_type }
+            });
+        });
+        return itens;
+    }
+
+    async function carregarLinhaTempo(petId) {
+        try {
+            const resultado = await chamarApi(
+                '/api/veterinario/pets/' + encodeURIComponent(petId) +
+                '/prontuario', { method: 'GET' });
+            if (!Array.isArray(resultado.itens)) {
+                throw new Error('Linha do tempo indisponível.');
+            }
+            linhaTempoAtual = resultado.itens;
+            linhaTempoFallback = false;
+            if (resultado.pet && fichaAtual && !fichaAtual.paciente) {
+                fichaAtual.paciente = resultado.pet;
+            }
+        } catch (erro) {
+            linhaTempoAtual = construirLinhaTempoFallback(fichaAtual || {});
+            linhaTempoFallback = true;
+        }
+    }
+
+    // ---------- Formulários clínicos fechados por padrão ----------
+    const FORMULARIOS_CLINICOS = {
+        atendimento: { formulario: 'formulario-prontuario',
+            botoes: ['botao-novo-atendimento'] },
+        receita: { formulario: 'formulario-receita',
+            botoes: ['botao-nova-receita'] },
+        arquivo: { formulario: 'formulario-arquivo',
+            botoes: ['botao-novo-arquivo', 'botao-nova-foto'] }
+    };
+    function fecharFormularioClinico(chave, devolverFoco) {
+        const config = FORMULARIOS_CLINICOS[chave];
+        if (!config) return;
+        document.getElementById(config.formulario).hidden = true;
+        config.botoes.forEach(id => {
+            const botao = document.getElementById(id);
+            if (botao) botao.setAttribute('aria-expanded', 'false');
+        });
+        if (devolverFoco) {
+            const alvo = chave === 'arquivo' && modoArquivo === 'foto'
+                ? 'botao-nova-foto' : config.botoes[0];
+            document.getElementById(alvo).focus();
+        }
+    }
+    function fecharTodosFormulariosClinicos() {
+        Object.keys(FORMULARIOS_CLINICOS)
+            .forEach(chave => fecharFormularioClinico(chave, false));
+    }
+    function abrirFormularioClinico(chave, focoId) {
+        Object.keys(FORMULARIOS_CLINICOS).forEach(outra => {
+            if (outra !== chave) fecharFormularioClinico(outra, false);
+        });
+        const config = FORMULARIOS_CLINICOS[chave];
+        const formulario = document.getElementById(config.formulario);
+        formulario.hidden = false;
+        config.botoes.forEach(id => {
+            const botao = document.getElementById(id);
+            if (botao) botao.setAttribute('aria-expanded', 'true');
+        });
+        formulario.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (focoId) document.getElementById(focoId).focus();
+    }
+    function cancelarFormularioClinico(formularioId) {
+        if (formularioId === 'formulario-prontuario') {
+            limparFormularioProntuario();
+            fecharFormularioClinico('atendimento', true);
+        } else if (formularioId === 'formulario-receita') {
+            limparFormularioReceita();
+            fecharFormularioClinico('receita', true);
+        } else if (formularioId === 'formulario-arquivo') {
+            prepararFormularioArquivo(modoArquivo);
+            fecharFormularioClinico('arquivo', true);
+        }
+    }
+    function preencherSelectAtendimentos(select, comVazio) {
+        if (!select) return;
+        const atual = select.value;
+        select.replaceChildren();
+        if (comVazio) {
+            const vazio = criar('option', null,
+                'Sem atendimento relacionado');
+            vazio.value = '';
+            select.appendChild(vazio);
+        }
+        const vistos = new Set();
+        ((fichaAtual && fichaAtual.prontuarios) || [])
+            .forEach(prontuario => {
+                vistos.add(String(prontuario.id));
+                const opcao = criar('option', null,
+                    'Atendimento de ' +
+                    formatarDataHora(prontuario.created_at) +
+                    (prontuario.motivo
+                        ? ' — ' + prontuario.motivo : ''));
+                opcao.value = String(prontuario.id);
+                select.appendChild(opcao);
+            });
+        linhaTempoAtual.forEach(item => {
+            const { atendimentoId } = idsVinculoLinhaTempo(item);
+            if (atendimentoId === null || atendimentoId === undefined ||
+                vistos.has(String(atendimentoId))) return;
+            vistos.add(String(atendimentoId));
+            const opcao = criar('option', null,
+                'Atendimento de ' + formatarDataHora(item.data));
+            opcao.value = String(atendimentoId);
+            select.appendChild(opcao);
+        });
+        if ([...select.options].some(o => o.value === atual)) {
+            select.value = atual;
+        }
+    }
+
     function renderizarFicha() {
         const paciente = (fichaAtual && fichaAtual.paciente) || {};
         const tutor = paciente.tutor || paciente.cliente || {};
@@ -602,117 +1631,59 @@
             .forEach(linha => { if (linha) detalhe.appendChild(linha); });
 
         const consultas = fichaAtual.consultas || [];
-        const listaConsultas = document.getElementById('lista-consultas-ficha');
-        if (!consultas.length) {
-            estadoVazio(listaConsultas, 'Nenhuma consulta registrada nesta ficha.');
-        } else {
-            listaConsultas.replaceChildren(...consultas.map(consulta => {
-                const cartao = criar('article', 'item');
-                cartao.appendChild(criar('h4', null,
-                    (consulta.servico || 'Consulta veterinária') + ' — ' +
-                    formatarDataHora(consulta.data_hora)));
-                cartao.appendChild(criar('p', null,
-                    (ROTULOS_STATUS[consulta.status] || consulta.status || '') +
-                    (consulta.modalidade_consulta
-                        ? ' · ' + (consulta.modalidade_consulta === 'teleconsulta'
-                            ? 'Teleconsulta' : 'Presencial') : '')));
-                if (consulta.presenca_confirmada_em) {
-                    cartao.appendChild(criar('p', 'presenca-confirmada',
-                        'Presença confirmada em ' + formatarDataHora(consulta.presenca_confirmada_em) + '.'));
-                }
-                if (consulta.observacoes) {
-                    cartao.appendChild(criar('p', null, 'Observações: ' + consulta.observacoes));
-                }
-                return cartao;
-            }));
-        }
         preencherSelectConsultas(document.getElementById('prontuario-consulta'), consultas, false);
         preencherSelectConsultas(document.getElementById('receita-consulta'), consultas, false);
         preencherSelectConsultas(document.getElementById('arquivo-consulta'), consultas, true);
-        const selectProntuario = document.getElementById('arquivo-prontuario');
-        selectProntuario.replaceChildren();
-        const semProntuario = criar('option', null, 'Sem prontuário vinculado');
-        semProntuario.value = '';
-        selectProntuario.appendChild(semProntuario);
-        (fichaAtual.prontuarios || []).forEach(prontuario => {
-            const opcao = criar('option', null,
-                'Prontuário de ' + formatarDataHora(prontuario.created_at || prontuario.atualizado_em));
-            opcao.value = String(prontuario.id);
-            selectProntuario.appendChild(opcao);
-        });
-        renderizarProntuarios();
-        renderizarReceitas();
-        renderizarArquivos();
+        preencherSelectAtendimentos(
+            document.getElementById('receita-atendimento'), true);
+        preencherSelectAtendimentos(
+            document.getElementById('arquivo-prontuario'), true);
+        renderizarLinhaTempo();
     }
     async function abrirFicha(petId) {
         irParaSecao('pacientes');
         const ficha = document.getElementById('ficha-paciente');
         ficha.hidden = false;
         petFichaId = petId;
+        fecharTodosFormulariosClinicos();
         document.getElementById('resumo-ficha-paciente').textContent = 'Carregando ficha…';
         document.getElementById('detalhe-ficha-paciente')
             .replaceChildren(criar('p', 'estado', 'Carregando ficha do paciente…'));
+        document.getElementById('lista-linha-tempo-prontuario')
+            .replaceChildren(criar('p', 'estado', 'Carregando prontuário…'));
         ficha.scrollIntoView({ behavior: 'smooth', block: 'start' });
         try {
             fichaAtual = await chamarApi('/api/veterinario/pacientes/' +
                 encodeURIComponent(petId), { method: 'GET' });
+            await carregarLinhaTempo(petId);
             limparFormularioProntuario();
             limparFormularioReceita();
+            prepararFormularioArquivo('arquivo');
+            fecharTodosFormulariosClinicos();
             renderizarFicha();
         } catch (erro) {
             document.getElementById('detalhe-ficha-paciente')
                 .replaceChildren(criar('p', 'estado',
                     'Não foi possível abrir esta ficha: ' + erro.message));
+            document.getElementById('lista-linha-tempo-prontuario')
+                .replaceChildren(criar('p', 'estado',
+                    'Prontuário indisponível agora.'));
         }
     }
     async function recarregarFicha() {
         if (petFichaId === null) return;
         fichaAtual = await chamarApi('/api/veterinario/pacientes/' +
             encodeURIComponent(petFichaId), { method: 'GET' });
+        await carregarLinhaTempo(petFichaId);
         renderizarFicha();
     }
 
-    // Prontuário
-    function renderizarProntuarios() {
-        const lista = document.getElementById('lista-prontuarios');
-        const prontuarios = (fichaAtual && fichaAtual.prontuarios) || [];
-        if (!prontuarios.length) {
-            estadoVazio(lista, 'Nenhum prontuário ainda. Crie o primeiro no formulário abaixo, ligado a uma consulta.');
-            return;
-        }
-        lista.replaceChildren(...prontuarios.map(prontuario => {
-            const cartao = criar('article', 'item');
-            cartao.appendChild(criar('h4', null,
-                'Prontuário de ' + formatarDataHora(prontuario.created_at)));
-            if (prontuario.atualizado_em && prontuario.atualizado_em !== prontuario.created_at) {
-                cartao.appendChild(criar('p', 'ajuda',
-                    'Atualizado em ' + formatarDataHora(prontuario.atualizado_em) +
-                    (prontuario.versao ? ' · versão ' + prontuario.versao : '') + '.'));
-            }
-            [['Motivo', prontuario.motivo],
-             ['Observações do exame', prontuario.observacoes_exame],
-             ['Diagnóstico', prontuario.diagnostico],
-             ['Conduta', prontuario.conduta],
-             ['Retorno recomendado', prontuario.retorno_recomendado],
-             ['Observação interna (o tutor não vê)', prontuario.observacao_interna]]
-                .forEach(([rotulo, valor]) => {
-                    const linha = linhaDetalhe(rotulo, valor);
-                    if (linha) cartao.appendChild(linha);
-                });
-            const acoes = criar('div', 'acoes');
-            const editar = criar('button', 'botao secundario', 'Editar prontuário');
-            editar.type = 'button';
-            editar.addEventListener('click', () => preencherFormularioProntuario(prontuario));
-            acoes.appendChild(editar);
-            cartao.appendChild(acoes);
-            return cartao;
-        }));
-    }
+    // Atendimento (prontuário)
     function limparFormularioProntuario() {
         document.getElementById('formulario-prontuario').reset();
         document.getElementById('prontuario-id').value = '';
-        document.getElementById('titulo-formulario-prontuario').textContent = 'Novo prontuário';
-        document.getElementById('botao-salvar-prontuario').textContent = 'Salvar prontuário';
+        document.getElementById('titulo-formulario-prontuario').textContent = 'Novo atendimento';
+        document.getElementById('botao-salvar-prontuario').textContent = 'Salvar atendimento';
         document.getElementById('prontuario-retorno-mensagem').textContent = '';
         document.getElementById('prontuario-consulta').disabled = false;
         if (fichaAtual) {
@@ -722,7 +1693,7 @@
     }
     function preencherFormularioProntuario(prontuario) {
         document.getElementById('prontuario-id').value = prontuario.id;
-        document.getElementById('titulo-formulario-prontuario').textContent = 'Editar prontuário';
+        document.getElementById('titulo-formulario-prontuario').textContent = 'Editar atendimento';
         document.getElementById('botao-salvar-prontuario').textContent = 'Salvar alterações';
         const select = document.getElementById('prontuario-consulta');
         if (prontuario.appointment_id !== undefined && prontuario.appointment_id !== null) {
@@ -735,12 +1706,21 @@
         document.getElementById('prontuario-conduta').value = prontuario.conduta || '';
         document.getElementById('prontuario-retorno').value = prontuario.retorno_recomendado || '';
         document.getElementById('prontuario-interna').value = prontuario.observacao_interna || '';
-        document.getElementById('formulario-prontuario')
-            .scrollIntoView({ behavior: 'smooth', block: 'start' });
-        document.getElementById('prontuario-motivo').focus();
+        abrirFormularioClinico('atendimento', 'prontuario-motivo');
     }
+    document.getElementById('botao-novo-atendimento')
+        .addEventListener('click', () => {
+            limparFormularioProntuario();
+            abrirFormularioClinico('atendimento', 'prontuario-motivo');
+            if (!document.getElementById('prontuario-consulta').options.length) {
+                document.getElementById('prontuario-retorno-mensagem')
+                    .textContent = 'Sem consulta sua para vincular: ' +
+                    'o atendimento é registrado a partir de uma consulta.';
+            }
+        });
     document.getElementById('botao-cancelar-prontuario')
-        .addEventListener('click', limparFormularioProntuario);
+        .addEventListener('click', () =>
+            cancelarFormularioClinico('formulario-prontuario'));
     document.getElementById('formulario-prontuario').addEventListener('submit', async evento => {
         evento.preventDefault();
         const retorno = document.getElementById('prontuario-retorno-mensagem');
@@ -772,8 +1752,9 @@
                     body: JSON.stringify({ appointment_id: Number(consultaId), ...dados })
                 });
             }
-            mostrarMensagem(id ? 'Prontuário atualizado.' : 'Prontuário salvo. O tutor já pode ver no Clube, sem a observação interna.', 'sucesso');
+            mostrarMensagem(id ? 'Atendimento atualizado.' : 'Atendimento salvo e agrupado no prontuário.', 'sucesso');
             limparFormularioProntuario();
+            fecharFormularioClinico('atendimento', false);
             await recarregarFicha();
         } catch (erro) {
             retorno.textContent = 'Não foi possível salvar: ' + erro.message;
@@ -831,50 +1812,90 @@
         }
         itens.appendChild(criarItemReceita(null));
     });
-    function renderizarReceitas() {
-        const lista = document.getElementById('lista-receitas');
-        const receitas = (fichaAtual && fichaAtual.receitas) || [];
-        if (!receitas.length) {
-            estadoVazio(lista, 'Nenhuma receita ainda. Crie a primeira no formulário abaixo.');
-            return;
-        }
-        lista.replaceChildren(...receitas.map(receita => {
-            const cartao = criar('article', 'item');
-            cartao.appendChild(criar('h4', null,
-                'Receita de ' + formatarDataHora(receita.created_at)));
-            const medicamentos = criar('ol', 'lista-medicamentos');
-            (receita.itens || []).forEach(item => {
-                medicamentos.appendChild(criar('li', null,
-                    [item.medicamento, item.dose, item.frequencia, item.duracao, item.orientacoes]
-                        .filter(Boolean).join(' — ')));
-            });
-            cartao.appendChild(medicamentos);
-            const orientacoes = linhaDetalhe('Orientações gerais', receita.orientacoes_gerais);
-            if (orientacoes) cartao.appendChild(orientacoes);
-            const acoes = criar('div', 'acoes');
-            const editar = criar('button', 'botao secundario', 'Editar receita');
-            editar.type = 'button';
-            editar.addEventListener('click', () => preencherFormularioReceita(receita));
-            const imprimir = criar('button', 'botao secundario', 'Imprimir ou baixar receita');
-            imprimir.type = 'button';
-            imprimir.addEventListener('click', () => imprimirReceita(receita,
-                fichaAtual.paciente && fichaAtual.paciente.nome));
-            acoes.append(editar, imprimir);
-            cartao.appendChild(acoes);
-            return cartao;
-        }));
+    function hojeLocalIso() {
+        return new Date().toLocaleDateString('en-CA',
+            { timeZone: 'America/Bahia' });
     }
+    function definirModoReceita(modo, focarAba) {
+        modoReceita = modo === 'arquivo' ? 'arquivo' : 'estruturada';
+        const abaEstruturada = document
+            .getElementById('aba-receita-estruturada');
+        const abaArquivo = document.getElementById('aba-receita-arquivo');
+        const painelEstruturada = document
+            .getElementById('painel-receita-estruturada');
+        const painelArquivo = document
+            .getElementById('painel-receita-arquivo');
+        const arquivoAtivo = modoReceita === 'arquivo';
+        abaEstruturada.setAttribute('aria-selected', String(!arquivoAtivo));
+        abaArquivo.setAttribute('aria-selected', String(arquivoAtivo));
+        abaEstruturada.tabIndex = arquivoAtivo ? -1 : 0;
+        abaArquivo.tabIndex = arquivoAtivo ? 0 : -1;
+        painelEstruturada.hidden = arquivoAtivo;
+        painelArquivo.hidden = !arquivoAtivo;
+        // Campos do painel fechado ficam desabilitados: não
+        // são validados nem enviados no outro modo.
+        painelEstruturada
+            .querySelectorAll('input, select, textarea, button')
+            .forEach(campo => { campo.disabled = arquivoAtivo; });
+        painelArquivo
+            .querySelectorAll('input, select, textarea, button')
+            .forEach(campo => { campo.disabled = !arquivoAtivo; });
+        const editando = Boolean(
+            document.getElementById('receita-id').value);
+        abaArquivo.disabled = editando;
+        if (editando && !arquivoAtivo) {
+            // Na edição, consulta e atendimento do vínculo
+            // ficam como estão.
+            document.getElementById('receita-consulta').disabled = true;
+        }
+        document.getElementById('botao-salvar-receita').textContent =
+            editando ? 'Salvar alterações'
+                : arquivoAtivo ? 'Enviar arquivo da receita'
+                : 'Salvar receita';
+        if (focarAba) {
+            (arquivoAtivo ? abaArquivo : abaEstruturada).focus();
+        }
+    }
+    document.getElementById('aba-receita-estruturada')
+        .addEventListener('click', () => definirModoReceita('estruturada'));
+    document.getElementById('aba-receita-arquivo')
+        .addEventListener('click', () => definirModoReceita('arquivo'));
+    document.querySelector('.abas-receita')
+        .addEventListener('keydown', evento => {
+            if (!['ArrowLeft', 'ArrowRight'].includes(evento.key)) return;
+            evento.preventDefault();
+            definirModoReceita(
+                modoReceita === 'arquivo' ? 'estruturada' : 'arquivo', true);
+        });
+    function atualizarPreviaArquivo(campoId, previaId) {
+        const campo = document.getElementById(campoId);
+        const previa = document.getElementById(previaId);
+        const arquivo = campo.files && campo.files[0];
+        previa.textContent = arquivo
+            ? 'Arquivo escolhido: ' + arquivo.name + ' (' +
+              formatarTamanhoArquivo(arquivo.size) + ').'
+            : 'Nenhum arquivo escolhido ainda.';
+    }
+    document.getElementById('receita-arquivo-arquivo')
+        .addEventListener('change', () => atualizarPreviaArquivo(
+            'receita-arquivo-arquivo', 'receita-arquivo-previa'));
     function limparFormularioReceita() {
         document.getElementById('formulario-receita').reset();
         document.getElementById('receita-id').value = '';
         document.getElementById('titulo-formulario-receita').textContent = 'Nova receita';
-        document.getElementById('botao-salvar-receita').textContent = 'Salvar receita';
         document.getElementById('receita-retorno-mensagem').textContent = '';
         document.getElementById('receita-consulta').disabled = false;
+        document.getElementById('receita-atendimento').disabled = false;
         document.getElementById('itens-receita').replaceChildren(criarItemReceita(null));
+        document.getElementById('receita-arquivo-data').value = hojeLocalIso();
+        atualizarPreviaArquivo(
+            'receita-arquivo-arquivo', 'receita-arquivo-previa');
+        definirModoReceita('estruturada');
         if (fichaAtual) {
             preencherSelectConsultas(document.getElementById('receita-consulta'),
                 fichaAtual.consultas || [], false);
+            preencherSelectAtendimentos(
+                document.getElementById('receita-atendimento'), true);
         }
     }
     function preencherFormularioReceita(receita) {
@@ -890,17 +1911,114 @@
         const itens = (receita.itens && receita.itens.length) ? receita.itens : [null];
         document.getElementById('itens-receita')
             .replaceChildren(...itens.map(item => criarItemReceita(item)));
-        document.getElementById('formulario-receita')
-            .scrollIntoView({ behavior: 'smooth', block: 'start' });
+        const atendimentoId = receita.atendimento_id ??
+            receita.prontuario_id ?? null;
+        const selectAtendimento =
+            document.getElementById('receita-atendimento');
+        selectAtendimento.value = atendimentoId !== null &&
+            [...selectAtendimento.options]
+                .some(o => o.value === String(atendimentoId))
+            ? String(atendimentoId) : '';
+        selectAtendimento.disabled = true;
+        definirModoReceita('estruturada');
+        abrirFormularioClinico('receita', 'receita-orientacoes');
     }
+    document.getElementById('botao-nova-receita')
+        .addEventListener('click', () => {
+            limparFormularioReceita();
+            abrirFormularioClinico('receita', 'receita-orientacoes');
+        });
     document.getElementById('botao-cancelar-receita')
-        .addEventListener('click', limparFormularioReceita);
+        .addEventListener('click', () =>
+            cancelarFormularioClinico('formulario-receita'));
+    async function enviarArquivoReceita(retorno) {
+        const titulo = document
+            .getElementById('receita-arquivo-titulo').value.trim();
+        const data = document
+            .getElementById('receita-arquivo-data').value;
+        const campo = document.getElementById('receita-arquivo-arquivo');
+        const arquivo = campo.files && campo.files[0];
+        if (!titulo) {
+            retorno.textContent = 'Informe um título para a receita.';
+            document.getElementById('receita-arquivo-titulo').focus();
+            return false;
+        }
+        if (titulo.length > 160) {
+            retorno.textContent = 'Título longo demais (máximo de 160 caracteres).';
+            return false;
+        }
+        if (!data || Number.isNaN(new Date(data + 'T12:00:00').getTime())) {
+            retorno.textContent = 'Informe a data da receita.';
+            document.getElementById('receita-arquivo-data').focus();
+            return false;
+        }
+        if (!arquivo) {
+            retorno.textContent = 'Escolha o PDF ou a foto da receita.';
+            campo.focus();
+            return false;
+        }
+        const tipos = ['application/pdf', 'image/jpeg',
+            'image/png', 'image/webp'];
+        if (!tipos.includes(arquivo.type)) {
+            retorno.textContent =
+                'Formato não aceito: envie PDF, JPEG, PNG ou WebP.';
+            campo.focus();
+            return false;
+        }
+        if (arquivo.size > 5 * 1024 * 1024) {
+            retorno.textContent =
+                'Arquivo maior que 5 MB. Envie um PDF mais leve ou uma foto menor.';
+            campo.focus();
+            return false;
+        }
+        const atendimentoId =
+            document.getElementById('receita-atendimento').value;
+        const dados = {
+            titulo,
+            data,
+            arquivo_nome: arquivo.name,
+            mime_tipo: arquivo.type,
+            conteudo_base64: await lerArquivoBase64(arquivo)
+        };
+        if (atendimentoId) {
+            dados.atendimento_id = Number(atendimentoId);
+        }
+        await chamarApi('/api/veterinario/pets/' +
+            encodeURIComponent(petFichaId) + '/receitas-arquivo', {
+            method: 'POST', body: JSON.stringify(dados)
+        });
+        return true;
+    }
     document.getElementById('formulario-receita').addEventListener('submit', async evento => {
         evento.preventDefault();
         const retorno = document.getElementById('receita-retorno-mensagem');
         retorno.textContent = '';
+        const botao = document.getElementById('botao-salvar-receita');
+        if (modoReceita === 'arquivo') {
+            botao.disabled = true;
+            const textoBotao = botao.textContent;
+            botao.textContent = 'Enviando…';
+            try {
+                if (await enviarArquivoReceita(retorno)) {
+                    mostrarMensagem(
+                        'Arquivo da receita enviado e agrupado no prontuário.',
+                        'sucesso');
+                    limparFormularioReceita();
+                    fecharFormularioClinico('receita', false);
+                    await recarregarFicha();
+                }
+            } catch (erro) {
+                retorno.textContent = 'Não foi possível enviar: ' + erro.message;
+            } finally {
+                botao.disabled = false;
+                if (modoReceita === 'arquivo') botao.textContent = textoBotao;
+            }
+            return;
+        }
         const id = document.getElementById('receita-id').value;
         const consultaId = document.getElementById('receita-consulta').value;
+        const atendimentoId =
+            document.getElementById('receita-atendimento').value;
         const itens = coletarItensReceita();
         if (!itens.length) {
             retorno.textContent = 'Informe pelo menos um medicamento.';
@@ -918,7 +2036,9 @@
             orientacoes_gerais: document.getElementById('receita-orientacoes').value.trim() || null,
             itens
         };
-        const botao = document.getElementById('botao-salvar-receita');
+        if (atendimentoId && !id) {
+            dados.atendimento_id = Number(atendimentoId);
+        }
         botao.disabled = true;
         try {
             if (id) {
@@ -931,8 +2051,9 @@
                     body: JSON.stringify({ appointment_id: Number(consultaId), ...dados })
                 });
             }
-            mostrarMensagem(id ? 'Receita atualizada.' : 'Receita salva. O tutor já pode ver e imprimir no Clube.', 'sucesso');
+            mostrarMensagem(id ? 'Receita atualizada.' : 'Receita salva e agrupada no prontuário.', 'sucesso');
             limparFormularioReceita();
+            fecharFormularioClinico('receita', false);
             await recarregarFicha();
         } catch (erro) {
             retorno.textContent = 'Não foi possível salvar: ' + erro.message;
@@ -940,37 +2061,52 @@
     });
 
     // Arquivos
-    function renderizarArquivos() {
-        const lista = document.getElementById('lista-arquivos');
-        const arquivos = (fichaAtual && fichaAtual.arquivos) || [];
-        if (!arquivos.length) {
-            estadoVazio(lista, 'Nenhum arquivo ainda. Envie foto de exame ou PDF no formulário abaixo.');
-            return;
+    function prepararFormularioArquivo(modo) {
+        modoArquivo = modo === 'foto' ? 'foto' : 'arquivo';
+        const formulario = document.getElementById('formulario-arquivo');
+        formulario.reset();
+        document.getElementById('arquivo-retorno-mensagem').textContent = '';
+        document.getElementById('titulo-formulario-arquivo').textContent =
+            modoArquivo === 'foto' ? 'Nova foto' : 'Novo arquivo';
+        document.getElementById('rotulo-arquivo-clinico').textContent =
+            modoArquivo === 'foto'
+                ? 'Foto (JPEG, PNG ou WebP, até 5 MB) *'
+                : 'Arquivo (JPEG, PNG, WebP ou PDF, até 5 MB) *';
+        document.getElementById('arquivo-clinico').accept =
+            modoArquivo === 'foto'
+                ? 'image/jpeg,image/png,image/webp'
+                : 'image/jpeg,image/png,image/webp,application/pdf';
+        document.getElementById('arquivo-titulo').placeholder =
+            modoArquivo === 'foto'
+                ? 'Ex.: Foto da lesão após o tratamento'
+                : 'Ex.: Exame de sangue de julho';
+        document.getElementById('botao-enviar-arquivo').textContent =
+            modoArquivo === 'foto' ? 'Enviar foto' : 'Enviar arquivo';
+        atualizarPreviaArquivo('arquivo-clinico', 'arquivo-previa');
+        if (fichaAtual) {
+            preencherSelectConsultas(
+                document.getElementById('arquivo-consulta'),
+                fichaAtual.consultas || [], true);
+            preencherSelectAtendimentos(
+                document.getElementById('arquivo-prontuario'), true);
         }
-        lista.replaceChildren(...arquivos.map(arquivo => {
-            const cartao = criar('article', 'item');
-            cartao.appendChild(criar('h4', null, arquivo.titulo || arquivo.nome_original || 'Arquivo clínico'));
-            const detalhes = [arquivo.nome_original, arquivo.mime_type,
-                arquivo.created_at ? formatarDataHora(arquivo.created_at) : null]
-                .filter(Boolean).join(' · ');
-            if (detalhes) cartao.appendChild(criar('p', null, detalhes));
-            const acoes = criar('div', 'acoes');
-            const baixar = criar('button', 'botao secundario', 'Baixar arquivo');
-            baixar.type = 'button';
-            baixar.addEventListener('click', async () => {
-                baixar.disabled = true;
-                try {
-                    await baixarArquivo('/api/veterinario/arquivos/' +
-                        encodeURIComponent(arquivo.id) + '/download',
-                        arquivo.nome_original || arquivo.titulo || 'arquivo-clinico');
-                } catch (erro) { mostrarMensagem(erro.message, 'erro'); }
-                finally { baixar.disabled = false; }
-            });
-            acoes.appendChild(baixar);
-            cartao.appendChild(acoes);
-            return cartao;
-        }));
     }
+    document.getElementById('botao-novo-arquivo')
+        .addEventListener('click', () => {
+            prepararFormularioArquivo('arquivo');
+            abrirFormularioClinico('arquivo', 'arquivo-titulo');
+        });
+    document.getElementById('botao-nova-foto')
+        .addEventListener('click', () => {
+            prepararFormularioArquivo('foto');
+            abrirFormularioClinico('arquivo', 'arquivo-titulo');
+        });
+    document.getElementById('botao-cancelar-arquivo')
+        .addEventListener('click', () =>
+            cancelarFormularioClinico('formulario-arquivo'));
+    document.getElementById('arquivo-clinico')
+        .addEventListener('change', () => atualizarPreviaArquivo(
+            'arquivo-clinico', 'arquivo-previa'));
     function lerArquivoBase64(arquivo) {
         return new Promise((resolve, reject) => {
             const leitor = new FileReader();
@@ -991,9 +2127,13 @@
         const arquivo = campo.files && campo.files[0];
         if (!titulo) { retorno.textContent = 'Informe um título para o arquivo.'; return; }
         if (!arquivo) { retorno.textContent = 'Escolha a foto ou o PDF para enviar.'; return; }
-        const tipos = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+        const tipos = modoArquivo === 'foto'
+            ? ['image/jpeg', 'image/png', 'image/webp']
+            : ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
         if (!tipos.includes(arquivo.type)) {
-            retorno.textContent = 'Formato não aceito: envie JPEG, PNG, WebP ou PDF.';
+            retorno.textContent = modoArquivo === 'foto'
+                ? 'Formato não aceito: envie foto JPEG, PNG ou WebP.'
+                : 'Formato não aceito: envie JPEG, PNG, WebP ou PDF.';
             return;
         }
         if (arquivo.size > 5 * 1024 * 1024) {
@@ -1011,21 +2151,30 @@
                 conteudo_base64: await lerArquivoBase64(arquivo)
             };
             const consultaId = document.getElementById('arquivo-consulta').value;
-            const prontuarioId = document.getElementById('arquivo-prontuario').value;
+            const atendimentoId = document.getElementById('arquivo-prontuario').value;
             if (consultaId) dados.appointment_id = Number(consultaId);
-            if (prontuarioId) dados.prontuario_id = Number(prontuarioId);
+            if (atendimentoId) {
+                dados.atendimento_id = Number(atendimentoId);
+                // Compatibilidade com a API atual, que liga o
+                // arquivo pelo prontuário do atendimento.
+                dados.prontuario_id = Number(atendimentoId);
+            }
             await chamarApi('/api/veterinario/pacientes/' +
                 encodeURIComponent(petFichaId) + '/arquivos', {
                 method: 'POST', body: JSON.stringify(dados)
             });
-            mostrarMensagem('Arquivo enviado. O tutor já pode baixar no Clube.', 'sucesso');
-            document.getElementById('formulario-arquivo').reset();
+            mostrarMensagem(modoArquivo === 'foto'
+                ? 'Foto enviada e agrupada no prontuário.'
+                : 'Arquivo enviado e agrupado no prontuário.', 'sucesso');
+            prepararFormularioArquivo(modoArquivo);
+            fecharFormularioClinico('arquivo', false);
             await recarregarFicha();
         } catch (erro) {
             retorno.textContent = 'Não foi possível enviar: ' + erro.message;
         } finally {
             botao.disabled = false;
-            botao.textContent = 'Enviar arquivo';
+            botao.textContent = modoArquivo === 'foto'
+                ? 'Enviar foto' : 'Enviar arquivo';
         }
     });
 
@@ -1083,6 +2232,8 @@
 
     // ---------- Início ----------
     limparFormularioReceita();
+    prepararFormularioArquivo('arquivo');
+    fecharTodosFormulariosClinicos();
     (async function iniciar() {
         if (!(await verificarAcesso())) return;
         carregarPerfil();

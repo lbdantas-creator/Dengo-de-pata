@@ -709,8 +709,8 @@ legend { padding: 0 5px; font-weight: 700; font-size: .9rem; }
 }
 .foto-servico-acoes .ajuda { flex-basis: 100%; }
 
-/* Veterinários da consulta, dentro da seção Serviços:
-   cadastro do proprietário, leitura para o funcionário. */
+/* Veterinários da consulta, dentro de Equipe e acessos
+   (só proprietária; funcionário não tem esta área). */
 .bloco-veterinarios {
     margin-top: 22px;
     padding-top: 18px;
@@ -1314,4 +1314,24 @@ dialog.dialogo-confirmacao label {
     .foto-pessoa-previa, .foto-loja-previa { width: 80px; height: 80px; }
     dialog.dialogo-confirmacao { padding: 18px 16px; }
     .dialogo-acoes .botao { flex-basis: 100%; }
+}
+
+/* Veterinários em Equipe e acessos: em Serviços fica só o
+   aviso com atalho (proprietária) ou a explicação
+   (funcionário, sem botão para área que ele não tem). */
+.aviso-veterinarios-servicos {
+    margin-top: 22px;
+    padding: 16px;
+    border: 1px solid var(--color-border);
+    border-radius: 13px;
+    background: var(--color-cream);
+    display: grid;
+    gap: 10px;
+    justify-items: start;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.aviso-veterinarios-servicos p { margin: 0; }
+@media (max-width: 640px) {
+    .aviso-veterinarios-servicos .botao { width: 100%; }
 }

@@ -33,10 +33,11 @@
                     <button type="button" data-secao-alvo="alertas" aria-pressed="false"><span class="numero" aria-hidden="true">03</span> Alertas <span class="selo-contagem" id="selo-alertas" hidden>0</span></button>
                     <button type="button" data-secao-alvo="perfil" aria-pressed="false"><span class="numero" aria-hidden="true">04</span> Meu perfil</button>
                 </div>
+                <!-- Só nome e selo no menu lateral, sem e-mail
+                     embaixo; o e-mail fica em Meu perfil. -->
                 <div class="sidebar-usuario">
                     <strong id="nome-usuario">Carregando…</strong>
                     <span class="selo-perfil" id="papel-usuario">Veterinário</span>
-                    <small id="email-usuario"></small>
                 </div>
             </div>
         </nav>
@@ -100,7 +101,7 @@
                         <div class="titulo-linha">
                             <div>
                                 <h2>Pacientes</h2>
-                                <p>Pets que já tiveram ou têm consulta com você. Abra a ficha para prontuário, receita e arquivos.</p>
+                                <p>Pets que já tiveram ou têm consulta com você. Abra a ficha para ver o prontuário em linha do tempo e registrar atendimento, receita, arquivo ou foto pelos botões de novo registro.</p>
                             </div>
                         </div>
                         <label class="campo-busca" for="busca-paciente">Buscar paciente ou tutor
@@ -121,13 +122,25 @@
                         </div>
                         <div id="detalhe-ficha-paciente" aria-live="polite"></div>
 
-                        <h3>Consultas com você</h3>
-                        <div class="lista" id="lista-consultas-ficha"></div>
+                        <div class="titulo-linha titulo-prontuario">
+                            <div>
+                                <h3>Prontuário</h3>
+                                <p>Linha do tempo única, da data mais recente para a mais antiga: consultas, atendimentos, receitas, arquivos, fotos, exames, retornos e revisões, tudo junto. Observação interna aparece marcada e só você vê.</p>
+                            </div>
+                        </div>
+                        <div class="acoes-clinicas" aria-label="Novo registro no prontuário">
+                            <button type="button" class="botao" id="botao-novo-atendimento" aria-expanded="false" aria-controls="formulario-prontuario"><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M12 5v14"/><path d="M5 12h14"/></svg> Novo atendimento</button>
+                            <button type="button" class="botao" id="botao-nova-receita" aria-expanded="false" aria-controls="formulario-receita"><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M12 5v14"/><path d="M5 12h14"/></svg> Nova receita</button>
+                            <button type="button" class="botao secundario" id="botao-novo-arquivo" aria-expanded="false" aria-controls="formulario-arquivo"><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 16V4"/><path d="M6 10l6-6 6 6"/><path d="M4 20h16"/></svg> Novo arquivo</button>
+                            <button type="button" class="botao secundario" id="botao-nova-foto" aria-expanded="false" aria-controls="formulario-arquivo"><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="7" width="18" height="13" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M8 7l1.5-2.5h5L16 7"/></svg> Nova foto</button>
+                        </div>
+                        <p class="ajuda" id="nota-linha-tempo" aria-live="polite"></p>
+                        <div class="linha-tempo" id="lista-linha-tempo-prontuario" aria-live="polite">
+                            <p class="estado">Abra a ficha para ver o prontuário.</p>
+                        </div>
 
-                        <h3>Prontuários</h3>
-                        <div class="lista" id="lista-prontuarios"></div>
-                        <form id="formulario-prontuario" class="grade-form caixa-form">
-                            <h4 class="inteiro" id="titulo-formulario-prontuario">Novo prontuário</h4>
+                        <form id="formulario-prontuario" class="grade-form caixa-form" hidden>
+                            <h4 class="inteiro" id="titulo-formulario-prontuario">Novo atendimento</h4>
                             <input type="hidden" id="prontuario-id">
                             <label class="inteiro" for="prontuario-consulta">Consulta
                                 <select id="prontuario-consulta" required></select>
@@ -152,56 +165,82 @@
                             </label>
                             <p class="retorno inteiro" id="prontuario-retorno-mensagem" aria-live="polite"></p>
                             <div class="inteiro acoes-form">
-                                <button type="submit" class="botao" id="botao-salvar-prontuario">Salvar prontuário</button>
-                                <button type="button" class="botao secundario" id="botao-cancelar-prontuario">Cancelar edição</button>
+                                <button type="submit" class="botao" id="botao-salvar-prontuario">Salvar atendimento</button>
+                                <button type="button" class="botao secundario" id="botao-cancelar-prontuario">Cancelar</button>
                             </div>
                         </form>
 
-                        <h3>Receitas</h3>
-                        <div class="lista" id="lista-receitas"></div>
-                        <form id="formulario-receita" class="grade-form caixa-form">
+                        <form id="formulario-receita" class="grade-form caixa-form" hidden>
                             <h4 class="inteiro" id="titulo-formulario-receita">Nova receita</h4>
                             <input type="hidden" id="receita-id">
-                            <label class="inteiro" for="receita-consulta">Consulta
-                                <select id="receita-consulta" required></select>
+                            <label class="inteiro" for="receita-atendimento">Atendimento relacionado (opcional)
+                                <select id="receita-atendimento"></select>
+                                <small class="ajuda">Escolha para a receita ficar agrupada com esse atendimento no prontuário. Ao criar a partir de um atendimento, ele já vem selecionado.</small>
                             </label>
-                            <label class="inteiro" for="receita-orientacoes">Orientações gerais
-                                <textarea id="receita-orientacoes" rows="2" maxlength="3000"></textarea>
-                            </label>
-                            <div class="inteiro">
-                                <p class="rotulo-itens">Medicamentos (de 1 a 30 itens)</p>
-                                <div id="itens-receita" class="itens-receita"></div>
-                                <button type="button" class="botao secundario" id="botao-adicionar-item-receita">
-                                    <svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
-                                    Adicionar medicamento
-                                </button>
+                            <div class="inteiro abas-receita" role="tablist" aria-label="Tipo de receita">
+                                <button type="button" role="tab" id="aba-receita-estruturada" aria-selected="true" aria-controls="painel-receita-estruturada">Receita estruturada</button>
+                                <button type="button" role="tab" id="aba-receita-arquivo" aria-selected="false" aria-controls="painel-receita-arquivo" tabindex="-1">Enviar arquivo da receita</button>
+                            </div>
+                            <div class="inteiro painel-receita" id="painel-receita-estruturada" role="tabpanel" aria-labelledby="aba-receita-estruturada">
+                                <div class="grade-form grade-form-interna">
+                                    <label class="inteiro" for="receita-consulta">Consulta
+                                        <select id="receita-consulta" required></select>
+                                    </label>
+                                    <label class="inteiro" for="receita-orientacoes">Orientações gerais
+                                        <textarea id="receita-orientacoes" rows="2" maxlength="3000"></textarea>
+                                    </label>
+                                    <div class="inteiro">
+                                        <p class="rotulo-itens">Medicamentos (de 1 a 30 itens)</p>
+                                        <div id="itens-receita" class="itens-receita"></div>
+                                        <button type="button" class="botao secundario" id="botao-adicionar-item-receita">
+                                            <svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+                                            Adicionar medicamento
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="inteiro painel-receita" id="painel-receita-arquivo" role="tabpanel" aria-labelledby="aba-receita-arquivo" hidden>
+                                <p class="ajuda">Envie o PDF ou a foto da receita já pronta. O tutor vê e baixa no Clube, junto do prontuário.</p>
+                                <div class="grade-form grade-form-interna">
+                                    <label for="receita-arquivo-titulo">Título da receita *
+                                        <input id="receita-arquivo-titulo" maxlength="160" placeholder="Ex.: Receita de 19 de dezembro">
+                                    </label>
+                                    <label for="receita-arquivo-data">Data da receita *
+                                        <input id="receita-arquivo-data" type="date">
+                                    </label>
+                                    <label class="inteiro" for="receita-arquivo-arquivo">Arquivo da receita (PDF, JPEG, PNG ou WebP, até 5 MB) *
+                                        <input id="receita-arquivo-arquivo" type="file" accept="application/pdf,image/jpeg,image/png,image/webp">
+                                    </label>
+                                    <p class="ajuda inteiro" id="receita-arquivo-previa" aria-live="polite">Nenhum arquivo escolhido ainda.</p>
+                                </div>
                             </div>
                             <p class="retorno inteiro" id="receita-retorno-mensagem" aria-live="polite"></p>
                             <div class="inteiro acoes-form">
                                 <button type="submit" class="botao" id="botao-salvar-receita">Salvar receita</button>
-                                <button type="button" class="botao secundario" id="botao-cancelar-receita">Cancelar edição</button>
+                                <button type="button" class="botao secundario" id="botao-cancelar-receita">Cancelar</button>
                             </div>
                         </form>
 
-                        <h3>Arquivos e exames</h3>
-                        <div class="lista" id="lista-arquivos"></div>
-                        <form id="formulario-arquivo" class="grade-form caixa-form">
-                            <h4 class="inteiro">Enviar foto ou PDF</h4>
+                        <form id="formulario-arquivo" class="grade-form caixa-form" hidden>
+                            <h4 class="inteiro" id="titulo-formulario-arquivo">Novo arquivo</h4>
                             <label for="arquivo-titulo">Título do arquivo *
                                 <input id="arquivo-titulo" required maxlength="160" placeholder="Ex.: Exame de sangue de julho">
                             </label>
-                            <label for="arquivo-clinico">Arquivo (JPEG, PNG, WebP ou PDF, até 5 MB) *
+                            <label for="arquivo-clinico"><span id="rotulo-arquivo-clinico">Arquivo (JPEG, PNG, WebP ou PDF, até 5 MB) *</span>
                                 <input id="arquivo-clinico" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" required>
                             </label>
+                            <p class="ajuda inteiro" id="arquivo-previa" aria-live="polite">Nenhum arquivo escolhido ainda.</p>
                             <label for="arquivo-consulta">Consulta (opcional)
                                 <select id="arquivo-consulta"></select>
                             </label>
-                            <label for="arquivo-prontuario">Prontuário (opcional)
+                            <label for="arquivo-prontuario">Atendimento relacionado (opcional)
                                 <select id="arquivo-prontuario"></select>
                             </label>
+                            <p class="ajuda inteiro">Ao escolher o atendimento relacionado, o arquivo ou a foto fica agrupado com ele no prontuário. Ao criar a partir de um atendimento, ele já vem selecionado.</p>
                             <p class="retorno inteiro" id="arquivo-retorno-mensagem" aria-live="polite"></p>
                             <div class="inteiro acoes-form">
                                 <button type="submit" class="botao" id="botao-enviar-arquivo">Enviar arquivo</button>
+                                <button type="button" class="botao secundario" id="botao-cancelar-arquivo">Cancelar</button>
                             </div>
                         </form>
                     </section>
@@ -242,7 +281,24 @@
                                 <button type="submit" class="botao" id="botao-salvar-perfil">Salvar perfil</button>
                             </div>
                         </form>
-                        <p class="nota">Nome, especialidade, modalidade e valor da consulta são alterados pela proprietária na Central do lojista. Somente o proprietário pode alterar esses dados.</p>
+                        <form id="formulario-assinatura" class="grade-form caixa-form">
+                            <h3 class="inteiro">Assinatura para receitas</h3>
+                            <p class="ajuda inteiro">Envie a imagem da sua assinatura (PNG, JPG ou WebP, até 5 MB). Ela aparece nas receitas estruturadas no Clube do tutor e na receita impressa, com seu nome, especialidade e CRMV quando cadastrados. Sem assinatura enviada, a receita mostra a linha para assinar.</p>
+                            <div class="inteiro previa-assinatura" id="previa-assinatura" aria-live="polite">
+                                <p class="estado">Nenhuma assinatura enviada ainda.</p>
+                            </div>
+                            <label class="inteiro" for="assinatura-arquivo">Imagem da assinatura (PNG, JPG ou WebP, até 5 MB)
+                                <input id="assinatura-arquivo" type="file" accept="image/png,image/jpeg,image/webp">
+                            </label>
+                            <p class="ajuda inteiro" id="assinatura-previa-texto" aria-live="polite"></p>
+                            <p class="retorno inteiro" id="assinatura-retorno" aria-live="polite"></p>
+                            <div class="inteiro acoes-form">
+                                <button type="submit" class="botao" id="botao-salvar-assinatura" disabled>Salvar assinatura</button>
+                                <button type="button" class="botao secundario" id="botao-cancelar-assinatura" hidden>Cancelar troca</button>
+                                <button type="button" class="botao perigo" id="botao-remover-assinatura" hidden>Remover assinatura</button>
+                            </div>
+                        </form>
+                        <p class="nota">Nome, especialidade, modalidade e valor da consulta são alterados pela proprietária em Equipe e acessos, na Central do lojista. Somente o proprietário pode alterar esses dados. Seu e-mail de acesso aparece aqui em Meu perfil, não no menu lateral.</p>
                     </section>
                 </section>
             </div>

@@ -395,83 +395,14 @@
                     </form>
                     <p class="nota" id="nota-servicos">Consulta, vacinação e adestramento usam o preço fixo (vacinação com &ldquo;a partir de&rdquo;); os demais, os preços por porte. Serviços desativados somem do agendamento do cliente. Táxi Pet e Hospedagem entram depois, porque precisam de endereços e período.</p>
 
-                    <!-- Veterinários da consulta: cadastro só do proprietário;
-                         o cliente escolhe quem atende ao agendar a consulta. -->
-                    <div class="bloco-veterinarios">
-                        <div class="titulo-linha">
-                            <div>
-                                <h3>Veterinários</h3>
-                                <p>Cadastre os veterinários da loja com nome, especialidade, valor da consulta, modalidade e horários de atendimento. Ao agendar uma consulta, o cliente vê e escolhe o veterinário, e o valor cobrado é o dele. No cartão de cada veterinário você cria, desativa, reativa e redefine a senha do acesso dele à Área do veterinário.</p>
-                            </div>
-                            <button type="button" class="botao" id="botao-novo-veterinario"><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 5v14"/><path d="M5 12h14"/></svg> Novo veterinário</button>
-                        </div>
-                        <div class="lista" id="lista-veterinarios" aria-live="polite">
-                            <p class="estado">Carregando veterinários…</p>
-                        </div>
-
-                        <form id="formulario-veterinario" class="grade-form caixa-form" hidden>
-                            <h4 class="inteiro" id="titulo-formulario-veterinario">Novo veterinário</h4>
-                            <input type="hidden" id="veterinario-id">
-                            <label for="veterinario-nome">Nome do veterinário *
-                                <input id="veterinario-nome" required maxlength="100" placeholder="Ex.: Dra. Ana Souza">
-                            </label>
-                            <label for="veterinario-especialidade">Especialidade *
-                                <input id="veterinario-especialidade" required maxlength="80" placeholder="Ex.: Clínica geral">
-                            </label>
-                            <label for="veterinario-valor">Valor da consulta (R$) *
-                                <input id="veterinario-valor" type="text" inputmode="decimal" placeholder="Ex.: 150,00" required>
-                            </label>
-                            <label for="veterinario-whatsapp">WhatsApp do veterinário
-                                <input id="veterinario-whatsapp" type="tel" inputmode="tel" maxlength="24" placeholder="DDD + número" autocomplete="off">
-                                <small class="ajuda">Obrigatório para criar o acesso e para os avisos de presença. Não aparece para o cliente nem para funcionários.</small>
-                            </label>
-                            <label for="veterinario-crmv">CRMV (opcional)
-                                <input id="veterinario-crmv" maxlength="40" placeholder="Ex.: CRMV-BA 0000" autocomplete="off">
-                            </label>
-                            <label for="veterinario-link-padrao">Link padrão da teleconsulta
-                                <input id="veterinario-link-padrao" type="url" inputmode="url" maxlength="500" placeholder="https://…" autocomplete="off">
-                                <small class="ajuda">Usado quando a consulta não tem link próprio. Só endereço https. O veterinário também pode ajustar na área dele.</small>
-                            </label>
-                            <fieldset class="inteiro modalidade-veterinario">
-                                <legend>Como o profissional atende *</legend>
-                                <p class="ajuda">Escolha se a consulta é na loja, por vídeo, ou dos dois jeitos. O cliente vê essa escolha ao agendar.</p>
-                                <div class="opcoes-modalidade">
-                                    <label class="opcao-modalidade" for="veterinario-modalidade-presencial">
-                                        <input type="radio" id="veterinario-modalidade-presencial" name="veterinario-modalidade" value="presencial" checked>
-                                        <span><strong>Presencial</strong><small>Só atende na loja</small></span>
-                                    </label>
-                                    <label class="opcao-modalidade" for="veterinario-modalidade-teleconsulta">
-                                        <input type="radio" id="veterinario-modalidade-teleconsulta" name="veterinario-modalidade" value="teleconsulta">
-                                        <span><strong>Teleconsulta</strong><small>Só atende por vídeo</small></span>
-                                    </label>
-                                    <label class="opcao-modalidade" for="veterinario-modalidade-ambos">
-                                        <input type="radio" id="veterinario-modalidade-ambos" name="veterinario-modalidade" value="ambos">
-                                        <span><strong>Ambos</strong><small>Presencial e teleconsulta</small></span>
-                                    </label>
-                                </div>
-                            </fieldset>
-                            <fieldset class="inteiro grade-horarios-veterinario">
-                                <legend>Horários de atendimento</legend>
-                                <p class="ajuda">Marque os horários de início de cada dia. Se deixar tudo desmarcado, vale o padrão: segunda a sábado, inícios das 08h às 17h. Dia sem nenhum horário marcado é dia sem atendimento.</p>
-                                <div id="veterinario-horarios"></div>
-                                <p class="ajuda" id="veterinario-horarios-resumo" aria-live="polite"></p>
-                                <button type="button" class="botao secundario" id="botao-horarios-padrao-veterinario">Usar horário padrão (segunda a sábado, 08h às 17h)</button>
-                            </fieldset>
-                            <div class="servico-opcoes">
-                                <label class="campo-check" for="veterinario-ativo">
-                                    <input id="veterinario-ativo" type="checkbox" checked>
-                                    Veterinário ativo
-                                </label>
-                                <p class="ajuda">Inativo some da escolha do cliente no agendamento.</p>
-                            </div>
-                            <p class="servico-retorno inteiro" id="veterinario-retorno" aria-live="polite"></p>
-                            <div class="inteiro acoes-form">
-                                <button type="submit" class="botao" id="botao-salvar-veterinario">Salvar veterinário</button>
-                                <button type="button" class="botao secundario" id="botao-cancelar-veterinario">Cancelar</button>
-                            </div>
-                        </form>
-                        <p class="nota">Desativar tira o veterinário da escolha do cliente, sem apagar o histórico das consultas já agendadas. Para voltar a atender, reative aqui.</p>
+                    <!-- Veterinários saíram de Serviços: o cadastro
+                         fica em Equipe e acessos, junto dos
+                         funcionários e dos acessos. -->
+                    <div class="aviso-veterinarios-servicos">
+                        <p><strong>Veterinários ficam em Equipe e acessos.</strong> Cadastro, especialidade, valor, modalidade, horários, WhatsApp, CRMV, link de teleconsulta e acesso de login são gerenciados lá, junto dos funcionários. Aqui em Serviços ficam só os serviços da loja.</p>
+                        <button type="button" class="botao secundario" data-ir-secao="equipe">Ir para Equipe e acessos</button>
                     </div>
+
                 </div>
             </section>
             <!-- 05 · Entregas e retirada -->
@@ -576,7 +507,7 @@
             <section data-secao="clientes" hidden>
                 <div class="cartao">
                     <h3>Clientes e planos</h3>
-                    <p>Todos os clientes cadastrados aparecem abaixo, do cadastro mais recente para o mais antigo, com plano, situação e pontos reais do Clube.</p>
+                    <p>Todos os clientes cadastrados aparecem abaixo, do cadastro mais recente para o mais antigo, com plano, situação e pontos reais do Clube. Esta lista é só para visualização: o nome e o sobrenome são alterados pelo próprio cliente, no Perfil do Clube — a proprietária não altera o nome do cliente por aqui.</p>
                     <div class="filtros">
                         <label for="busca-cliente">Buscar cliente
                             <input id="busca-cliente" type="search" placeholder="Nome, e-mail ou WhatsApp">
@@ -609,7 +540,7 @@
             <section data-secao="equipe" hidden>
                 <div class="cartao">
                     <h3>Equipe e acessos</h3>
-                    <p>Ninguém vira funcionário pelo cadastro público: as contas são criadas aqui e só o proprietário ativa ou desativa.</p>
+                    <p>Ninguém vira funcionário pelo cadastro público: as contas são criadas aqui e só a proprietária ativa ou desativa. Os veterinários e o acesso de login deles também ficam nesta área, logo abaixo dos funcionários.</p>
                     <p class="nota">Perfis da Central: <strong>Proprietário</strong> vê e altera tudo (preços, serviços, entregas, clientes, equipe e configurações); <strong>Funcionário</strong> opera o dia a dia (agenda, pedidos, estoque e consultas), sem alterar preços nem regras da loja.</p>
 
                     <form id="formulario-funcionario" class="grade-form caixa-form" novalidate>
@@ -730,6 +661,85 @@
                     <div class="lista" id="lista-funcionarios" aria-live="polite">
                         <p class="estado">Carregando funcionários…</p>
                     </div>
+
+                    <!-- Veterinários: cadastro só da proprietária, em Equipe e
+                         acessos, junto dos funcionários e dos acessos;
+                         o cliente escolhe quem atende ao agendar. -->
+                    <div class="bloco-veterinarios">
+                        <div class="titulo-linha">
+                            <div>
+                                <h3>Veterinários</h3>
+                                <p>Cadastre os veterinários da loja aqui em Equipe e acessos, com nome, especialidade, valor da consulta, modalidade (presencial, teleconsulta ou ambos) e horários de atendimento. Ao agendar uma consulta, o cliente vê e escolhe o veterinário, e o valor cobrado é o dele. No cartão de cada veterinário você cria, desativa, reativa e redefine a senha do acesso dele à Área do veterinário.</p>
+                            </div>
+                            <button type="button" class="botao" id="botao-novo-veterinario"><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 5v14"/><path d="M5 12h14"/></svg> Novo veterinário</button>
+                        </div>
+                        <div class="lista" id="lista-veterinarios" aria-live="polite">
+                            <p class="estado">Carregando veterinários…</p>
+                        </div>
+
+                        <form id="formulario-veterinario" class="grade-form caixa-form" hidden>
+                            <h4 class="inteiro" id="titulo-formulario-veterinario">Novo veterinário</h4>
+                            <input type="hidden" id="veterinario-id">
+                            <label for="veterinario-nome">Nome do veterinário *
+                                <input id="veterinario-nome" required maxlength="100" placeholder="Ex.: Dra. Ana Souza">
+                            </label>
+                            <label for="veterinario-especialidade">Especialidade *
+                                <input id="veterinario-especialidade" required maxlength="80" placeholder="Ex.: Clínica geral">
+                            </label>
+                            <label for="veterinario-valor">Valor da consulta (R$) *
+                                <input id="veterinario-valor" type="text" inputmode="decimal" placeholder="Ex.: 150,00" required>
+                            </label>
+                            <label for="veterinario-whatsapp">WhatsApp do veterinário
+                                <input id="veterinario-whatsapp" type="tel" inputmode="tel" maxlength="24" placeholder="DDD + número" autocomplete="off">
+                                <small class="ajuda">Obrigatório para criar o acesso e para os avisos de presença. Não aparece para o cliente nem para funcionários.</small>
+                            </label>
+                            <label for="veterinario-crmv">CRMV (opcional)
+                                <input id="veterinario-crmv" maxlength="40" placeholder="Ex.: CRMV-BA 0000" autocomplete="off">
+                            </label>
+                            <label for="veterinario-link-padrao">Link padrão da teleconsulta
+                                <input id="veterinario-link-padrao" type="url" inputmode="url" maxlength="500" placeholder="https://…" autocomplete="off">
+                                <small class="ajuda">Usado quando a consulta não tem link próprio. Só endereço https. O veterinário também pode ajustar na área dele.</small>
+                            </label>
+                            <fieldset class="inteiro modalidade-veterinario">
+                                <legend>Como o profissional atende *</legend>
+                                <p class="ajuda">Escolha se a consulta é na loja, por vídeo, ou dos dois jeitos. O cliente vê essa escolha ao agendar.</p>
+                                <div class="opcoes-modalidade">
+                                    <label class="opcao-modalidade" for="veterinario-modalidade-presencial">
+                                        <input type="radio" id="veterinario-modalidade-presencial" name="veterinario-modalidade" value="presencial" checked>
+                                        <span><strong>Presencial</strong><small>Só atende na loja</small></span>
+                                    </label>
+                                    <label class="opcao-modalidade" for="veterinario-modalidade-teleconsulta">
+                                        <input type="radio" id="veterinario-modalidade-teleconsulta" name="veterinario-modalidade" value="teleconsulta">
+                                        <span><strong>Teleconsulta</strong><small>Só atende por vídeo</small></span>
+                                    </label>
+                                    <label class="opcao-modalidade" for="veterinario-modalidade-ambos">
+                                        <input type="radio" id="veterinario-modalidade-ambos" name="veterinario-modalidade" value="ambos">
+                                        <span><strong>Ambos</strong><small>Presencial e teleconsulta</small></span>
+                                    </label>
+                                </div>
+                            </fieldset>
+                            <fieldset class="inteiro grade-horarios-veterinario">
+                                <legend>Horários de atendimento</legend>
+                                <p class="ajuda">Marque os horários de início de cada dia. Se deixar tudo desmarcado, vale o padrão: segunda a sábado, inícios das 08h às 17h. Dia sem nenhum horário marcado é dia sem atendimento.</p>
+                                <div id="veterinario-horarios"></div>
+                                <p class="ajuda" id="veterinario-horarios-resumo" aria-live="polite"></p>
+                                <button type="button" class="botao secundario" id="botao-horarios-padrao-veterinario">Usar horário padrão (segunda a sábado, 08h às 17h)</button>
+                            </fieldset>
+                            <div class="servico-opcoes">
+                                <label class="campo-check" for="veterinario-ativo">
+                                    <input id="veterinario-ativo" type="checkbox" checked>
+                                    Veterinário ativo
+                                </label>
+                                <p class="ajuda">Inativo some da escolha do cliente no agendamento.</p>
+                            </div>
+                            <p class="servico-retorno inteiro" id="veterinario-retorno" aria-live="polite"></p>
+                            <div class="inteiro acoes-form">
+                                <button type="submit" class="botao" id="botao-salvar-veterinario">Salvar veterinário</button>
+                                <button type="button" class="botao secundario" id="botao-cancelar-veterinario">Cancelar</button>
+                            </div>
+                        </form>
+                        <p class="nota">Desativar tira o veterinário da escolha do cliente, sem apagar o histórico das consultas já agendadas. Para voltar a atender, reative aqui.</p>
+                    </div>
                 </div>
             </section>
             <!-- 08 · Configurações: identidade da loja (só proprietário) -->
@@ -771,7 +781,7 @@
             <section data-secao="auditoria" hidden>
                 <div class="cartao">
                     <h3>Trilha de auditoria</h3>
-                    <p>Registro das ações importantes na Central, como a API devolver. Se a trilha ainda não estiver disponível, esta área avisa em vez de mostrar dados inventados.</p>
+                    <p>Registro das ações importantes na Central, em linguagem simples: o que foi feito, por quem e quando. Se a trilha ainda não estiver disponível, esta área avisa em vez de mostrar dados inventados.</p>
                     <div class="filtros">
                         <label for="filtro-auditoria-inicio">Período: de
                             <input type="date" id="filtro-auditoria-inicio">
