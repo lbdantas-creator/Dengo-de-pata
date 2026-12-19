@@ -5,19 +5,24 @@
 @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap');
 
 :root {
-    --cream: #f9f6ef;
-    --cream-dark: #eee9df;
-    --sage: #485e4d;
-    --sage-light: #e8eee7;
-    --brown: #473b32;
-    --brown-light: #75685d;
-    --terracotta: #a56851;
+    --cream: #f8f5ed;
+    --cream-dark: #eeeade;
+    --sage: #465f4e;
+    --dark-green: #354d3e;
+    --sage-light: #dce8dc;
+    --peach: #f3ddcb;
+    --brown: #493e35;
+    --brown-light: #6b5d4f;
+    --terracotta: #b77d5b;
+    --terracotta-dark: #9a6547;
+    --terracotta-darker: #85563c;
     --white: #ffffff;
-    --border: #e6e0d6;
+    --border: #d8d2c5;
     --success: #465f4e;
     --danger: #a94f45;
-    --shadow: 0 5px 20px rgba(71, 59, 50, 0.07);
-    --radius: 16px;
+    --shadow: 0 4px 14px rgba(73, 62, 53, .08);
+    --shadow-lift: 0 10px 30px rgba(73, 62, 53, .10);
+    --radius: 18px;
 }
 
 * {
@@ -3451,3 +3456,155 @@ textarea[aria-invalid="true"] {
 .personal-data-note { color: var(--muted, #6f6357); font-size: 14px; margin: 4px 0 10px; }
 .personal-data-status { font-weight: 700; margin: 6px 0 12px; overflow-wrap: anywhere; }
 .personal-data-status:empty { display: none; }
+
+/* Refinamento visual aprovado: fundos, títulos, botões,
+   cartões e selos. Fotos e imagens atuais não são alteradas. */
+body {
+    background: linear-gradient(180deg, var(--cream), #f3efe4);
+    color: var(--brown);
+}
+
+::selection {
+    background: var(--peach);
+    color: var(--brown);
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+    outline: 3px solid var(--terracotta-dark);
+    outline-offset: 3px;
+}
+
+.clube-header {
+    background: rgba(248, 245, 237, .97);
+    border-bottom-color: rgba(70, 95, 78, .14);
+    box-shadow: 0 8px 28px rgba(73, 62, 53, .07);
+}
+
+h1,
+h2,
+h3 {
+    color: var(--dark-green);
+    font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
+    font-weight: 600;
+    letter-spacing: .01em;
+}
+
+.primary-button,
+.secondary-button,
+.danger-button,
+.logout-button {
+    min-height: 48px;
+    padding: 12px 22px;
+    border-radius: 999px;
+    font-size: 14px;
+    transition: background-color .2s ease, border-color .2s ease,
+        color .2s ease, transform .2s ease, box-shadow .2s ease;
+}
+
+.primary-button {
+    border-color: var(--terracotta-dark);
+    background: var(--terracotta-dark);
+    color: var(--white);
+    box-shadow: 0 8px 22px rgba(154, 101, 71, .20);
+}
+
+.primary-button:hover {
+    border-color: var(--terracotta-darker);
+    background: var(--terracotta-darker);
+    transform: translateY(-2px);
+}
+
+.secondary-button {
+    border: 2px solid var(--sage);
+    background: var(--white);
+    color: var(--dark-green);
+}
+
+.secondary-button:hover {
+    background: var(--sage-light);
+    color: var(--dark-green);
+    transform: translateY(-2px);
+}
+
+.points-card {
+    border: 1px solid rgba(216, 210, 197, .95);
+    border-radius: 26px;
+    background: linear-gradient(155deg, var(--white) 55%, var(--sage-light));
+    box-shadow: var(--shadow-lift);
+}
+
+.points-card h2,
+.points-card h2 #homePoints,
+.points-card h2 #pointsBalance {
+    color: var(--dark-green);
+}
+
+.points-card p {
+    color: var(--brown-light);
+}
+
+.quick-access-card,
+.consultation-card,
+.form-card,
+.membership-card,
+.veterinarian-card {
+    border: 1px solid rgba(216, 210, 197, .95);
+    border-radius: var(--radius);
+    background: var(--white);
+    box-shadow: var(--shadow);
+}
+
+.quick-access-card:hover,
+.veterinarian-card:hover {
+    border-color: rgba(154, 101, 71, .45);
+    box-shadow: var(--shadow-lift);
+}
+
+.consultation-card .quick-icon {
+    background: var(--peach);
+    color: var(--terracotta-dark);
+}
+
+.appointment-status,
+.purchase-status {
+    background: var(--peach);
+    color: var(--brown);
+}
+
+.appointment-status.status-concluido,
+.purchase-status.status-aprovada,
+.purchase-status.status-concluido {
+    background: var(--sage-light);
+    color: var(--dark-green);
+}
+
+.notifications-status,
+.notification-preferences-status[data-tipo="sucesso"] {
+    background: var(--sage-light);
+    color: var(--dark-green);
+}
+
+input,
+select,
+textarea {
+    border-color: var(--border);
+    border-radius: 10px;
+    background: var(--white);
+    color: var(--brown);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .primary-button,
+    .secondary-button {
+        transition: none;
+    }
+
+    .primary-button:hover,
+    .secondary-button:hover {
+        transform: none;
+    }
+}
