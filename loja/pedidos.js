@@ -391,12 +391,12 @@
             frete.base_centavos !== null &&
             frete.por_km_centavos !== undefined &&
             frete.por_km_centavos !== null) {
-            info.textContent = 'Somente em Salvador: ' +
+            info.textContent = 'Entrega local em Salvador: ' +
                 formatarCentavos(frete.base_centavos) + ' de base + ' +
                 formatarCentavos(frete.por_km_centavos) +
                 ' por km a partir do Shopping Barra, calculado pelo CEP.';
         } else {
-            info.textContent = 'Somente em Salvador: frete calculado ' +
+            info.textContent = 'Entrega local em Salvador: frete calculado ' +
                 'pela distância a partir do Shopping Barra, pelo CEP.';
         }
     }
@@ -614,22 +614,61 @@
         radio.addEventListener('change', atualizarRecebimento);
     });
 
+    /* CEP no padrão único (loja/cep.js): máscara, busca de
+       endereço sem apagar número/complemento e erro
+       específico por codigo. */
     const campoCep = document.getElementById('checkout-cep');
-    campoCep.addEventListener('input', () => {
-        campoCep.value = formatarCep(campoCep.value);
-        if (cotacaoAtual && somenteDigitos(campoCep.value) !== cotacaoAtual.cep) {
-            cotacaoAtual = null;
-            document.getElementById('resultado-frete').textContent =
-                'CEP alterado: calcule o frete novamente.';
-            atualizarResumoCheckout();
-        }
-    });
+    if (window.DengoCep) {
+        window.DengoCep.ligarCampo(campoCep, {
+            rua: document.getElementById('checkout-rua'),
+            bairro: document.getElementById('checkout-bairro'),
+            cidade: document.getElementById('checkout-cidade')
+        }, {
+            contexto: 'local',
+            aoDigitar: () => {
+                if (cotacaoAtual &&
+                    somenteDigitos(campoCep.value) !== cotacaoAtual.cep) {
+                    cotacaoAtual = null;
+                    document.getElementById('resultado-frete')
+                        .textContent =
+                        'CEP alterado: calcule o frete novamente.';
+                    atualizarResumoCheckout();
+                }
+            },
+            aoErro: (codigo, mensagem) => {
+                document.getElementById('resultado-frete')
+                    .textContent = mensagem;
+            }
+        });
+    }
+
+    function oferecerCorreios(resultadoFrete, cep) {
+        const botao = criar('button', 'botao-secundario-checkout',
+            'Usar envio pelos Correios PAC/SEDEX');
+        botao.type = 'button';
+        botao.addEventListener('click', () => {
+            const radio = document.querySelector(
+                'input[name="recebimento"][value="correios"]');
+            if (radio) radio.checked = true;
+            if (campoCepCorreios && cep) {
+                campoCepCorreios.value = formatarCep(cep);
+                campoCepCorreios.dispatchEvent(
+                    new Event('input', { bubbles: true }));
+            }
+            atualizarRecebimento();
+            const cotar = document.getElementById('cotar-correios');
+            if (cotar) cotar.focus();
+        });
+        resultadoFrete.append(document.createTextNode(' '), botao);
+    }
 
     document.getElementById('cotar-entrega').addEventListener('click', async () => {
         const cep = somenteDigitos(campoCep.value);
         const resultadoFrete = document.getElementById('resultado-frete');
         if (cep.length !== 8) {
-            resultadoFrete.textContent = 'Informe um CEP válido com 8 dígitos.';
+            resultadoFrete.textContent = window.DengoCep
+                ? window.DengoCep.mensagemErro('cep_incompleto')
+                : 'Confira o CEP: são 8 dígitos, no formato 00000-000.';
             campoCep.focus();
             return;
         }
@@ -640,10 +679,21 @@
                 body: JSON.stringify({ cep })
             });
             if (!resultado.atende) {
-                // Fora da área: mensagem da API, como veio.
+                /* Erro específico por codigo do backend:
+                   CEP inexistente não é "fora da área", e
+                   fora de Salvador oferece Correios. */
                 cotacaoAtual = null;
-                resultadoFrete.textContent = resultado.mensagem ||
-                    'Ainda não entregamos nesse CEP. Você pode retirar na loja.';
+                const codigo = resultado.codigo || resultado.code;
+                resultadoFrete.textContent =
+                    (window.DengoCep &&
+                     window.DengoCep.mensagemErro(codigo, 'local')) ||
+                    resultado.mensagem || resultado.erro ||
+                    'A entrega local não atende este CEP. Você ' +
+                    'pode retirar no Shopping Barra ou usar o ' +
+                    'envio nacional pelos Correios quando ativado.';
+                if (codigo && codigo.includes('fora')) {
+                    oferecerCorreios(resultadoFrete, cep);
+                }
             } else {
                 cotacaoAtual = {
                     cep,
@@ -662,10 +712,16 @@
                 resultadoFrete.textContent = textoComposicaoFrete(resultado);
             }
         } catch (erro) {
-            // Inclui o 503 de cotação indisponível: a mensagem
-            // da API orienta conferir o frete pelo WhatsApp.
             cotacaoAtual = null;
-            resultadoFrete.textContent = erro.message;
+            const codigo = erro.dados &&
+                (erro.dados.codigo || erro.dados.code);
+            resultadoFrete.textContent =
+                (window.DengoCep &&
+                 window.DengoCep.mensagemErro(codigo, 'local')) ||
+                erro.message;
+            if (codigo && codigo.includes('fora')) {
+                oferecerCorreios(resultadoFrete, cep);
+            }
         }
         atualizarResumoCheckout();
     });
@@ -679,50 +735,31 @@
        aparece indisponível, sem frete inventado. CEP fora de
        Salvador não trava aqui: quem decide é a cotação. */
     const campoCepCorreios = document.getElementById('correios-cep');
-    if (campoCepCorreios) {
-        campoCepCorreios.addEventListener('input', () => {
-            campoCepCorreios.value = formatarCep(campoCepCorreios.value);
-            if (cotacaoCorreios &&
-                somenteDigitos(campoCepCorreios.value) !==
-                    cotacaoCorreios.cep) {
-                cotacaoCorreios = null;
-                document.getElementById('opcoes-correios')
-                    .replaceChildren();
-                document.getElementById('resultado-correios')
-                    .textContent =
-                    'CEP alterado: calcule PAC e SEDEX novamente.';
-                atualizarResumoCheckout();
-            }
-            buscarEnderecoPorCep(campoCepCorreios, 'correios');
-        });
-    }
-
-    /* Busca de endereço pelo CEP no padrão seguro do site
-       (BrasilAPI): preenche só o que voltar; em falha, nada
-       é inventado. */
-    let cepBuscadoCheckout = '';
-    async function buscarEnderecoPorCep(campo, prefixo) {
-        const cep = somenteDigitos(campo.value);
-        if (cep.length !== 8 || cep === cepBuscadoCheckout) return;
-        cepBuscadoCheckout = cep;
-        try {
-            const resposta = await fetch(
-                'https://brasilapi.com.br/api/cep/v2/' + cep);
-            if (!resposta.ok) throw new Error('cep');
-            const dados = await resposta.json();
-            const preencher = (id, valor) => {
-                const elemento = document.getElementById(id);
-                if (elemento && valor && !elemento.value) {
-                    elemento.value = valor;
+    if (campoCepCorreios && window.DengoCep) {
+        window.DengoCep.ligarCampo(campoCepCorreios, {
+            rua: document.getElementById('correios-rua'),
+            bairro: document.getElementById('correios-bairro'),
+            cidade: document.getElementById('correios-cidade'),
+            uf: document.getElementById('correios-uf')
+        }, {
+            aoDigitar: () => {
+                if (cotacaoCorreios &&
+                    somenteDigitos(campoCepCorreios.value) !==
+                        cotacaoCorreios.cep) {
+                    cotacaoCorreios = null;
+                    document.getElementById('opcoes-correios')
+                        .replaceChildren();
+                    document.getElementById('resultado-correios')
+                        .textContent =
+                        'CEP alterado: calcule PAC e SEDEX novamente.';
+                    atualizarResumoCheckout();
                 }
-            };
-            preencher(prefixo + '-rua', dados.street);
-            preencher(prefixo + '-bairro', dados.neighborhood);
-            preencher(prefixo + '-cidade', dados.city);
-            preencher(prefixo + '-uf', dados.state);
-        } catch (erro) {
-            /* Sem busca, o cliente digita o endereço. */
-        }
+            },
+            aoErro: (codigo, mensagem) => {
+                document.getElementById('resultado-correios')
+                    .textContent = mensagem;
+            }
+        });
     }
 
     const botaoCotarCorreios = document.getElementById('cotar-correios');
@@ -733,8 +770,10 @@
                 document.getElementById('resultado-correios');
             const caixaOpcoes = document.getElementById('opcoes-correios');
             if (cep.length !== 8) {
-                resultadoCaixa.textContent =
-                    'Informe um CEP de destino válido com 8 dígitos.';
+                resultadoCaixa.textContent = window.DengoCep
+                    ? window.DengoCep.mensagemErro('cep_incompleto')
+                    : 'Confira o CEP de destino: são 8 dígitos, ' +
+                      'no formato 00000-000.';
                 campoCepCorreios.focus();
                 return;
             }
@@ -827,17 +866,22 @@
                     'recalculado pela loja ao confirmar o pedido.';
             } catch (erro) {
                 cotacaoCorreios = null;
+                const codigoCep = erro.dados &&
+                    (erro.dados.codigo || erro.dados.code);
+                const mensagemCep = window.DengoCep &&
+                    window.DengoCep.mensagemErro(codigoCep);
                 correiosIndisponivel =
                     erro.dados &&
                     erro.dados.integracao_configurada === false;
                 caixaOpcoes.replaceChildren();
-                resultadoCaixa.textContent = correiosIndisponivel
+                resultadoCaixa.textContent = mensagemCep ||
+                    (correiosIndisponivel
                     ? 'O envio nacional pelos Correios ainda não ' +
                       'está disponível nesta loja. Você pode ' +
                       'retirar no Shopping Barra ou, em Salvador, ' +
                       'usar a entrega local.'
                     : 'Não foi possível calcular o envio agora: ' +
-                      erro.message;
+                      erro.message);
             } finally {
                 botaoCotarCorreios.disabled = false;
                 atualizarResumoCheckout();

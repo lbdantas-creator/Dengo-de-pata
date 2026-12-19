@@ -2178,17 +2178,23 @@
     const formularioSimularCep = document.getElementById('formulario-simular-cep');
     if (formularioSimularCep) {
         const campoSimularCep = document.getElementById('simular-cep');
-        campoSimularCep.addEventListener('input', () => {
-            const digitos = campoSimularCep.value.replace(/\D/g, '').slice(0, 8);
-            campoSimularCep.value = digitos.length > 5
-                ? digitos.slice(0, 5) + '-' + digitos.slice(5) : digitos;
-        });
+        if (window.DengoCep) {
+            window.DengoCep.ligarCampo(campoSimularCep, {}, {
+                contexto: 'local',
+                aoErro: (codigo, mensagem) => {
+                    document.getElementById('resultado-simulacao-cep')
+                        .textContent = mensagem;
+                }
+            });
+        }
         formularioSimularCep.addEventListener('submit', async evento => {
             evento.preventDefault();
             const cep = campoSimularCep.value.replace(/\D/g, '');
             const caixa = document.getElementById('resultado-simulacao-cep');
             if (cep.length !== 8) {
-                caixa.textContent = 'Informe um CEP válido com 8 dígitos.';
+                caixa.textContent = window.DengoCep
+                    ? window.DengoCep.mensagemErro('cep_incompleto')
+                    : 'Confira o CEP: são 8 dígitos, no formato 00000-000.';
                 campoSimularCep.focus();
                 return;
             }
@@ -2200,11 +2206,22 @@
                 });
                 caixa.textContent = resultado.atende
                     ? textoComposicaoFreteEquipe(resultado)
-                    : (resultado.mensagem || 'Ainda não entregamos nesse CEP.');
+                    : ((window.DengoCep && window.DengoCep
+                        .mensagemErro(
+                            resultado.codigo || resultado.code,
+                            'local')) ||
+                       resultado.mensagem || resultado.erro ||
+                       'A entrega local não atende este CEP. ' +
+                       'Retirada no Shopping Barra ou envio ' +
+                       'nacional pelos Correios PAC/SEDEX quando ' +
+                       'ativado.');
             } catch (erro) {
-                // Inclui o 503 de cotação indisponível: mostra
-                // a mensagem da API (conferir pelo WhatsApp).
-                caixa.textContent = erro.message;
+                const codigo = erro.dados &&
+                    (erro.dados.codigo || erro.dados.code);
+                caixa.textContent =
+                    (window.DengoCep && window.DengoCep
+                        .mensagemErro(codigo, 'local')) ||
+                    erro.message;
             }
         });
     }
@@ -2279,11 +2296,16 @@
     const formularioCorreios =
         document.getElementById('formulario-correios');
     if (formularioCorreios && areaEsperada === 'dono') {
-        document.getElementById('correios-cep-origem')
-            .addEventListener('input', evento => {
-                evento.target.value =
-                    mascaraCepEquipe(evento.target.value);
-            });
+        if (window.DengoCep) {
+            window.DengoCep.ligarCampo(
+                document.getElementById('correios-cep-origem'),
+                {}, {
+                    aoErro: (codigo, mensagem) => {
+                        document.getElementById('correios-retorno')
+                            .textContent = mensagem;
+                    }
+                });
+        }
         formularioCorreios.addEventListener('submit', async evento => {
             evento.preventDefault();
             const retorno =
@@ -2309,9 +2331,25 @@
                 if (id) document.getElementById(id).focus();
             }
             if (cepOrigem && cepOrigem.length !== 8) {
-                recusar('Confira o CEP de origem: são 8 dígitos, ' +
-                    'ou deixe em branco.', 'correios-cep-origem');
+                recusar(window.DengoCep
+                    ? window.DengoCep.mensagemErro('cep_incompleto')
+                    : 'Confira o CEP de origem: são 8 dígitos, ' +
+                      'ou deixe em branco.', 'correios-cep-origem');
                 return;
+            }
+            if (cepOrigem && window.DengoCep) {
+                try {
+                    await window.DengoCep.buscar(cepOrigem);
+                } catch (erroCep) {
+                    if (erroCep.codigo === 'cep_nao_encontrado') {
+                        recusar(window.DengoCep.mensagemErro(
+                            'cep_nao_encontrado'),
+                            'correios-cep-origem');
+                        return;
+                    }
+                    /* Consulta indisponível não trava salvar:
+                       a Frenet confere na conexão. */
+                }
             }
             if (diasPreparo !== null &&
                 (!Number.isInteger(diasPreparo) || diasPreparo < 0)) {
@@ -4934,36 +4972,28 @@
            o que voltar; em falha, nada é inventado e a
            proprietária digita o endereço. */
         const campoCep = document.getElementById('funcionario-cep');
-        campoCep.addEventListener('input', async () => {
-            campoCep.value = mascaraCepEquipe(campoCep.value);
-            const cep = somenteDigitosEquipe(campoCep.value);
-            if (cep.length !== 8) return;
-            const ajuda =
-                document.getElementById('funcionario-cep-ajuda');
-            ajuda.textContent = 'Buscando o endereço pelo CEP…';
-            try {
-                const resposta = await fetch(
-                    'https://brasilapi.com.br/api/cep/v2/' + cep);
-                if (!resposta.ok) throw new Error('cep');
-                const dados = await resposta.json();
-                const preencher = (id, valor) => {
-                    if (valor) {
-                        document.getElementById(id).value = valor;
-                    }
-                };
-                preencher('funcionario-rua', dados.street);
-                preencher('funcionario-bairro', dados.neighborhood);
-                preencher('funcionario-cidade', dados.city);
-                preencher('funcionario-uf', dados.state);
-                ajuda.textContent =
-                    'Endereço encontrado pelo CEP. Confira e ' +
-                    'complete número e complemento.';
-            } catch (erro) {
-                ajuda.textContent =
-                    'Não foi possível buscar este CEP agora. ' +
-                    'Digite o endereço manualmente.';
-            }
-        });
+        if (window.DengoCep) {
+            window.DengoCep.ligarCampo(campoCep, {
+                rua: document.getElementById('funcionario-rua'),
+                bairro: document.getElementById('funcionario-bairro'),
+                cidade: document.getElementById('funcionario-cidade'),
+                uf: document.getElementById('funcionario-uf')
+            }, {
+                aoEncontrar: () => {
+                    document.getElementById('funcionario-cep-ajuda')
+                        .textContent =
+                        'Endereço encontrado pelo CEP. Confira e ' +
+                        'complete número e complemento.';
+                },
+                aoErro: (codigo, mensagem) => {
+                    /* Falha não apaga rua/bairro/cidade/UF nem
+                       número/complemento já digitados. */
+                    document.getElementById('funcionario-cep-ajuda')
+                        .textContent = mensagem +
+                        ' Digite o endereço manualmente.';
+                }
+            });
+        }
 
         atualizarPreviaFotoFuncionario();
 
@@ -5026,8 +5056,10 @@
                 return;
             }
             if (cepDigitos && cepDigitos.length !== 8) {
-                recusar('Confira o CEP: são 8 dígitos, ou deixe ' +
-                    'em branco.', 'funcionario-cep');
+                recusar((window.DengoCep
+                    ? window.DengoCep.mensagemErro('cep_incompleto')
+                    : 'Confira o CEP: são 8 dígitos.') +
+                    ' Ou deixe em branco.', 'funcionario-cep');
                 return;
             }
             if (emergenciaDigitos &&

@@ -355,7 +355,7 @@
                     </div>
                     <div class="cartao">
                         <h3>Frete por quilômetro</h3>
-                        <p>Entrega local somente em Salvador (CEP 40000-001 a 42599-999). O frete é o valor base mais o valor por quilômetro de rota a partir do Shopping Barra, calculado pelo CEP do cliente no checkout.</p>
+                        <p>Entrega local somente para endereços em Salvador. O frete é o valor base mais o valor por quilômetro de rota a partir do Shopping Barra, calculado pelo CEP do cliente no checkout.</p>
                         <form id="formulario-frete-km" class="grade-form caixa-form">
                             <label for="frete-base">Valor base (R$)
                                 <input id="frete-base" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Ex.: 8,00" disabled>
@@ -395,6 +395,7 @@
         </main>
     </div>
 
+    <script src="../loja/cep.js"></script>
     <script src="../loja/identidade.js"></script>
     <script src="../equipe/equipe.js"></script>
 </body>

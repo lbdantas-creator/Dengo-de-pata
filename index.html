@@ -178,7 +178,7 @@
                             </label>
                             <label class="opcao-checkout">
                                 <input type="radio" name="recebimento" value="entrega">
-                                <span><strong>Entrega em Salvador</strong><small id="checkout-entrega-info">CEP de Salvador (40000-001 a 42599-999): frete calculado pela distância a partir do Shopping Barra, pelo CEP.</small></span>
+                                <span><strong>Entrega em Salvador</strong><small id="checkout-entrega-info">Para endereços em Salvador: frete calculado pela distância a partir do Shopping Barra, pelo CEP.</small></span>
                             </label>
                             <label class="opcao-checkout">
                                 <input type="radio" name="recebimento" value="correios">
@@ -2042,6 +2042,7 @@
         crossorigin="anonymous"></script>
 
     <!-- Código principal do site. -->
+    <script src="loja/cep.js"></script>
     <script src="loja/identidade.js"></script>
     <script src="script.js"></script>
     <script src="loja/pedidos.js"></script>

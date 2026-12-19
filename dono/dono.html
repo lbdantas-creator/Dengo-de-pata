@@ -510,7 +510,7 @@
                     </div>
                     <div class="cartao">
                         <h3>Frete por quilômetro</h3>
-                        <p>Entrega local somente em Salvador (CEP 40000-001 a 42599-999). O frete é o valor base mais o valor por quilômetro de rota a partir do Shopping Barra, calculado pelo CEP do cliente no checkout.</p>
+                        <p>Entrega local somente para endereços em Salvador. O frete é o valor base mais o valor por quilômetro de rota a partir do Shopping Barra, calculado pelo CEP do cliente no checkout.</p>
                         <form id="formulario-frete-km" class="grade-form caixa-form">
                             <label for="frete-base">Valor base (R$) *
                                 <input id="frete-base" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Ex.: 8,00" required>
@@ -574,7 +574,7 @@
                             </div>
                         </form>
                     </div>
-                <p class="nota">Essas regras valem no checkout: entrega local só para CEP de Salvador (40000-001 a 42599-999), com frete pela distância a partir do Shopping Barra; envio nacional pelos Correios PAC/SEDEX quando ativado e conectado, com preço e prazo da cotação.</p>
+                <p class="nota">Essas regras valem no checkout: entrega local só para endereços em Salvador, com frete pela distância a partir do Shopping Barra; retirada no Shopping Barra; e envio nacional pelos Correios PAC/SEDEX via Frenet quando ativado e conectado, com preço e prazo da cotação.</p>
             </section>
             <!-- 06 · Clientes e Clube -->
             <section data-secao="clientes" hidden>
@@ -795,6 +795,7 @@
         </main>
     </div>
 
+    <script src="../loja/cep.js"></script>
     <script src="../loja/identidade.js"></script>
     <script src="../equipe/equipe.js"></script>
 </body>
