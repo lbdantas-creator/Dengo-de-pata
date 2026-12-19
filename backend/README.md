@@ -98,6 +98,7 @@ psql "$DATABASE_URL" -f db/migrations/014-pontos-conclusao.sql
 psql "$DATABASE_URL" -f db/migrations/015-seguranca-pacote.sql
 psql "$DATABASE_URL" -f db/migrations/016-veterinario-acesso-whatsapp.sql
 psql "$DATABASE_URL" -f db/migrations/017-servicos-identidade-equipe.sql
+psql "$DATABASE_URL" -f db/migrations/018-equipe-vet-prontuario.sql
 ```
 
 A `012-notificacoes.sql` cria a tabela `notifications`
@@ -152,6 +153,21 @@ Ordem: aplicar a 017 **antes** de publicar o backend novo e
 depois o frontend; ativar o envio nacional exige a conexão da
 Frenet ([`../docs/frenet.md`](../docs/frenet.md)) — sem token,
 a cotação nacional responde indisponível, sem preço inventado.
+
+A `018-equipe-vet-prontuario.sql` é a receita em arquivo e a
+linha do tempo do prontuário: `arquivos_clinicos` ganha
+`categoria` (`arquivo` padrão dos antigos, `exame`, `foto` ou
+`receita`), `receita_id` opcional e `data_documento` opcional
+(data da receita/exame) e `veterinarians.assinatura_url`
+(assinatura do próprio veterinário, data URL PNG/JPEG/WebP de
+até cerca de 300 KB, para a receita impressa; nunca pública nem
+para funcionário). Mesmo armazenamento, limite de 5 MiB e
+conferência por magic bytes da 016. É idempotente. Ordem:
+aplicar a 018 **antes** de publicar o backend novo e depois o
+frontend. Nome do cliente não precisa de coluna: só o próprio
+cliente altera o nome (`PATCH /api/perfil/nome`); proprietária e
+funcionário recebem `403` em
+`PATCH /api/admin/clientes/:id/nome`.
 
 ### Colocando o acesso do veterinário + WhatsApp (016) em produção
 
@@ -517,8 +533,9 @@ Fora de produção, nada disso bloqueia o desenvolvimento.
 | `GET /api/agendamentos` | Meus agendamentos (filtro opcional `?status=`), com `veterinario_id`, `veterinario_nome`, `valor_consulta_centavos`, `valor_servico_centavos`, `modalidade_consulta`, `link_teleconsulta`, `link_teleconsulta_efetivo`, `presenca_confirmada_em/via` e `lembretes_whatsapp_consentidos` |
 | `PATCH /api/agendamentos/:id/cancelar` | Cancela até 2 horas antes; lembretes de WhatsApp pendentes são cancelados junto |
 | `POST /api/agendamentos/:id/confirmar-presenca` | Confirma presença na consulta (botão do Clube); idempotente, de outra pessoa `404`, consulta encerrada `409`. Gera alertas internos e avisos de WhatsApp uma vez só |
-| `GET /api/clinico/pets/:petId` | Ficha clínica do meu pet: `{ pet, prontuarios, receitas, arquivos }`, prontuário **sem** `observacao_interna`. Só o tutor dono: funcionário/dono/veterinário `403`, pet de outra pessoa `404` |
-| `GET /api/clinico/arquivos/:id/download` | Baixa o arquivo clínico do meu pet (binário, `Content-Disposition: attachment`); de outro tutor `404` |
+| `GET /api/clinico/pets/:petId` | Ficha clínica do meu pet: `{ pet, prontuarios, receitas, arquivos }`. Só o tutor dono: funcionário/dono/veterinário `403`, pet de outra pessoa `404` |
+| `GET /api/clube/pets/:petId/prontuario` | Linha do tempo única do prontuário do meu pet: `{ pet, itens, grupos }`, itens ordenados por `data` desc e `grupos` com um bloco por atendimento/consulta reunindo prontuário, receita, arquivo de receita e exames/fotos vinculados (`atendimento_id`/`agendamento_id`); item sem vínculo aparece como grupo `avulso`. Também responde em `GET /api/clinico/pets/:petId/prontuario`. Só o tutor dono: funcionário/dono/veterinário `403`, pet de outra pessoa `404`. A receita estruturada traz `detalhes.impressao` (paciente, tutor, veterinário com especialidade/CRMV quando cadastrado e `assinatura_url` quando enviada, loja nome/WhatsApp, data, medicamentos e orientações) |
+| `GET /api/clube/arquivos/:id/download` | Baixa o arquivo clínico do meu pet (binário, `Content-Disposition: attachment`); de outro tutor `404`. Também responde em `GET /api/clinico/arquivos/:id/download` |
 | `GET /api/notificacoes` | Minhas notificações (área do coração), mais recentes primeiro, até 50: `{ notificacoes: [{ id, tipo, titulo, mensagem, lida, created_at }], nao_lidas }`. Só cliente: deslogado `401`, equipe `403` |
 | `PATCH /api/notificacoes/:id/lida` | Marca uma notificação minha como lida: `{ ok: true, nao_lidas, notificacao }`; de outra pessoa ou inexistente, `404` |
 | `PATCH /api/notificacoes/marcar-todas-lidas` | Marca todas as minhas como lidas: `{ ok: true, nao_lidas: 0 }` |
@@ -596,8 +613,9 @@ cruzado responde `404`, papel errado `403`, sem login `401`.
 
 | Método e rota | Descrição |
 | --- | --- |
-| `GET /api/veterinario/perfil` | `{ veterinario }` com whatsapp, crmv e link padrão |
-| `PATCH /api/veterinario/perfil` | Edita `{ link_teleconsulta_padrao?, whatsapp? }` (link só https ou `null` para limpar; WhatsApp válido com DDD, sincroniza a conta) |
+| `GET /api/veterinario/perfil` | `{ veterinario }` com whatsapp, crmv, link padrão e `assinatura_url`/`assinatura_disponivel` (prévia só do próprio veterinário) |
+| `PATCH /api/veterinario/perfil` | Edita `{ link_teleconsulta_padrao?, whatsapp?, assinatura_url? }` (link só https ou `null`; WhatsApp válido com DDD, sincroniza a conta; assinatura é data URL PNG/JPG/WebP de até cerca de 300 KB conferida por magic bytes, `null`/vazio remove — só o próprio veterinário altera a dele) |
+| `DELETE /api/veterinario/perfil/assinatura` | Remove a própria assinatura |
 | `GET /api/veterinario/agenda?status=&de=&ate=` | Minhas consultas com pet e tutor, `link_teleconsulta_efetivo`, presença e consentimento |
 | `PATCH /api/veterinario/agenda/:id/status` | Muda o status da minha consulta (mesmas transições/pontos/notificação/auditoria da Central; cancelar/concluir cancela lembretes pendentes) |
 | `PATCH /api/veterinario/agenda/:id/link-teleconsulta` | `{ link_teleconsulta }` https ou `null`, só na minha teleconsulta |
@@ -605,9 +623,11 @@ cruzado responde `404`, papel errado `403`, sem login `401`.
 | `GET /api/veterinario/pacientes/:petId` | `{ paciente, consultas, prontuarios, receitas, arquivos }` (só os meus documentos, com observação interna); pet que nunca consultei responde `404` |
 | `POST /api/veterinario/pacientes/:petId/prontuarios` | Cria o prontuário da consulta (`appointment_id` meu e do pet; um por consulta, duplicado `409`). Notifica o tutor |
 | `PATCH /api/veterinario/prontuarios/:id` | Edita gravando revisão com a foto anterior, `versao` sobe; sem DELETE |
-| `POST /api/veterinario/pacientes/:petId/receitas` | Cria receita (`appointment_id`, `orientacoes_gerais`, `itens` de 1 a 30). Notifica o tutor |
+| `POST /api/veterinario/pacientes/:petId/receitas` | Cria receita (`appointment_id`/`agendamento_id` **ou** `atendimento_id`/`prontuario_id` do meu paciente, `orientacoes_gerais`, `itens` de 1 a 30). Notifica o tutor |
 | `PATCH /api/veterinario/receitas/:id` | Edita com revisão e `versao`; sem DELETE |
-| `POST /api/veterinario/pacientes/:petId/arquivos` | Envia arquivo clínico (`titulo`, `nome_original`, `mime_type`, `conteudo_base64`, `appointment_id?`, `prontuario_id?`): JPEG/PNG/WebP/PDF conferido por magic bytes, até 5 MiB. Notifica o tutor |
+| `POST /api/veterinario/pets/:petId/receitas-arquivo` | Envia receita como arquivo: `{ titulo?, data? (AAAA-MM-DD ou ISO), arquivo_nome, mime_tipo, conteudo_base64, atendimento_id?, agendamento_id?, receita_id? }` (também aceita `nome_original`/`mime_type`/`data_documento` e o caminho `/pacientes/:petId/receitas-arquivo`). JPEG/PNG/WebP/PDF por magic bytes, até 5 MiB, só paciente meu; vínculo de outro pet/veterinário `404`, contraditório `400`, sem vínculo fica avulso. Notifica o tutor (`receita_disponivel`) e responde `201 { arquivo, receita_arquivo }` |
+| `POST /api/veterinario/pacientes/:petId/arquivos` | Envia arquivo clínico (`titulo`, `nome_original`/`arquivo_nome`, `mime_type`/`mime_tipo`, `conteudo_base64`, `categoria?` `arquivo`/`exame`/`foto`/`receita`, `data?`, `appointment_id?`/`agendamento_id?`, `prontuario_id?`/`atendimento_id?`, `receita_id?`): JPEG/PNG/WebP/PDF conferido por magic bytes, até 5 MiB. Notifica o tutor |
+| `GET /api/veterinario/pets/:petId/prontuario` | Linha do tempo única do meu paciente: `{ pet, itens, grupos }` (mesmo formato do Clube, mais revisões e o campo interno do prontuário; também em `/pacientes/:petId/prontuario`). Pet que nunca consultei responde `404` |
 | `GET /api/veterinario/arquivos/:id/download` | Baixa o meu arquivo clínico; de outro veterinário `404` |
 | `GET /api/veterinario/alertas` | Meus alertas internos (`?nao_lidas=true` filtra) |
 | `PATCH /api/veterinario/alertas/:id/lida` | Marca o meu alerta como lido |
@@ -626,7 +646,8 @@ cruzado responde `404`, papel errado `403`, sem login `401`.
 | `GET /api/admin/clientes` | só dono | Clientes com quantidade de pets ativos e `email_verificado`, paginada e com período `de`/`ate`; conta anonimizada não aparece |
 | `GET /api/admin/pets` | só dono | Pets com o tutor de cada um, paginada e com período `de`/`ate` |
 | `GET /api/admin/pedidos?status=` | dono e funcionário | Pedidos da loja, com cliente, itens, endereço e totais, paginada e com período `de`/`ate` |
-| `GET /api/admin/auditoria?acao=&entidade=&de=&ate=` | só dono | Trilha de auditoria da equipe, mais recentes primeiro e paginada: `{ registros: [{ id, ator_id, ator_nome, ator_papel, acao, entidade, entidade_id, detalhes, created_at }], paginacao }` |
+| `GET /api/admin/auditoria?acao=&entidade=&de=&ate=` | só dono | Trilha de auditoria da equipe, mais recentes primeiro e paginada: `{ registros: [{ id, ator_id, ator_nome, ator_papel, acao, entidade, entidade_id, detalhes, descricao_humana, detalhe_humano, created_at }], paginacao }`. `descricao_humana`/`detalhe_humano` são o texto pronto para a tela (ex.: "Funcionário desativado" / "Acesso desativado."), sem JSON cru nem dado pessoal; os campos antigos continuam |
+| `PATCH /api/admin/clientes/:id/nome` | dono e funcionário | Sempre `403`: só o próprio cliente altera o nome dele, em `PATCH /api/perfil/nome` |
 | `PATCH /api/admin/pedidos/:id/status` | dono e funcionário | Muda o status pelas transições válidas, com baixa/devolução de estoque (ver fluxo acima) |
 | `GET /api/admin/servicos` | dono e funcionário | Todos os serviços (inclusive inativos), na ordem da vitrine |
 | `POST /api/admin/servicos` | só dono | Cadastra serviço (`nome` obrigatório e único — repetido responde `409`); ver modelo abaixo |

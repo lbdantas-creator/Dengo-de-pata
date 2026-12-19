@@ -621,7 +621,7 @@ test('clientes reais: plano gratuito, pontos, pets, desde e filtros', async (t) 
     assert.equal(inativos.clientes.length, 0);
 });
 
-test('editar nome: próprio, correção da dona e bloqueios', async (t) => {
+test('editar nome: só o próprio cliente; dona e funcionário bloqueados', async (t) => {
     const cenario = await montarBase(t);
     const { base, pool, cookieDono, cookieFunc, cookieAna } = cenario;
 
@@ -667,21 +667,25 @@ test('editar nome: próprio, correção da dona e bloqueios', async (t) => {
         { nome: 'Outra', sobrenome: 'Pessoa' }, cookieFunc
     )).status, 403);
 
+    // Proprietária também NÃO altera nome de cliente: 403 e o
+    // nome que a própria cliente pôs continua intacto.
     const corrigido = await patch(
         base, `/api/admin/clientes/${cenario.cliente.id}/nome`,
         { nome: 'Ana', sobrenome: 'Corrigida' }, cookieDono
     );
-    assert.equal(corrigido.status, 200);
+    assert.equal(corrigido.status, 403);
     assert.equal(
-        (await corrigido.json()).cliente.nome_completo,
-        'Ana Corrigida'
+        pool.clientes.find(
+            item => String(item.id) === String(cenario.cliente.id)
+        ).full_name,
+        'Ana Maria Souza Lima'
     );
 
-    // Rota da dona não mexe em conta de outro papel.
+    // Nem em conta de outro papel.
     assert.equal((await patch(
         base, `/api/admin/clientes/${cenario.funcionario.id}/nome`,
         { nome: 'X', sobrenome: 'Y' }, cookieDono
-    )).status, 404);
+    )).status, 403);
 });
 
 // ---------- CEP real ----------

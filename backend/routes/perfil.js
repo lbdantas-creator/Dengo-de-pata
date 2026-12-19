@@ -9,8 +9,9 @@
 // (400), não ignorado em silêncio. A resposta traz o nome
 // atualizado para a saudação e as iniciais do cabeçalho.
 //
-// A correção do nome de um cliente pela dona é outra rota
-// (PATCH /api/admin/clientes/:id/nome, em routes/admin.js).
+// Ninguém altera o nome de outra pessoa: proprietária e
+// funcionário recebem 403 em PATCH /api/admin/clientes/:id/nome
+// (routes/admin.js). Só o próprio cliente muda o nome dele.
 
 const express = require('express');
 const { verificarOrigem } = require('../middleware/origem');

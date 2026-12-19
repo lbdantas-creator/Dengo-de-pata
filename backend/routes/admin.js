@@ -11,8 +11,9 @@
 //   excluir (anonimiza, revoga sessões, libera e-mail/CPF).
 // - Clientes e pets (só a dona): lista real com plano (Gratuito;
 //   não existe assinatura Premium no banco), situação, pontos
-//   creditados/pendentes, pets e cliente desde; correção do
-//   nome do cliente pela dona.
+//   creditados/pendentes, pets e cliente desde. O nome do cliente
+//   só o próprio cliente altera (PATCH /api/perfil/nome): a rota
+//   antiga da dona corrigir nome responde 403 para a equipe.
 // - Resumo (só dono): os números do negócio para a tela inicial do dono.
 //
 // Ninguém vira funcionário pelo cadastro público: conta de funcionário só
@@ -30,7 +31,6 @@ const {
     normalizarWhatsappBr,
     UFS_VALIDAS,
     dataOpcionalValida,
-    validarNomePessoa,
     textoObrigatorio,
     textoOpcional,
     idValido,
@@ -44,10 +44,6 @@ const {
     calcularPontosValor,
     valorAgendamentoCentavos
 } = require('../utils/pontos');
-const {
-    montarRespostaNome,
-    temCampoSensivel
-} = require('./perfil');
 const { protegerCpf, cpfMascarado } = require('../utils/cpf-protegido');
 const {
     STATUS_AGENDAMENTO,
@@ -61,7 +57,8 @@ const {
 } = require('../utils/paginacao');
 const {
     registrarAuditoria,
-    registrarAuditoriaNaTransacao
+    registrarAuditoriaNaTransacao,
+    descreverAuditoria
 } = require('../utils/auditoria');
 const {
     mudarStatusAgendamento
@@ -1489,78 +1486,21 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
         }
     });
 
-    // CORRIGIR O NOME DE UM CLIENTE (só a dona): { nome,
-    // sobrenome } ou { nome_completo }. Não mexe em e-mail, CPF
-    // nem papel; conta de outro papel responde 404 (esta rota é
-    // só de cliente). Funcionário, veterinário e cliente: 403.
+    // NOME DO CLIENTE: só o próprio cliente altera o nome dele
+    // (PATCH /api/perfil/nome, com auditoria). Proprietária e
+    // funcionário NÃO corrigem nome de cliente: a rota antiga
+    // fica respondendo 403 para a equipe, para o front antigo
+    // receber a recusa clara em vez de um 404 confuso. Nenhuma
+    // alteração é feita aqui.
     router.patch(
         '/clientes/:id/nome',
         verificarOrigem,
-        somenteDono,
+        somenteEquipe,
         async (req, res) => {
-            const id = idValido(req.params.id);
-            if (!id) {
-                return res.status(404).json({
-                    mensagem: 'Cliente não encontrado.'
-                });
-            }
-            if (!corpoValido(req.body)) {
-                return res.status(400).json({
-                    mensagem: 'Os dados enviados são inválidos.'
-                });
-            }
-            if (temCampoSensivel(req.body)) {
-                return res.status(400).json({
-                    mensagem: 'Esta rota altera só o nome. ' +
-                        'E-mail, CPF e papel não mudam por aqui.'
-                });
-            }
-
-            const nome = validarNomePessoa(req.body);
-            if (!nome.ok) {
-                return res.status(400).json({
-                    mensagem: 'Informe nome e sobrenome válidos, ' +
-                        'só com letras.'
-                });
-            }
-
-            try {
-                const resultado = await pool.query(
-                    `UPDATE customers
-                     SET full_name = $2
-                     WHERE id = $1 AND role = 'cliente'
-                       AND anonimizado_em IS NULL
-                     RETURNING id, full_name, role`,
-                    [id, nome.nomeCompleto]
-                );
-
-                if (resultado.rows.length === 0) {
-                    return res.status(404).json({
-                        mensagem: 'Cliente não encontrado.'
-                    });
-                }
-
-                await registrarAuditoria(pool, {
-                    ator: req.cliente,
-                    acao: 'cliente_nome_corrigido',
-                    entidade: 'cliente',
-                    entidadeId: id,
-                    detalhes: {}
-                });
-
-                return res.status(200).json({
-                    mensagem: 'Nome do cliente corrigido.',
-                    cliente: montarRespostaNome(resultado.rows[0])
-                });
-
-            } catch (erro) {
-                console.error(
-                    'Erro ao corrigir nome do cliente:', erro.message
-                );
-                return res.status(500).json({
-                    mensagem: 'Não foi possível corrigir o nome.'
-                });
-            }
+            return res.status(403).json({
+                mensagem: 'Somente o próprio cliente pode ' +
+                    'alterar o nome dele, na conta dele.'
+            });
         }
     );
 
@@ -1738,7 +1678,13 @@ function criarRotasAdmin({ pool, exigirAutenticacao }) {
             );
 
             return res.status(200).json({
-                registros: resultado.rows,
+                // Campos antigos preservados; descricao_humana e
+                // detalhe_humano são o texto pronto para a tela,
+                // sem JSON cru nem dado pessoal.
+                registros: resultado.rows.map(registro => ({
+                    ...registro,
+                    ...descreverAuditoria(registro)
+                })),
                 paginacao: montarPaginacao(
                     paginacao, totalResultado.rows[0].total
                 )

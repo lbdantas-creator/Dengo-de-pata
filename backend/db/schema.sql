@@ -308,6 +308,19 @@ CREATE TABLE IF NOT EXISTS veterinarians (
     -- Link padrão de teleconsulta (https); a consulta pode ter o
     -- seu próprio, que prevalece.
     link_teleconsulta_padrao TEXT,
+    -- Assinatura do próprio veterinário (migração 018): data URL
+    -- PNG/JPEG/WebP de até cerca de 300 KB, para a receita
+    -- impressa. Nunca sai na vitrine pública nem para
+    -- funcionário; só o próprio veterinário altera.
+    assinatura_url          TEXT
+        CONSTRAINT veterinarians_assinatura_url_check
+        CHECK (
+            assinatura_url IS NULL
+            OR (
+                length(assinatura_url) <= 450000
+                AND assinatura_url LIKE 'data:image/%;base64,%'
+            )
+        ),
     created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -1101,6 +1114,10 @@ CREATE INDEX IF NOT EXISTS receita_revisoes_receita_idx
 -- Arquivo clínico (exame, foto, PDF): o binário mora no banco
 -- (BYTEA, até 5 MiB) e só sai pela rota de download com a
 -- permissão conferida. Tipo conferido pelos magic bytes na API.
+-- Migração 018: categoria ('arquivo' padrão dos antigos, 'exame',
+-- 'foto' ou 'receita' enviada como arquivo), receita_id opcional
+-- ligando à receita estruturada e data_documento opcional (data
+-- da receita/exame, usada na linha do tempo do prontuário).
 CREATE TABLE IF NOT EXISTS arquivos_clinicos (
     id              BIGSERIAL PRIMARY KEY,
     pet_id          BIGINT NOT NULL
@@ -1124,6 +1141,15 @@ CREATE TABLE IF NOT EXISTS arquivos_clinicos (
         CHECK (tamanho_bytes > 0
                AND tamanho_bytes <= 5242880),
     conteudo        BYTEA NOT NULL,
+    categoria       VARCHAR(20) NOT NULL DEFAULT 'arquivo'
+        CONSTRAINT arquivos_clinicos_categoria_check
+        CHECK (categoria IN (
+            'arquivo', 'exame', 'foto', 'receita'
+        )),
+    receita_id      BIGINT
+        CONSTRAINT arquivos_clinicos_receita_id_fkey
+        REFERENCES receitas (id) ON DELETE SET NULL,
+    data_documento  TIMESTAMPTZ,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -1131,6 +1157,11 @@ CREATE INDEX IF NOT EXISTS arquivos_clinicos_pet_idx
     ON arquivos_clinicos (pet_id, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS arquivos_clinicos_veterinario_idx
     ON arquivos_clinicos (veterinario_id, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS arquivos_clinicos_pet_categoria_idx
+    ON arquivos_clinicos (
+        pet_id, categoria,
+        COALESCE(data_documento, created_at) DESC, id DESC
+    );
 
 -- ==========================================================
 -- Alertas internos (equipe, dona, veterinário)
