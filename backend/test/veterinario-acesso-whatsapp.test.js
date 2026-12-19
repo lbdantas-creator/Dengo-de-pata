@@ -21,6 +21,8 @@ const bcrypt = require('bcryptjs');
 const { criarApp } = require('../app');
 const { PoolFake } = require('./pool-fake');
 const {
+    VERSAO_PADRAO_WHATSAPP_API,
+    configuracaoWhatsapp,
     processarWhatsapp,
     assinarToken,
     enfileirarMensagem
@@ -362,6 +364,20 @@ const PDF_BASE64 = Buffer.concat([
     Buffer.from('%PDF-1.4\n'),
     Buffer.alloc(200, 65)
 ]).toString('base64');
+
+test('versão da Graph API é determinística e configurável', () => {
+    assert.equal(VERSAO_PADRAO_WHATSAPP_API, 'v27.0');
+    assert.equal(
+        configuracaoWhatsapp({}).versao,
+        VERSAO_PADRAO_WHATSAPP_API
+    );
+    assert.equal(
+        configuracaoWhatsapp({
+            WHATSAPP_API_VERSAO: 'v21.0'
+        }).versao,
+        'v21.0'
+    );
+});
 
 test('cadastro do veterinário: whatsapp/crmv/link e quem vê o quê', async (t) => {
     const c = montarCenario();
@@ -1195,7 +1211,11 @@ test('lembrete 24h: janela, template, parâmetros e botões assinados', async ()
     assert.equal(chamadas.length, 1);
 
     const envio = chamadas[0];
-    assert.match(envio.url, /graph\.facebook\.com\/v21\.0\/123456789/);
+    assert.equal(
+        envio.url,
+        'https://graph.facebook.com/' +
+            `${VERSAO_PADRAO_WHATSAPP_API}/123456789/messages`
+    );
     assert.equal(envio.autorizacao, 'Bearer token-de-teste');
     assert.equal(envio.corpo.to, '5571999998888');
     assert.equal(envio.corpo.template.name, 'lembrete_24h');
