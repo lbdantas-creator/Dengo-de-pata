@@ -97,6 +97,7 @@ psql "$DATABASE_URL" -f db/migrations/013-pontos-clube.sql
 psql "$DATABASE_URL" -f db/migrations/014-pontos-conclusao.sql
 psql "$DATABASE_URL" -f db/migrations/015-seguranca-pacote.sql
 psql "$DATABASE_URL" -f db/migrations/016-veterinario-acesso-whatsapp.sql
+psql "$DATABASE_URL" -f db/migrations/017-servicos-identidade-equipe.sql
 ```
 
 A `012-notificacoes.sql` cria a tabela `notifications`
@@ -132,6 +133,25 @@ prontuários (um por consulta), receitas, arquivos clínicos
 idempotentes, a outbox do WhatsApp (`whatsapp_mensagens`), os
 eventos do webhook deduplicados (`whatsapp_eventos`) e os tipos
 de notificação clínica. É idempotente.
+
+A `017-servicos-identidade-equipe.sql` é o pacote de serviços,
+identidade, equipe, clientes e frete nacional: exclusão lógica
+de serviço (`services.excluido_em`, nome reutilizável,
+`appointments.servico_id`), identidade da loja
+(`store_settings.nome_loja`/`logo_url`), cadastro completo do
+funcionário em `customers` (foto, cargo, datas, endereço,
+emergência, observações internas; exclusão anonimiza e libera
+e-mail/CPF) e frete nacional Correios PAC/SEDEX com provedor
+Frenet principal (configuração em `store_settings`, peso/
+dimensões em `products`, snapshot/rastreio/endereço em
+`orders`). CEP é guardado só com dígitos; existência, cidade
+e UF são conferidas em consulta real — a entrega local por km
+só atende endereço confirmado em Salvador/BA, e o envio
+nacional aceita CEP válido de todo o Brasil. É idempotente.
+Ordem: aplicar a 017 **antes** de publicar o backend novo e
+depois o frontend; ativar o envio nacional exige a conexão da
+Frenet ([`../docs/frenet.md`](../docs/frenet.md)) — sem token,
+a cotação nacional responde indisponível, sem preço inventado.
 
 ### Colocando o acesso do veterinário + WhatsApp (016) em produção
 
@@ -315,27 +335,36 @@ Nesta ordem:
    preço; funcionário consulta em `GET /api/admin/entregas/config`,
    mas recebe `403` ao editar).
 
-**Regra do frete.** Entrega só em Salvador: prefixo de 3 dígitos do
-CEP entre **400 e 425** inclusive; fora disso a cotação responde
-`atende: false` (e o pedido, `422`) **sem chamar API externa**. Dentro
-da área, o servidor busca as coordenadas do CEP na **BrasilAPI**
-(`https://brasilapi.com.br/api/cep/v2/{cep}`) e a rota de carro da
-loja até o CEP no **OSRM público**
-(`https://router.project-osrm.org/route/v1/driving/...`), com timeout
-de ~6 s por chamada e cache em memória da distância por CEP +
-coordenadas da loja (24 h). A conta é
-`frete = base + round(por_km × km exato da rota)`; a distância exibida
-e gravada no pedido (`distancia_entrega_km`) é o km arredondado a 2
-casas. O prazo estimado é a duração da rota + 30 min de preparo,
-arredondado para cima em múltiplos de 15 min, mínimo 60. Distância de
-rota acima de 80 km é tratada como fora da área (coordenada errada ou
-rota absurda). Se BrasilAPI/OSRM falharem, o CEP não tiver coordenadas
-ou a rota for inválida, a cotação responde `503` pedindo para conferir
-pelo WhatsApp da loja e o pedido de entrega também responde `503` sem
-ser criado — o servidor **nunca inventa um frete**. A leitura da
-configuração tolera banco pré-migração 006 (cai para o frete padrão),
-mas gravar a configuração e criar pedido de entrega usam as colunas
-novas: por isso a migração vem antes do deploy.
+**Regra do frete local.** Entrega por quilômetro só para
+endereço confirmado em **Salvador/BA** pela consulta real do
+CEP (BrasilAPI, `utils/cep.js`): a faixa de CEP da cidade não
+decide sozinha, e CEP genérico sem endereço (ex.: 40000-001) é
+`cep_nao_encontrado`. Fora de Salvador, a cotação responde
+`atende: false` com `codigo: cep_fora_salvador` oferecendo o
+envio nacional pelos Correios (e o pedido local, `422`).
+Dentro de Salvador, as coordenadas vêm da BrasilAPI ou, sem
+elas, da geocodificação do logradouro/bairro no Photon
+(OpenStreetMap); a rota de carro loja → CEP vem do **OSRM
+público**, com timeout de ~6 s por chamada e cache em memória
+(24 h). A conta é `frete = base + round(por_km × km exato da
+rota)`; a distância exibida e gravada no pedido
+(`distancia_entrega_km`) é o km arredondado a 2 casas. O prazo
+estimado é a duração da rota + 30 min de preparo, arredondado
+para cima em múltiplos de 15 min, mínimo 60. Falha de
+consulta/rota responde `503` com código específico
+(`cep_consulta_indisponivel`/`cep_rota_indisponivel`) — o
+servidor **nunca inventa um frete** nem uma distância.
+
+**Envio nacional.** Correios PAC/SEDEX para todo o Brasil,
+com a **Frenet** como provedor principal (sem mensalidade,
+contrato da Frenet com os Correios, pagamento por etiqueta;
+[`../docs/frenet.md`](../docs/frenet.md)) e os Correios direto
+como alternativa futura com contrato próprio
+([`../docs/correios.md`](../docs/correios.md)). Cotação em
+`POST /api/entregas/correios/cotacao`, configuração em
+`GET/PUT /api/admin/entregas/correios` (equipe lê, só a dona
+altera; sem segredo na resposta) e recálculo + snapshot no
+pedido (`metodo_envio` `correios_pac`/`correios_sedex`).
 
 ### Colocando os veterinários em produção
 
@@ -469,7 +498,10 @@ Fora de produção, nada disso bloqueia o desenvolvimento.
 | `POST /api/confirmacao-presenca` | Confirma presença pelo link do site com `{ token }` assinado e expirável (botão URL do lembrete de 24h); idempotente, token inválido `400`, expirado `410` |
 | `GET /api/teleconsulta/:token` | Botão **Entrar na teleconsulta**: redireciona `302` para o link efetivo mais recente; sem link cadastrado responde JSON honesto, token expirado `410` |
 | `GET /api/entregas/config` | Configuração da loja: `{ retirada: { ativa, orientacao }, whatsapp_loja, frete: { base_centavos, por_km_centavos } }` |
-| `POST /api/entregas/cotar` | Simula o frete por quilômetro (`{ cep }`, só Salvador 400–425): `{ atende: true, frete_centavos, prazo_min, distancia_km, frete: { base_centavos, por_km_centavos, distancia_km, valor_distancia_centavos }, origem }`, `{ atende: false, mensagem }` fora da área ou `503` se a cotação estiver indisponível |
+| `POST /api/entregas/cotar` | Simula o frete local por quilômetro (`{ cep }`, só endereço confirmado em Salvador/BA): `{ atende: true, frete_centavos, prazo_min, distancia_km, frete, origem, endereco }` ou `{ atende: false, erro, codigo }` com `cep_formato` (400), `cep_nao_encontrado` (404), `cep_fora_salvador` (200, oferece Correios) ou `cep_consulta_indisponivel`/`cep_rota_indisponivel` (503) |
+| `GET /api/cep/:cep` | Consulta o CEP real: `{ cep, cep_formatado, rua, bairro, cidade, uf }` ou `{ erro, codigo }` (`cep_formato` 400, `cep_nao_encontrado` 404, `cep_consulta_indisponivel` 503) |
+| `POST /api/entregas/correios/cotacao` | Cota o envio nacional (`{ cep_destino, itens }`): `{ integracao_configurada: true, opcoes: [{ servico: PAC\|SEDEX, preco_centavos, prazo_dias_uteis, data_prevista }] }` via Frenet (só Correios PAC/SEDEX) ou erro honesto `503/422 { erro, codigo, integracao_configurada: false }` sem preço inventado |
+| `GET /api/loja/identidade` | Identidade pública da loja: `{ nome, whatsapp, logo_url }` (WhatsApp só dígitos com DDI) |
 
 ### Cliente (Clube Dengo)
 
@@ -522,9 +554,12 @@ preços enviados pelo navegador**: busca os produtos publicados no
 banco, confere `disponivel`/estoque e calcula `subtotal_centavos`,
 `frete_centavos` e `total_centavos`. Retirada é grátis (se estiver
 ativa; desativada responde `409`); entrega é cotada pelo servidor por
-quilômetro (base + valor por km a partir do Shopping Barra, só CEPs de
-Salvador 400–425), grava `distancia_entrega_km`, responde `422` fora
-da área e `503` se as APIs de distância falharem, sem criar o pedido. Os itens guardam uma foto do produto (nome, marca,
+quilômetro (base + valor por km a partir do Shopping Barra, só endereço
+confirmado em Salvador/BA), grava `distancia_entrega_km`, responde `422`
+fora de Salvador/CEP inexistente e `503` se a consulta/rota falhar, sem
+criar o pedido. Envio nacional: `metodo_envio` `correios_pac`/`correios_sedex`
+com `endereco_envio` completo; o servidor recalcula a cotação no provedor
+(Frenet) e grava o snapshot do envio. Os itens guardam uma foto do produto (nome, marca,
 tamanho/volume e preço unitário). Máximo de 50 itens distintos e 99
 unidades por produto.
 

@@ -18,7 +18,17 @@
 //   somar; recusar/cancelar antes de concluir não gera
 //   movimento;
 // - pagamento nesta fase é combinado: Pix após a loja confirmar ou
-//   pagar na retirada. Não há cobrança online nem Pix automático.
+//   pagar na retirada. Não há cobrança online nem Pix automático;
+// - envio nacional Correios PAC/SEDEX (migração 017, provedor
+//   Frenet principal): o pedido aceita metodo_envio
+//   correios_pac/correios_sedex com endereco_envio completo; o
+//   servidor recalcula a cotação no fechamento (preço do
+//   navegador é ignorado) e grava o snapshot do envio
+//   (provedor, transportadora, serviço, frete, prazo/data,
+//   CEPs, peso/dimensões). Sem integração conectada, o pedido
+//   nacional não nasce com preço inventado. A equipe informa
+//   o código de rastreio em PATCH /api/admin/pedidos/:id/rastreio
+//   e o cliente lê no próprio pedido.
 //
 // Regra do "tem/não tem": o campo disponivel do produto é a escolha
 // manual da equipe e NÃO é alterado pela baixa/devolução de estoque.
@@ -40,9 +50,12 @@ const {
 const {
     textoObrigatorio,
     textoOpcional,
+    UFS_VALIDAS,
     idValido,
     corpoValido
 } = require('../utils/validacao');
+const { cotarFreteNacional } = require('../utils/correios');
+const { consultarCep } = require('../utils/cep');
 const {
     cepValido,
     obterConfiguracaoLoja
@@ -91,7 +104,13 @@ const TRANSICOES_PEDIDO = {
     cancelado: []
 };
 
-const RECEBIMENTOS = ['retirada', 'entrega'];
+const METODOS_ENVIO = [
+    'retirada', 'entrega_local', 'correios_pac', 'correios_sedex'
+];
+const STATUS_ENVIO = [
+    'aguardando_postagem', 'postado', 'em_transito',
+    'saiu_para_entrega', 'entregue', 'devolvido', 'extraviado'
+];
 const PAGAMENTOS = ['pix_apos_confirmacao', 'pagar_na_retirada'];
 
 const COLUNAS_PEDIDO = `
@@ -100,7 +119,13 @@ const COLUNAS_PEDIDO = `
     total_centavos,
     endereco_cep, endereco_rua, endereco_numero, endereco_complemento,
     endereco_bairro, endereco_cidade, observacoes, estoque_baixado,
-    chave_idempotencia, created_at, updated_at
+    chave_idempotencia, metodo_envio, provedor_envio,
+    transportadora, servico_envio, frete_prazo_dias_uteis,
+    CAST(frete_data_prevista AS text) AS frete_data_prevista,
+    cep_origem_envio, peso_envio_g, altura_envio_cm,
+    largura_envio_cm, comprimento_envio_cm, codigo_rastreio,
+    status_envio, endereco_destinatario, endereco_uf,
+    endereco_referencia, created_at, updated_at
 `;
 
 const COLUNAS_ITEM = `
@@ -148,16 +173,49 @@ function montarPedido(linha, itens) {
         // GET /api/pontos.
         pontos_previstos: calcularPontosCompra(linha.total_centavos),
         pontos_estado: estadoPontosPedido(linha),
+        metodo_envio: linha.metodo_envio ||
+            (linha.recebimento === 'retirada'
+                ? 'retirada'
+                : 'entrega_local'),
         endereco: linha.recebimento === 'entrega'
             ? {
+                destinatario: linha.endereco_destinatario ?? null,
                 cep: linha.endereco_cep,
                 rua: linha.endereco_rua,
                 numero: linha.endereco_numero,
                 complemento: linha.endereco_complemento,
                 bairro: linha.endereco_bairro,
-                cidade: linha.endereco_cidade
+                cidade: linha.endereco_cidade,
+                uf: linha.endereco_uf ?? null,
+                referencia: linha.endereco_referencia ?? null
             }
             : null,
+        // Snapshot do envio nacional (null fora dos Correios):
+        // o que foi cotado no fechamento, sem recalcular depois.
+        envio: linha.transportadora
+            ? {
+                provedor: linha.provedor_envio ?? null,
+                transportadora: linha.transportadora,
+                servico: linha.servico_envio,
+                frete_centavos: linha.frete_centavos,
+                prazo_dias_uteis: linha.frete_prazo_dias_uteis,
+                data_prevista: linha.frete_data_prevista
+                    ? String(linha.frete_data_prevista).slice(0, 10)
+                    : null,
+                cep_origem: linha.cep_origem_envio,
+                cep_destino: linha.endereco_cep,
+                peso_g: linha.peso_envio_g,
+                dimensoes_cm: {
+                    altura: linha.altura_envio_cm,
+                    largura: linha.largura_envio_cm,
+                    comprimento: linha.comprimento_envio_cm
+                },
+                codigo_rastreio: linha.codigo_rastreio ?? null,
+                status_envio: linha.status_envio ?? null
+            }
+            : null,
+        codigo_rastreio: linha.codigo_rastreio ?? null,
+        status_envio: linha.status_envio ?? null,
         observacoes: linha.observacoes,
         chave_idempotencia: linha.chave_idempotencia ?? null,
         itens: itens.map(item => ({
@@ -284,6 +342,45 @@ function validarEndereco(enderecoBruto) {
     };
 }
 
+// Endereço de envio nacional: o de entrega mais destinatário,
+// UF e referência (opcional). Devolve { endereco } ou { erro }.
+function validarEnderecoEnvio(enderecoBruto) {
+    const base = validarEndereco(enderecoBruto);
+    if (base.erro) {
+        return {
+            erro: 'Confira o endereço de envio: destinatário, ' +
+                'CEP com 8 dígitos, rua, número, bairro, cidade ' +
+                'e UF são obrigatórios.'
+        };
+    }
+
+    const destinatario = textoObrigatorio(
+        enderecoBruto.destinatario, 100
+    );
+    const uf = typeof enderecoBruto.uf === 'string'
+        ? enderecoBruto.uf.trim().toUpperCase()
+        : '';
+    const referencia = textoOpcional(enderecoBruto.referencia, 120);
+
+    if (!destinatario || !UFS_VALIDAS.includes(uf) ||
+        !referencia.ok) {
+        return {
+            erro: 'Confira o endereço de envio: destinatário, ' +
+                'CEP com 8 dígitos, rua, número, bairro, cidade ' +
+                'e UF são obrigatórios.'
+        };
+    }
+
+    return {
+        endereco: {
+            ...base.endereco,
+            destinatario,
+            uf,
+            referencia: referencia.valor
+        }
+    };
+}
+
 // Chave de idempotência do pedido: o front gera uma por tentativa
 // de compra (UUID) e manda no cabeçalho Idempotency-Key ou no
 // campo chave_idempotencia. Repetir o envio com a mesma chave
@@ -336,7 +433,11 @@ async function responderPedidoIdempotente(res, pool, pedido) {
 // buscarJson é injetável para os testes mockarem BrasilAPI/OSRM;
 // cotarFrete permite ao app compartilhar um único cotador (e o cache
 // dele) com a cotação pública.
-function criarRotasPedidos({ pool, exigirAutenticacao, buscarJson, cotarFrete }) {
+function criarRotasPedidos({
+    pool, exigirAutenticacao, buscarJson, cotarFrete,
+    correiosEnv = process.env,
+    correiosFetch = globalThis.fetch
+}) {
     const cotar = cotarFrete || criarCotadorFrete({ buscarJson });
     const router = express.Router();
 
@@ -367,13 +468,32 @@ function criarRotasPedidos({ pool, exigirAutenticacao, buscarJson, cotarFrete })
                 });
             }
 
-            const { recebimento, pagamento } = req.body;
+            const { pagamento } = req.body;
 
-            if (!RECEBIMENTOS.includes(recebimento)) {
+            // Método de envio: retirada, entrega_local (por km,
+            // só Salvador) ou correios_pac/correios_sedex (todo
+            // o Brasil). Aceita metodo_envio/metodo e, por
+            // compatibilidade, recebimento retirada/entrega ou
+            // o próprio método dos Correios.
+            const metodoBruto = req.body.metodo_envio ??
+                req.body.metodo ?? req.body.recebimento;
+            const metodoEnvio = metodoBruto === 'entrega'
+                ? 'entrega_local'
+                : metodoBruto;
+
+            if (!METODOS_ENVIO.includes(metodoEnvio)) {
                 return res.status(400).json({
-                    mensagem: 'Informe o recebimento: retirada ou entrega.'
+                    mensagem: 'Informe o método de envio: ' +
+                        'retirada, entrega_local, correios_pac ' +
+                        'ou correios_sedex.'
                 });
             }
+
+            const recebimento = metodoEnvio === 'retirada'
+                ? 'retirada'
+                : 'entrega';
+            const ehCorreios = metodoEnvio === 'correios_pac' ||
+                metodoEnvio === 'correios_sedex';
 
             if (!PAGAMENTOS.includes(pagamento)) {
                 return res.status(400).json({
@@ -417,7 +537,21 @@ function criarRotasPedidos({ pool, exigirAutenticacao, buscarJson, cotarFrete })
 
             let endereco = null;
 
-            if (recebimento === 'entrega') {
+            if (ehCorreios) {
+                const validacaoEndereco = validarEnderecoEnvio(
+                    req.body.endereco_envio ?? req.body.endereco
+                );
+
+                if (validacaoEndereco.erro) {
+                    return res.status(400).json({
+                        mensagem: validacaoEndereco.erro,
+                        erro: validacaoEndereco.erro,
+                        codigo: 'endereco_envio_invalido'
+                    });
+                }
+
+                endereco = validacaoEndereco.endereco;
+            } else if (recebimento === 'entrega') {
                 const validacaoEndereco = validarEndereco(req.body.endereco);
 
                 if (validacaoEndereco.erro) {
@@ -467,15 +601,17 @@ function criarRotasPedidos({ pool, exigirAutenticacao, buscarJson, cotarFrete })
                     });
                 }
 
-                // Frete: retirada é grátis (se estiver ativa); entrega
-                // é cotada pelo servidor por quilômetro (base + valor
-                // por km a partir do Shopping Barra, só Salvador),
-                // ignorando qualquer frete enviado pelo navegador.
+                // Frete, sempre recalculado no servidor (preço
+                // do navegador é ignorado): retirada grátis se
+                // ativa; entrega local por km só em Salvador/BA
+                // confirmado pelo CEP real; Correios PAC/SEDEX
+                // recotado no provedor (Frenet) com snapshot.
                 let freteCentavos = 0;
                 let distanciaEntregaKm = null;
+                let snapshotEnvio = null;
                 const configuracao = await obterConfiguracaoLoja(pool);
 
-                if (recebimento === 'retirada') {
+                if (metodoEnvio === 'retirada') {
                     if (!configuracao.retirada.ativa) {
                         return res.status(409).json({
                             mensagem: 'A retirada na loja está ' +
@@ -483,34 +619,111 @@ function criarRotasPedidos({ pool, exigirAutenticacao, buscarJson, cotarFrete })
                                 'entrega ou fale com a loja.'
                         });
                     }
-                } else {
+                } else if (metodoEnvio === 'entrega_local') {
                     const cotacao = await cotar(
                         endereco.cep, configuracao.frete
                     );
 
-                    if (!cotacao.atende && cotacao.erro) {
-                        // APIs de distância fora do ar: não inventamos
-                        // frete nem criamos o pedido.
-                        return res.status(503).json({
-                            mensagem: 'Não foi possível calcular o ' +
-                                'frete agora. Tente de novo em ' +
-                                'instantes ou fale com a loja pelo ' +
-                                'WhatsApp para fechar o pedido.'
-                        });
-                    }
-
                     if (!cotacao.atende) {
-                        return res.status(422).json({
-                            mensagem: 'Ainda não entregamos neste CEP. ' +
-                                'Entregamos em Salvador (CEPs de ' +
-                                '40000 a 42599); você pode retirar na ' +
-                                'loja ou falar com a gente pelo ' +
-                                'WhatsApp.'
+                        const status =
+                            cotacao.codigo ===
+                                'cep_nao_encontrado' ||
+                            cotacao.codigo === 'cep_fora_salvador'
+                                ? 422
+                                : 503;
+                        return res.status(status).json({
+                            mensagem: cotacao.mensagem,
+                            erro: cotacao.mensagem,
+                            codigo: cotacao.codigo
                         });
                     }
 
                     freteCentavos = cotacao.frete_centavos;
                     distanciaEntregaKm = cotacao.distancia_km;
+                } else {
+                    // CEP de destino precisa existir (todo o
+                    // Brasil). Consulta fora do ar não trava o
+                    // pedido nacional: quem cota é o provedor,
+                    // pelo CEP; CEP inexistente barra aqui.
+                    const consultaCep = await consultarCep(
+                        endereco.cep, { buscarJson }
+                    );
+                    if (!consultaCep.ok &&
+                        consultaCep.codigo ===
+                            'cep_nao_encontrado') {
+                        return res.status(422).json({
+                            mensagem: consultaCep.erro,
+                            erro: consultaCep.erro,
+                            codigo: consultaCep.codigo
+                        });
+                    }
+                    if (consultaCep.ok &&
+                        consultaCep.endereco.uf !== endereco.uf) {
+                        return res.status(422).json({
+                            mensagem: 'A UF do endereço não ' +
+                                'confere com o CEP informado ' +
+                                `(${consultaCep.endereco.cidade}/` +
+                                `${consultaCep.endereco.uf}). ` +
+                                'Confira o endereço de envio.',
+                            erro: 'A UF do endereço não confere ' +
+                                'com o CEP informado.',
+                            codigo: 'cep_endereco_divergente'
+                        });
+                    }
+
+                    const cotacao = await cotarFreteNacional({
+                        pool,
+                        env: correiosEnv,
+                        fetchImpl: correiosFetch,
+                        cepDestinoBruto: endereco.cep,
+                        itens: validacaoItens.itens
+                    });
+
+                    if (!cotacao.ok) {
+                        return res.status(cotacao.statusHttp).json({
+                            mensagem: cotacao.motivo,
+                            erro: cotacao.motivo,
+                            codigo: cotacao.erro,
+                            integracao_configurada:
+                                cotacao.integracao_configurada,
+                            status_integracao:
+                                cotacao.status_integracao || null
+                        });
+                    }
+
+                    const opcao = cotacao.opcoes.find(
+                        item => item.metodo === metodoEnvio
+                    );
+                    if (!opcao) {
+                        return res.status(503).json({
+                            mensagem: 'Esse serviço dos Correios ' +
+                                'não está disponível para este ' +
+                                'CEP agora. Tente a outra opção ' +
+                                'ou fale com a loja.',
+                            erro: 'Esse serviço dos Correios não ' +
+                                'está disponível para este CEP.',
+                            codigo: 'cotacao_indisponivel',
+                            integracao_configurada: true
+                        });
+                    }
+
+                    freteCentavos = opcao.preco_centavos;
+                    snapshotEnvio = {
+                        provedor_envio: opcao.provedor,
+                        transportadora: opcao.transportadora,
+                        servico_envio: opcao.servico,
+                        frete_prazo_dias_uteis:
+                            opcao.prazo_dias_uteis,
+                        frete_data_prevista: opcao.data_prevista,
+                        cep_origem_envio: cotacao.cep_origem,
+                        peso_envio_g: cotacao.pacote.peso_g,
+                        altura_envio_cm:
+                            cotacao.pacote.altura_cm,
+                        largura_envio_cm:
+                            cotacao.pacote.largura_cm,
+                        comprimento_envio_cm:
+                            cotacao.pacote.comprimento_cm
+                    };
                 }
 
                 // Preços e disponibilidade vêm do banco, nunca do
@@ -573,6 +786,7 @@ function criarRotasPedidos({ pool, exigirAutenticacao, buscarJson, cotarFrete })
                 await client.query('BEGIN');
                 transacaoIniciada = true;
 
+                const snapshot = snapshotEnvio || {};
                 const pedidoResultado = await client.query(
                     `INSERT INTO orders
                         (customer_id, status, recebimento, pagamento,
@@ -580,10 +794,18 @@ function criarRotasPedidos({ pool, exigirAutenticacao, buscarJson, cotarFrete })
                          endereco_cep, endereco_rua, endereco_numero,
                          endereco_complemento, endereco_bairro,
                          endereco_cidade, observacoes,
-                         distancia_entrega_km, chave_idempotencia)
+                         distancia_entrega_km, chave_idempotencia,
+                         metodo_envio, provedor_envio, transportadora,
+                         servico_envio, frete_prazo_dias_uteis,
+                         frete_data_prevista, cep_origem_envio,
+                         peso_envio_g, altura_envio_cm,
+                         largura_envio_cm, comprimento_envio_cm,
+                         status_envio, endereco_destinatario,
+                         endereco_uf, endereco_referencia)
                      VALUES ($1, 'aguardando_confirmacao', $2, $3, $4, $5,
                              $6, $7, $8, $9, $10, $11, $12, $13, $14,
-                             $15)
+                             $15, $16, $17, $18, $19, $20, $21, $22,
+                             $23, $24, $25, $26, $27, $28, $29, $30)
                      RETURNING ${COLUNAS_PEDIDO}`,
                     [
                         req.cliente.id,
@@ -600,7 +822,22 @@ function criarRotasPedidos({ pool, exigirAutenticacao, buscarJson, cotarFrete })
                         endereco ? endereco.cidade : null,
                         observacoes.valor,
                         distanciaEntregaKm,
-                        idempotencia.chave
+                        idempotencia.chave,
+                        metodoEnvio,
+                        snapshot.provedor_envio ?? null,
+                        snapshot.transportadora ?? null,
+                        snapshot.servico_envio ?? null,
+                        snapshot.frete_prazo_dias_uteis ?? null,
+                        snapshot.frete_data_prevista ?? null,
+                        snapshot.cep_origem_envio ?? null,
+                        snapshot.peso_envio_g ?? null,
+                        snapshot.altura_envio_cm ?? null,
+                        snapshot.largura_envio_cm ?? null,
+                        snapshot.comprimento_envio_cm ?? null,
+                        snapshotEnvio ? 'aguardando_postagem' : null,
+                        endereco ? endereco.destinatario ?? null : null,
+                        endereco ? endereco.uf ?? null : null,
+                        endereco ? endereco.referencia ?? null : null
                     ]
                 );
                 const pedido = pedidoResultado.rows[0];
@@ -907,6 +1144,17 @@ function criarRotasAdminPedidos({ pool, exigirAutenticacao }) {
                     orders.endereco_complemento, orders.endereco_bairro,
                     orders.endereco_cidade, orders.observacoes,
                     orders.estoque_baixado, orders.chave_idempotencia,
+                    orders.metodo_envio, orders.provedor_envio,
+                    orders.transportadora, orders.servico_envio,
+                    orders.frete_prazo_dias_uteis,
+                    CAST(orders.frete_data_prevista AS text)
+                        AS frete_data_prevista,
+                    orders.cep_origem_envio, orders.peso_envio_g,
+                    orders.altura_envio_cm, orders.largura_envio_cm,
+                    orders.comprimento_envio_cm,
+                    orders.codigo_rastreio, orders.status_envio,
+                    orders.endereco_destinatario, orders.endereco_uf,
+                    orders.endereco_referencia,
                     orders.created_at, orders.updated_at,
                     customers.id AS cliente_id,
                     customers.full_name AS cliente_nome,
@@ -1252,6 +1500,123 @@ function criarRotasAdminPedidos({ pool, exigirAutenticacao }) {
         }
     );
 
+
+    // INFORMAR RASTREIO do envio nacional (equipe opera):
+    // { codigo_rastreio, status_envio? }. Código null limpa.
+    // Só pedido dos Correios tem rastreio; o cliente lê o
+    // código no próprio pedido (montarPedido).
+    router.patch(
+        '/:id/rastreio',
+        verificarOrigem,
+        somenteEquipe,
+        async (req, res) => {
+            const id = idValido(req.params.id);
+            if (!id) {
+                return res.status(404).json({
+                    mensagem: 'Pedido não encontrado.'
+                });
+            }
+            if (!corpoValido(req.body) ||
+                (req.body.codigo_rastreio === undefined &&
+                    req.body.status_envio === undefined)) {
+                return res.status(400).json({
+                    mensagem: 'Informe o código de rastreio ' +
+                        'e/ou o status do envio.'
+                });
+            }
+
+            let codigo;
+            if (req.body.codigo_rastreio !== undefined) {
+                if (req.body.codigo_rastreio === null ||
+                    req.body.codigo_rastreio === '') {
+                    codigo = null;
+                } else if (typeof req.body.codigo_rastreio ===
+                        'string' &&
+                    /^[A-Za-z0-9-]{8,30}$/.test(
+                        req.body.codigo_rastreio.trim()
+                    )) {
+                    codigo = req.body.codigo_rastreio
+                        .trim().toUpperCase();
+                } else {
+                    return res.status(400).json({
+                        mensagem: 'Informe um código de ' +
+                            'rastreio válido (ex.: AA123456789BR).'
+                    });
+                }
+            }
+
+            let statusEnvio;
+            if (req.body.status_envio !== undefined) {
+                if (!STATUS_ENVIO.includes(req.body.status_envio)) {
+                    return res.status(400).json({
+                        mensagem: 'Informe um status de envio ' +
+                            'válido: ' + STATUS_ENVIO.join(', ') +
+                            '.'
+                    });
+                }
+                statusEnvio = req.body.status_envio;
+            }
+
+            try {
+                const atual = await pool.query(
+                    `SELECT id, metodo_envio, transportadora,
+                            codigo_rastreio, status_envio
+                     FROM orders WHERE id = $1`,
+                    [id]
+                );
+                if (atual.rows.length === 0) {
+                    return res.status(404).json({
+                        mensagem: 'Pedido não encontrado.'
+                    });
+                }
+                if (!atual.rows[0].transportadora) {
+                    return res.status(409).json({
+                        mensagem: 'Este pedido não é de envio ' +
+                            'nacional, então não tem rastreio ' +
+                            'dos Correios.'
+                    });
+                }
+
+                const resultado = await pool.query(
+                    `UPDATE orders
+                     SET codigo_rastreio = $2,
+                         status_envio = $3,
+                         updated_at = NOW()
+                     WHERE id = $1
+                     RETURNING ${COLUNAS_PEDIDO}`,
+                    [
+                        id,
+                        codigo !== undefined
+                            ? codigo
+                            : atual.rows[0].codigo_rastreio,
+                        statusEnvio !== undefined
+                            ? statusEnvio
+                            : atual.rows[0].status_envio
+                    ]
+                );
+
+                const itensPorPedido = await buscarItens(pool, [id]);
+
+                return res.status(200).json({
+                    mensagem: 'Rastreio atualizado.',
+                    pedido: montarPedido(
+                        resultado.rows[0],
+                        itensPorPedido.get(String(id))
+                    )
+                });
+
+            } catch (erro) {
+                console.error(
+                    'Erro ao atualizar rastreio:', erro.message
+                );
+                return res.status(500).json({
+                    mensagem: 'Não foi possível atualizar o ' +
+                        'rastreio.'
+                });
+            }
+        }
+    );
+
     return router;
 }
 
@@ -1259,6 +1624,8 @@ module.exports = {
     criarRotasPedidos,
     criarRotasAdminPedidos,
     STATUS_PEDIDO,
+    STATUS_ENVIO,
+    METODOS_ENVIO,
     TRANSICOES_PEDIDO,
     MAX_PEDIDOS_PENDENTES
 };

@@ -1,11 +1,9 @@
 // Testes do frete por quilômetro: R$ 8,00 de base + R$ 1,50/km a
-// partir do Shopping Barra, só para CEPs de Salvador (prefixo de 3
-// dígitos entre 400 e 425).
+// partir do Shopping Barra, só para endereço confirmado em
+// Salvador/BA pela consulta real do CEP (não pela faixa).
 //
-// BrasilAPI e OSRM são sempre mockados via buscarJson injetado —
-// nenhum teste chama rede de verdade. O mock registra as URLs para
-// provar quando a API externa NÃO pode ser chamada (CEP fora de
-// Salvador) e quando o cache evita a segunda chamada.
+// BrasilAPI, Photon e OSRM são sempre mockados via buscarJson
+// injetado — nenhum teste chama rede de verdade.
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -42,17 +40,48 @@ function criarMockApis({
                 throw new Error('BrasilAPI fora do ar (simulado)');
             }
 
+            const cep = url.split('/').pop();
+            const foraSalvador = {
+                '39900000': ['Camaçari', 'BA'],
+                '42600000': ['Lauro de Freitas', 'BA'],
+                '01001000': ['São Paulo', 'SP'],
+                '48903490': ['Juazeiro', 'BA']
+            }[cep];
+            const [city, state] = foraSalvador ||
+                ['Salvador', 'BA'];
+
             if (semCoordenadas) {
-                return { location: { coordinates: {} } };
+                return {
+                    cep, state, city,
+                    neighborhood: 'Pituba',
+                    street: 'Rua Exemplo',
+                    location: { coordinates: {} }
+                };
             }
 
             return {
+                cep, state, city,
+                neighborhood: 'Pituba',
+                street: 'Rua Exemplo',
                 location: {
                     coordinates: {
                         latitude: '-12.9900',
                         longitude: '-38.5000'
                     }
                 }
+            };
+        }
+
+        if (url.includes('photon.komoot.io')) {
+            if (falhaOsrm) {
+                throw new Error('Photon fora do ar (simulado)');
+            }
+            return {
+                features: [{
+                    geometry: {
+                        coordinates: [-38.5000, -12.9900]
+                    }
+                }]
             };
         }
 
@@ -234,32 +263,25 @@ test('conta base + km e arredondamento da distância', async () => {
     assert.equal((await cotar3('40210000', FRETE_PADRAO)).prazo_min, 90);
 });
 
-test('CEP fora de Salvador não atende e não chama API externa', async () => {
+test('CEP fora de Salvador recusa pelo endereço real, oferecendo Correios', async () => {
     const mock = criarMockApis();
     const cotar = criarCotadorFrete({ buscarJson: mock.buscarJson });
 
-    // 399 (antes de Salvador), 426 (depois) e São Paulo.
-    for (const cep of ['39900000', '42600000', '01001000']) {
+    for (const cep of ['39900000', '42600000', '01001000', '48903490']) {
         const cotacao = await cotar(cep, FRETE_PADRAO);
-        assert.deepEqual(cotacao, {
-            atende: false,
-            motivo: 'fora_da_area'
-        }, cep);
+        assert.equal(cotacao.atende, false, cep);
+        assert.equal(cotacao.codigo, 'cep_fora_salvador', cep);
+        assert.match(cotacao.mensagem, /Correios/, cep);
     }
 
-    assert.equal(mock.chamadas.length, 0);
-
-    // As bordas 400 e 425 atendem (e aí sim chamam a API).
-    assert.equal((await cotar('40000000', FRETE_PADRAO)).atende, true);
-    assert.equal((await cotar('42500000', FRETE_PADRAO)).atende, true);
-    assert.ok(mock.chamadas.length > 0);
+    // Salvador confirmado pela consulta atende.
+    assert.equal((await cotar('40210000', FRETE_PADRAO)).atende, true);
 });
 
 test('falha na BrasilAPI ou no OSRM vira 503 honesto, sem inventar frete', async (t) => {
     for (const opcoes of [
         { falhaBrasilApi: true },
-        { falhaOsrm: true },
-        { semCoordenadas: true }
+        { falhaOsrm: true }
     ]) {
         const mock = criarMockApis(opcoes);
         const { base } = await iniciarApi(t, {
@@ -278,7 +300,7 @@ test('falha na BrasilAPI ou no OSRM vira 503 honesto, sem inventar frete', async
     }
 });
 
-test('distância de rota acima de 80 km é fora da área', async (t) => {
+test('distância de rota acima de 80 km é rota indisponível', async (t) => {
     const mock = criarMockApis({ distanciaMetros: 95000 });
     const { base } = await iniciarApi(t, { buscarJson: mock.buscarJson });
 
@@ -286,10 +308,11 @@ test('distância de rota acima de 80 km é fora da área', async (t) => {
         cep: '40210-000'
     });
 
-    assert.equal(resposta.status, 200);
+    assert.equal(resposta.status, 503);
     const corpo = await resposta.json();
     assert.equal(corpo.atende, false);
-    assert.match(corpo.mensagem, /Salvador/);
+    assert.equal(corpo.codigo, 'cep_rota_indisponivel');
+    assert.match(corpo.mensagem, /Correios|WhatsApp/);
 });
 
 test('cache evita a segunda chamada externa para o mesmo CEP', async (t) => {
@@ -437,7 +460,7 @@ test('pedido de entrega usa o frete cotado pelo servidor e grava a distância', 
     );
 });
 
-test('pedido fora da área responde 422 sem chamar API externa', async (t) => {
+test('pedido fora de Salvador responde 422 específico, sem rota', async (t) => {
     const { base, pool, produto, chamadas, cookieAna } =
         await montarLoja(t);
 
@@ -449,9 +472,13 @@ test('pedido fora da área responde 422 sem chamar API externa', async (t) => {
     }, cookieAna);
 
     assert.equal(resposta.status, 422);
-    assert.match((await resposta.json()).mensagem, /Salvador/);
+    const corpo = await resposta.json();
+    assert.equal(corpo.codigo, 'cep_fora_salvador');
+    assert.match(corpo.mensagem, /Correios/);
     assert.equal(pool.pedidos.length, 0);
-    assert.equal(chamadas.length, 0);
+    // Consulta o CEP (BrasilAPI), mas não calcula rota (OSRM).
+    assert.equal(chamadas.length, 1);
+    assert.match(chamadas[0], /brasilapi/);
 });
 
 test('pedido com cotação indisponível responde 503 e não é criado', async (t) => {

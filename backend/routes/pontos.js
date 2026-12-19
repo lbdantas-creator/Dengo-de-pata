@@ -84,6 +84,7 @@ function criarRotasPontos({ pool, exigirAutenticacao }) {
                     ON veterinarians.id = appointments.veterinario_id
                  LEFT JOIN services
                     ON services.nome = appointments.servico
+                   AND services.excluido_em IS NULL
                  WHERE appointments.customer_id = $1
                    AND appointments.status = ANY($2::text[])
                  ORDER BY appointments.data_hora ASC,

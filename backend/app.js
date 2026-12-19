@@ -48,6 +48,12 @@ const {
     criarRotasWhatsappWebhook,
     criarRotasWhatsappPublico
 } = require('./routes/whatsapp');
+const {
+    criarRotasLoja,
+    criarRotasAdminLoja
+} = require('./routes/loja');
+const { criarRotasPerfil } = require('./routes/perfil');
+const { criarRotasCep } = require('./routes/cep');
 const { criarCotadorFrete } = require('./utils/frete-km');
 
 // buscarJson é injetável para os testes mockarem as APIs externas do
@@ -65,7 +71,12 @@ function criarApp({
     // global. Sem credenciais, nada é enviado de verdade e a
     // outbox registra nao_enviado_configuracao.
     whatsappEnv = process.env,
-    whatsappFetch = globalThis.fetch
+    whatsappFetch = globalThis.fetch,
+    // Frete nacional (Frenet/Correios) injetável nos testes;
+    // em produção valem o ambiente e o fetch global. Sem
+    // token/credenciais, a cotação é indisponível honesta.
+    correiosEnv = process.env,
+    correiosFetch = globalThis.fetch
 }) {
     // Cria a aplicação
     const app = express();
@@ -90,7 +101,10 @@ function criarApp({
     // data URL e cadastro/edição de serviço na Central aceita a foto
     // do serviço do mesmo jeito (ambas validadas e limitadas na
     // rota), então só /api/pets e /api/admin/servicos têm teto
-    // maior; o resto da API continua em 10kb.
+    // maior. O mesmo vale para a foto do funcionário
+    // (/api/admin/equipe e /api/admin/funcionarios) e a logo da
+    // loja (/api/admin/loja, migração 017); o resto da API
+    // continua em 10kb.
     // Webhook do WhatsApp antes do parser JSON: a assinatura da
     // Meta é conferida sobre o corpo bruto, byte a byte.
     app.use(
@@ -106,7 +120,13 @@ function criarApp({
     const rotaComFoto = caminho =>
         caminho === '/api/pets' || caminho.startsWith('/api/pets/') ||
         caminho === '/api/admin/servicos' ||
-        caminho.startsWith('/api/admin/servicos/');
+        caminho.startsWith('/api/admin/servicos/') ||
+        caminho === '/api/admin/equipe' ||
+        caminho.startsWith('/api/admin/equipe/') ||
+        caminho === '/api/admin/funcionarios' ||
+        caminho.startsWith('/api/admin/funcionarios/') ||
+        caminho === '/api/admin/loja' ||
+        caminho.startsWith('/api/admin/loja/');
     const rotaComArquivo = caminho =>
         /^\/api\/veterinario\/pacientes\/\d+\/arquivos$/
             .test(caminho);
@@ -225,12 +245,27 @@ function criarApp({
     // cache de distâncias por CEP.
     const cotarFrete = criarCotadorFrete({ buscarJson });
     app.use('/api/pedidos', criarRotasPedidos({
-        pool, exigirAutenticacao, cotarFrete
+        pool, exigirAutenticacao, cotarFrete, buscarJson,
+        correiosEnv, correiosFetch
     }));
-    app.use('/api/entregas', criarRotasEntregas({ pool, cotarFrete }));
+    app.use('/api/entregas', criarRotasEntregas({
+        pool, cotarFrete, buscarJson, correiosEnv, correiosFetch
+    }));
+
+    // Consulta pública de CEP (existência, cidade e UF reais)
+    app.use('/api/cep', criarRotasCep({ buscarJson }));
 
     // Serviços com preços por porte (vitrine pública)
     app.use('/api/servicos', criarRotasServicos({ pool }));
+
+    // Identidade pública da loja (nome, WhatsApp e logo que a
+    // dona edita na Central; migração 017)
+    app.use('/api/loja', criarRotasLoja({ pool }));
+
+    // Perfil da própria conta (corrigir o próprio nome)
+    app.use('/api/perfil', criarRotasPerfil({
+        pool, exigirAutenticacao
+    }));
 
     // Veterinários ativos (vitrine pública, para o cliente escolher
     // quem atende a consulta e ver o valor de cada um)
@@ -244,7 +279,9 @@ function criarApp({
     );
     app.use(
         '/api/admin/entregas',
-        criarRotasAdminEntregas({ pool, exigirAutenticacao })
+        criarRotasAdminEntregas({
+            pool, exigirAutenticacao, buscarJson, correiosEnv
+        })
     );
     app.use(
         '/api/admin/servicos',
@@ -253,6 +290,10 @@ function criarApp({
     app.use(
         '/api/admin/veterinarios',
         criarRotasAdminVeterinarios({ pool, exigirAutenticacao })
+    );
+    app.use(
+        '/api/admin/loja',
+        criarRotasAdminLoja({ pool, exigirAutenticacao })
     );
     app.use(
         '/api/admin',

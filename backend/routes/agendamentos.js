@@ -31,7 +31,11 @@
 // Serviço novo cadastrado pela dona na Central também é agendável:
 // além da lista canônica de utils/agendamento.js, qualquer serviço
 // ATIVO da tabela services é aceito pelo nome exato. Serviço
-// desativado ou inexistente continua recusado.
+// inativado ou excluído (migração 017) é recusado — inclusive os
+// iniciais do seed (Banho, Tosa...): a tabela services manda, a
+// lista canônica só resolve o nome/alias. O agendamento guarda o
+// nome, o valor e o vínculo servico_id, para o histórico não
+// depender do cadastro atual do serviço.
 
 const express = require('express');
 const { rateLimit } = require('express-rate-limit');
@@ -80,6 +84,7 @@ const COLUNAS_AGENDAMENTO = `
     appointments.id,
     appointments.pet_id,
     appointments.servico,
+    appointments.servico_id,
     appointments.data_hora,
     appointments.status,
     appointments.observacoes,
@@ -99,21 +104,43 @@ const COLUNAS_AGENDAMENTO = `
 // utils/agendamento.js, depois de normalizar o alias antigo).
 const SERVICO_CONSULTA = 'Consulta veterinária';
 
-// Resolve o nome enviado para o nome gravado no agendamento: lista
-// canônica (com alias) ou serviço ativo cadastrado pela dona.
-// Devolve null para nome inválido, inexistente ou desativado.
+// Resolve o nome enviado para o serviço agendável: lista
+// canônica (com alias) ou serviço cadastrado pela dona, sempre
+// conferindo a tabela services. Devolve { nome, servicoId } ou
+// null para nome inválido, inexistente, inativado ou excluído.
+// Serviço canônico sem linha na tabela (banco sem seed) agenda
+// com servicoId null, como antes da migração 017; com linha
+// inativa/excluída, recusa — é assim que inativar/excluir um
+// serviço inicial (Banho, Tosa...) fecha o agendamento.
 async function resolverServico(pool, nomeBruto) {
     const canonico = normalizarServico(nomeBruto);
-    if (canonico) return canonico;
-    if (typeof nomeBruto !== 'string') return null;
-    const nome = nomeBruto.trim();
+    const nome = canonico ||
+        (typeof nomeBruto === 'string' ? nomeBruto.trim() : '');
+
     if (!nome || nome.length > 80) return null;
+
     const resultado = await pool.query(
-        `SELECT nome FROM services
-         WHERE nome = $1 AND ativo = TRUE`,
+        `SELECT id, nome, ativo, excluido_em FROM services
+         WHERE nome = $1
+         ORDER BY (excluido_em IS NULL) DESC, id DESC`,
         [nome]
     );
-    return resultado.rows.length ? resultado.rows[0].nome : null;
+
+    const vigente = resultado.rows.find(
+        linha => !linha.excluido_em
+    );
+
+    if (vigente) {
+        return vigente.ativo
+            ? { nome: vigente.nome, servicoId: vigente.id }
+            : null;
+    }
+
+    // Só existe excluído (ou nada): excluído nunca agenda, nem
+    // pelo nome canônico. Sem linha nenhuma, só o canônico.
+    if (resultado.rows.length > 0 || !canonico) return null;
+
+    return { nome: canonico, servicoId: null };
 }
 
 // Preços da tabela para a foto do valor do agendamento
@@ -126,7 +153,7 @@ async function buscarPrecosServico(pool, nome) {
             `SELECT preco_pequeno_centavos, preco_medio_centavos,
                     preco_grande_centavos, preco_fixo_centavos
              FROM services
-             WHERE nome = $1`,
+             WHERE nome = $1 AND excluido_em IS NULL`,
             [nome]
         );
         return resultado.rows[0] || null;
@@ -174,7 +201,10 @@ function criarRotasAgendamentos({
         async (req, res) => {
             let servico;
             try {
-                servico = await resolverServico(pool, req.query.servico);
+                const resolvido = await resolverServico(
+                    pool, req.query.servico
+                );
+                servico = resolvido ? resolvido.nome : null;
             } catch (erro) {
                 console.error(
                     'Erro ao consultar disponibilidade:', erro.message
@@ -393,7 +423,10 @@ function criarRotasAgendamentos({
         }
 
         try {
-            const servico = await resolverServico(pool, req.body.servico);
+            const resolvido = await resolverServico(
+                pool, req.body.servico
+            );
+            const servico = resolvido ? resolvido.nome : null;
 
             if (!servico) {
                 return res.status(400).json({
@@ -627,10 +660,11 @@ function criarRotasAgendamentos({
                      valor_consulta_centavos, modalidade_consulta,
                      valor_servico_centavos,
                      lembretes_whatsapp_consentidos,
-                     lembretes_whatsapp_consentimento_em)
+                     lembretes_whatsapp_consentimento_em, servico_id)
                  VALUES ($1, $2, $3, $4, 'aguardando_confirmacao', $5,
-                         $6, $7, $8, $9, $10, $11)
-                 RETURNING id, pet_id, servico, data_hora, status,
+                         $6, $7, $8, $9, $10, $11, $12)
+                 RETURNING id, pet_id, servico, servico_id, data_hora,
+                           status,
                            observacoes, veterinario_id,
                            valor_consulta_centavos,
                            valor_servico_centavos,
@@ -656,7 +690,8 @@ function criarRotasAgendamentos({
                     modalidadeConsulta,
                     valorServicoCentavos,
                     lembretesConsentidos,
-                    lembretesConsentidos ? new Date() : null
+                    lembretesConsentidos ? new Date() : null,
+                    resolvido.servicoId
                 ]
             );
 

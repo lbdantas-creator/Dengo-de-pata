@@ -13,17 +13,14 @@
 // loja, retirada e WhatsApp. O funcionário consulta, mas não altera.
 
 const { normalizarConfigFrete } = require('./frete-km');
+const { limparCep } = require('./cep');
 
-// Normaliza um CEP para os 8 dígitos, ou devolve null se não for um CEP
-// válido. Aceita com ou sem hífen ("40210-000" ou "40210000").
+// Normaliza um CEP para os 8 dígitos (forma guardada no banco
+// e devolvida na API), ou null se o formato não fecha. Aceita
+// com ou sem hífen. Existência/cidade/UF são outra etapa:
+// utils/cep.js (consultarCep).
 function cepValido(valor) {
-    if (typeof valor !== 'string' && typeof valor !== 'number') {
-        return null;
-    }
-
-    const digitos = String(valor).replace(/\D/g, '');
-
-    return digitos.length === 8 ? digitos : null;
+    return limparCep(valor);
 }
 
 // Normaliza o prefixo de uma área de entrega (legado): de 1 a 8

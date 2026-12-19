@@ -244,6 +244,367 @@ class PoolFake {
             return { rows: [] };
         }
 
+
+        // ---------- serviços/identidade/equipe/clientes (017) ----------
+        // Consultas novas têm marcadores próprios e são tratadas
+        // antes dos ramos genéricos antigos.
+
+        // Identidade da loja: leitura e gravação em store_settings
+        // (preserva retirada/frete já gravados, e vice-versa).
+        if (consulta.includes('nome_loja') &&
+            consulta.includes('store_settings')) {
+            if (consulta.startsWith('INSERT INTO store_settings')) {
+                const [nome_loja, whatsapp_loja, logo_url] = params;
+                this.configuracaoLoja = {
+                    ...(this.configuracaoLoja || {}),
+                    nome_loja,
+                    whatsapp_loja,
+                    logo_url
+                };
+                return { rows: [] };
+            }
+            return {
+                rows: this.configuracaoLoja
+                    ? [{
+                        nome_loja:
+                            this.configuracaoLoja.nome_loja ?? null,
+                        whatsapp_loja:
+                            this.configuracaoLoja.whatsapp_loja ??
+                            null,
+                        logo_url:
+                            this.configuracaoLoja.logo_url ?? null
+                    }]
+                    : []
+            };
+        }
+
+        // Alvo da equipe (editar/status/excluir).
+        if (consulta.startsWith(
+            'SELECT id, role, anonimizado_em FROM customers')) {
+            const [id] = params;
+            const conta = this.clientes.find(
+                item => mesmoId(item.id, id)
+            );
+            return {
+                rows: conta
+                    ? [{
+                        id: conta.id,
+                        role: conta.role || 'cliente',
+                        anonimizado_em: conta.anonimizado_em ?? null
+                    }]
+                    : []
+            };
+        }
+
+        // Equipe: lista e contagem (sem excluídos/anonimizados).
+        if (consulta.includes("role = 'funcionario'") &&
+            consulta.includes('anonimizado_em IS NULL') &&
+            consulta.startsWith('SELECT')) {
+            const [inicio, fim] = params;
+            const filtrados = this.clientes.filter(cliente =>
+                cliente.role === 'funcionario' &&
+                !cliente.anonimizado_em &&
+                this.noPeriodo(
+                    cliente.created_at || new Date(), inicio, fim));
+
+            if (consulta.includes('COUNT')) {
+                return { rows: [{ total: filtrados.length }] };
+            }
+
+            const rows = this.aplicarLimite(
+                [...filtrados].sort((a, b) =>
+                    a.full_name.localeCompare(b.full_name)),
+                consulta, params
+            ).map(cliente => ({ ...cliente }));
+            return { rows };
+        }
+
+        // Equipe: criar funcionário (colunas dinâmicas).
+        if (consulta.startsWith('INSERT INTO customers') &&
+            consulta.includes("'funcionario', NOW()")) {
+            const casamento = consulta.match(
+                /\(([^)]+)\) VALUES \(([^)]+)\)/
+            );
+            const colunas = casamento[1].split(', ')
+                .map(coluna => coluna.trim());
+            const valores = casamento[2].split(', ')
+                .map(valor => valor.trim());
+            const conta = {
+                id: this.novoId('clientes'),
+                cpf: null,
+                cpf_hash: null,
+                cpf_ultimos_digitos: null,
+                role: 'funcionario',
+                ativo: true,
+                anonimizado_em: null,
+                email_verificado_em: new Date(),
+                created_at: new Date()
+            };
+            colunas.forEach((coluna, indice) => {
+                const parametro = valores[indice].match(/^\$(\d+)/);
+                if (parametro) {
+                    conta[coluna] =
+                        params[Number(parametro[1]) - 1] ?? null;
+                }
+            });
+
+            if (this.clientes.some(
+                cliente => cliente.email === conta.email)) {
+                throw this.erroDuplicado('customers_email_unique');
+            }
+            if (conta.cpf && this.clientes.some(
+                cliente => cliente.cpf === conta.cpf)) {
+                throw this.erroDuplicado('customers_cpf_unique');
+            }
+            if (conta.cpf_hash && this.clientes.some(
+                cliente => cliente.cpf_hash === conta.cpf_hash)) {
+                throw this.erroDuplicado(
+                    'customers_cpf_hash_unique'
+                );
+            }
+
+            this.clientes.push(conta);
+            return { rows: [{ ...conta }] };
+        }
+
+        // Equipe: excluir funcionário (anonimização).
+        if (consulta.startsWith('UPDATE customers') &&
+            consulta.includes("'Funcionário excluído'")) {
+            const [id, email, password_hash] = params;
+            const conta = this.clientes.find(item =>
+                mesmoId(item.id, id) &&
+                item.role === 'funcionario' &&
+                !item.anonimizado_em
+            );
+            if (!conta) {
+                return { rows: [] };
+            }
+            Object.assign(conta, {
+                full_name: 'Funcionário excluído',
+                email,
+                whatsapp: '',
+                cpf: null,
+                cpf_hash: null,
+                cpf_ultimos_digitos: null,
+                password_hash,
+                foto_url: null,
+                cargo: null,
+                data_nascimento: null,
+                data_inicio: null,
+                endereco_cep: null,
+                endereco_rua: null,
+                endereco_numero: null,
+                endereco_complemento: null,
+                endereco_bairro: null,
+                endereco_cidade: null,
+                endereco_uf: null,
+                contato_emergencia_nome: null,
+                contato_emergencia_telefone: null,
+                observacoes_internas: null,
+                ativo: false,
+                ofertas_email: false,
+                ofertas_whatsapp: false,
+                email_verificado_em: null,
+                anonimizado_em: new Date()
+            });
+            return { rows: [{ id: conta.id }] };
+        }
+
+        // Equipe: editar funcionário (colunas dinâmicas, com
+        // unicidade de e-mail/CPF como no PostgreSQL).
+        if (consulta.startsWith('UPDATE customers') &&
+            consulta.includes("role = 'funcionario'") &&
+            consulta.includes('foto_url')) {
+            const [id] = params;
+            const conta = this.clientes.find(item =>
+                mesmoId(item.id, id) &&
+                item.role === 'funcionario' &&
+                !item.anonimizado_em
+            );
+            if (!conta) {
+                return { rows: [] };
+            }
+            const copia = { ...conta };
+            this.aplicarUpdate(copia, consulta, params, 2);
+
+            const outro = this.clientes.filter(
+                item => !mesmoId(item.id, id)
+            );
+            if (outro.some(item => item.email === copia.email)) {
+                throw this.erroDuplicado('customers_email_unique');
+            }
+            if (copia.cpf && outro.some(
+                item => item.cpf === copia.cpf)) {
+                throw this.erroDuplicado('customers_cpf_unique');
+            }
+            if (copia.cpf_hash && outro.some(
+                item => item.cpf_hash === copia.cpf_hash)) {
+                throw this.erroDuplicado(
+                    'customers_cpf_hash_unique'
+                );
+            }
+
+            Object.assign(conta, copia);
+            return { rows: [{ ...conta }] };
+        }
+
+        // Nome da própria conta / correção pela dona.
+        if (consulta.startsWith('UPDATE customers') &&
+            consulta.includes('SET full_name = $2')) {
+            const [id, full_name] = params;
+            const conta = this.clientes.find(item =>
+                mesmoId(item.id, id) &&
+                !item.anonimizado_em &&
+                (!consulta.includes("role = 'cliente'") ||
+                    (item.role || 'cliente') === 'cliente')
+            );
+            if (!conta) {
+                return { rows: [] };
+            }
+            conta.full_name = full_name;
+            return {
+                rows: [{
+                    id: conta.id,
+                    full_name: conta.full_name,
+                    role: conta.role || 'cliente'
+                }]
+            };
+        }
+
+        // Clientes: contadores do resumo (total/ativos/inativos).
+        if (consulta.includes('AS total_ativos')) {
+            const clientes = this.clientes.filter(cliente =>
+                (cliente.role || 'cliente') === 'cliente' &&
+                !cliente.anonimizado_em
+            );
+            return {
+                rows: [{
+                    total: clientes.length,
+                    total_ativos: clientes.filter(
+                        cliente => cliente.ativo !== false
+                    ).length,
+                    total_inativos: clientes.filter(
+                        cliente => cliente.ativo === false
+                    ).length
+                }]
+            };
+        }
+
+        // Clientes: pontos pendentes de compras da página.
+        if (consulta.startsWith(
+            'SELECT customer_id, total_centavos FROM orders')) {
+            const [ids, statusPendentes] = params;
+            return {
+                rows: this.pedidos
+                    .filter(pedido =>
+                        ids.some(id =>
+                            mesmoId(id, pedido.customer_id)) &&
+                        statusPendentes.includes(pedido.status))
+                    .map(pedido => ({
+                        customer_id: pedido.customer_id,
+                        total_centavos: pedido.total_centavos
+                    }))
+            };
+        }
+
+        // Clientes: nomes dos pets ativos da página.
+        if (consulta.startsWith(
+            'SELECT customer_id, nome FROM pets')) {
+            const [ids] = params;
+            return {
+                rows: this.pets
+                    .filter(pet =>
+                        ids.some(id =>
+                            mesmoId(id, pet.customer_id)) &&
+                        pet.ativo)
+                    .sort((a, b) => a.nome.localeCompare(b.nome))
+                    .map(pet => ({
+                        customer_id: pet.customer_id,
+                        nome: pet.nome
+                    }))
+            };
+        }
+
+
+
+        // Frete nacional: configuração em store_settings.
+        if (consulta.includes('correios_ativo') &&
+            consulta.includes('store_settings')) {
+            if (consulta.startsWith('INSERT INTO store_settings')) {
+                const [correios_ativo, correios_cep_origem,
+                    correios_dias_preparo,
+                    correios_taxa_embalagem_centavos,
+                    provedor_frete_nacional] = params;
+                this.configuracaoLoja = {
+                    ...(this.configuracaoLoja || {}),
+                    correios_ativo,
+                    correios_cep_origem,
+                    correios_dias_preparo,
+                    correios_taxa_embalagem_centavos,
+                    provedor_frete_nacional
+                };
+                return { rows: [] };
+            }
+            return {
+                rows: this.configuracaoLoja
+                    ? [{
+                        correios_ativo:
+                            this.configuracaoLoja.correios_ativo ??
+                            null,
+                        correios_cep_origem:
+                            this.configuracaoLoja
+                                .correios_cep_origem ?? null,
+                        correios_dias_preparo:
+                            this.configuracaoLoja
+                                .correios_dias_preparo ?? null,
+                        correios_taxa_embalagem_centavos:
+                            this.configuracaoLoja
+                                .correios_taxa_embalagem_centavos ??
+                            null,
+                        provedor_frete_nacional:
+                            this.configuracaoLoja
+                                .provedor_frete_nacional ?? null
+                    }]
+                    : []
+            };
+        }
+
+        // Rastreio do pedido nacional (equipe).
+        if (consulta.startsWith('SELECT id, metodo_envio')) {
+            const [id] = params;
+            const pedido = this.pedidos.find(
+                item => mesmoId(item.id, id)
+            );
+            return {
+                rows: pedido
+                    ? [{
+                        id: pedido.id,
+                        metodo_envio: pedido.metodo_envio ?? null,
+                        transportadora:
+                            pedido.transportadora ?? null,
+                        codigo_rastreio:
+                            pedido.codigo_rastreio ?? null,
+                        status_envio: pedido.status_envio ?? null
+                    }]
+                    : []
+            };
+        }
+
+        if (consulta.startsWith('UPDATE orders') &&
+            consulta.includes('codigo_rastreio = $2')) {
+            const [id, codigo_rastreio, status_envio] = params;
+            const pedido = this.pedidos.find(
+                item => mesmoId(item.id, id)
+            );
+            if (!pedido) {
+                return { rows: [] };
+            }
+            pedido.codigo_rastreio = codigo_rastreio;
+            pedido.status_envio = status_envio;
+            pedido.updated_at = new Date();
+            return { rows: [{ ...pedido }] };
+        }
+
         // ---------- veterinário + WhatsApp (migração 016) ----------
         // Consultas novas têm marcadores próprios (aliases) e são
         // tratadas antes dos ramos genéricos antigos, que casariam
@@ -2095,7 +2456,8 @@ class PoolFake {
                 const pet = this.pets.find(
                     p => mesmoId(p.id, item.pet_id));
                 const servico = this.servicos.find(
-                    sv => sv.nome === item.servico);
+                    sv => sv.nome === item.servico &&
+                        !sv.excluido_em);
                 const veterinario = this.veterinarios.find(
                     v => mesmoId(v.id, item.veterinario_id));
                 return {
@@ -2124,6 +2486,17 @@ class PoolFake {
                         : null
                 };
             };
+
+            if (consulta.includes('appointments.customer_id = ANY')) {
+                const [ids, statusPendentes] = params;
+                const rows = this.agendamentos
+                    .filter(item =>
+                        ids.some(id =>
+                            mesmoId(id, item.customer_id)) &&
+                        statusPendentes.includes(item.status))
+                    .map(montarLinha);
+                return { rows };
+            }
 
             if (consulta.includes('appointments.customer_id = $1')) {
                 const [customer_id, statusPendentes] = params;
@@ -2187,7 +2560,8 @@ class PoolFake {
                 veterinario_id, valor_consulta_centavos,
                 modalidade_consulta, valor_servico_centavos,
                 lembretes_whatsapp_consentidos,
-                lembretes_whatsapp_consentimento_em] = params;
+                lembretes_whatsapp_consentimento_em,
+                servico_id] = params;
 
             // Índices únicos parciais: com veterinário, único por
             // veterinário+horário; sem, por serviço+horário.
@@ -2214,6 +2588,7 @@ class PoolFake {
                 customer_id,
                 pet_id,
                 servico,
+                servico_id: servico_id ?? null,
                 data_hora,
                 status: 'aguardando_confirmacao',
                 observacoes,
@@ -2418,7 +2793,8 @@ class PoolFake {
         // ---------- produtos ----------
         if (consulta.startsWith('INSERT INTO products')) {
             const [nome, marca, categoria, para, tamanho_volume, descricao,
-                preco_centavos, imagem_url, disponivel, estoque, publicado] =
+                preco_centavos, imagem_url, disponivel, estoque, publicado,
+                peso_g, altura_cm, largura_cm, comprimento_cm] =
                 params;
 
             const produto = {
@@ -2434,6 +2810,10 @@ class PoolFake {
                 disponivel,
                 estoque,
                 publicado,
+                peso_g: peso_g ?? null,
+                altura_cm: altura_cm ?? null,
+                largura_cm: largura_cm ?? null,
+                comprimento_cm: comprimento_cm ?? null,
                 created_at: new Date(),
                 updated_at: new Date()
             };
@@ -2611,7 +2991,8 @@ class PoolFake {
         }
 
         if (consulta.includes('FROM pontos_movimentos') &&
-            consulta.includes('COALESCE(SUM(pontos)')) {
+            consulta.includes('COALESCE(SUM(pontos)') &&
+            !consulta.includes('total_pets')) {
             const [customer_id] = params;
             const saldo = this.pontosMovimentos
                 .filter(movimento =>
@@ -2652,50 +3033,63 @@ class PoolFake {
 
         // ---------- pedidos ----------
         if (consulta.startsWith('INSERT INTO orders')) {
-            const [customer_id, recebimento, pagamento, subtotal_centavos,
-                frete_centavos, total_centavos, endereco_cep, endereco_rua,
-                endereco_numero, endereco_complemento, endereco_bairro,
-                endereco_cidade, observacoes, distancia_entrega_km,
-                chave_idempotencia] =
-                params;
+            const casamento = consulta.match(
+                /\(([^)]+)\) VALUES \(([^)]+)\)/
+            );
+            const colunas = casamento[1].split(', ')
+                .map(coluna => coluna.trim());
+            const valores = casamento[2].split(', ')
+                .map(valor => valor.trim());
+            const pedido = {
+                id: this.novoId('pedidos'),
+                status: 'aguardando_confirmacao',
+                estoque_baixado: false,
+                metodo_envio: null,
+                provedor_envio: null,
+                transportadora: null,
+                servico_envio: null,
+                frete_prazo_dias_uteis: null,
+                frete_data_prevista: null,
+                cep_origem_envio: null,
+                peso_envio_g: null,
+                altura_envio_cm: null,
+                largura_envio_cm: null,
+                comprimento_envio_cm: null,
+                codigo_rastreio: null,
+                status_envio: null,
+                endereco_destinatario: null,
+                endereco_uf: null,
+                endereco_referencia: null,
+                created_at: new Date(),
+                updated_at: new Date()
+            };
+            colunas.forEach((coluna, indice) => {
+                const parametro = valores[indice].match(/^\$(\d+)/);
+                if (parametro) {
+                    pedido[coluna] =
+                        params[Number(parametro[1]) - 1] ?? null;
+                }
+            });
+            // Como o pg de verdade: NUMERIC volta como string.
+            pedido.distancia_entrega_km =
+                pedido.distancia_entrega_km === null ||
+                pedido.distancia_entrega_km === undefined
+                    ? null
+                    : Number(pedido.distancia_entrega_km)
+                        .toFixed(2);
 
-            if (chave_idempotencia && this.pedidos.some(pedido =>
-                mesmoId(pedido.customer_id, customer_id) &&
-                pedido.chave_idempotencia === chave_idempotencia
-            )) {
+            if (pedido.chave_idempotencia &&
+                this.pedidos.some(item =>
+                    mesmoId(item.customer_id, pedido.customer_id) &&
+                    item.chave_idempotencia ===
+                        pedido.chave_idempotencia
+                )) {
                 throw this.erroDuplicado(
                     'orders_idempotencia_unique'
                 );
             }
 
-            const pedido = {
-                id: this.novoId('pedidos'),
-                customer_id,
-                status: 'aguardando_confirmacao',
-                recebimento,
-                pagamento,
-                subtotal_centavos,
-                frete_centavos,
-                // Como o pg de verdade: NUMERIC volta como string.
-                distancia_entrega_km: distancia_entrega_km === null ||
-                    distancia_entrega_km === undefined
-                    ? null
-                    : Number(distancia_entrega_km).toFixed(2),
-                total_centavos,
-                endereco_cep,
-                endereco_rua,
-                endereco_numero,
-                endereco_complemento,
-                endereco_bairro,
-                endereco_cidade,
-                observacoes,
-                estoque_baixado: false,
-                chave_idempotencia: chave_idempotencia ?? null,
-                created_at: new Date(),
-                updated_at: new Date()
-            };
             this.pedidos.push(pedido);
-
             return { rows: [{ ...pedido }] };
         }
 
@@ -3014,6 +3408,7 @@ class PoolFake {
                 frete_base_centavos, frete_por_km_centavos,
                 loja_latitude, loja_longitude] = params;
             this.configuracaoLoja = {
+                ...(this.configuracaoLoja || {}),
                 retirada_ativa,
                 retirada_orientacao,
                 whatsapp_loja,
@@ -3157,6 +3552,15 @@ class PoolFake {
         if (consulta.includes('FROM services') ||
             consulta.startsWith('INSERT INTO services') ||
             consulta.startsWith('UPDATE services')) {
+            const contarFuturos = servico => this.agendamentos.filter(
+                item =>
+                    ['aguardando_confirmacao', 'confirmado']
+                        .includes(item.status) &&
+                    new Date(item.data_hora) > new Date() &&
+                    (mesmoId(item.servico_id, servico.id) ||
+                        ((item.servico_id ?? null) === null &&
+                            item.servico === servico.nome))
+            ).length;
             const projetar = servico => ({
                 id: servico.id,
                 nome: servico.nome,
@@ -3174,7 +3578,16 @@ class PoolFake {
                 duracao_min: servico.duracao_min ?? null,
                 ativo: servico.ativo !== false,
                 ordem: servico.ordem ?? 0,
-                imagem_url: servico.imagem_url ?? null
+                imagem_url: servico.imagem_url ?? null,
+                ...(consulta.includes('ativo, excluido_em FROM services')
+                    ? { excluido_em: servico.excluido_em ?? null }
+                    : {}),
+                ...(consulta.includes('AS agendamentos_futuros')
+                    ? {
+                        agendamentos_futuros:
+                            contarFuturos(servico)
+                    }
+                    : {})
             });
             const ordenados = lista => [...lista]
                 .sort((a, b) =>
@@ -3189,8 +3602,11 @@ class PoolFake {
                     a_partir_de, duracao_min, ativo, ordem,
                     imagem_url] = params;
 
-                if (this.servicos.some(item => item.nome === nome)) {
-                    throw this.erroDuplicado('services_nome_unique');
+                if (this.servicos.some(item =>
+                    item.nome === nome && !item.excluido_em)) {
+                    throw this.erroDuplicado(
+                        'services_nome_nao_excluido_unique'
+                    );
                 }
 
                 const servico = {
@@ -3206,9 +3622,12 @@ class PoolFake {
                     a_partir_de,
                     duracao_min,
                     ativo,
-                    ordem: ordem ?? (this.servicos.reduce(
-                        (maior, item) => Math.max(maior, item.ordem ?? 0),
-                        0) + 1),
+                    ordem: ordem ?? (this.servicos
+                        .filter(item => !item.excluido_em)
+                        .reduce(
+                            (maior, item) =>
+                                Math.max(maior, item.ordem ?? 0),
+                            0) + 1),
                     imagem_url: imagem_url ?? null,
                     created_at: new Date(),
                     updated_at: new Date()
@@ -3222,21 +3641,43 @@ class PoolFake {
                 const [id] = params;
                 const servico = this.servicos.find(item => mesmoId(item.id, id));
 
-                if (!servico) {
+                if (!servico ||
+                    (consulta.includes('excluido_em IS NULL') &&
+                        servico.excluido_em)) {
                     return { rows: [] };
                 }
 
                 const copia = { ...servico };
                 this.aplicarUpdate(copia, consulta, params, 2);
+                if (consulta.includes('excluido_em = NOW()')) {
+                    copia.excluido_em = new Date();
+                    copia.ativo = false;
+                }
 
                 if (this.servicos.some(outro =>
-                    !mesmoId(outro.id, id) && outro.nome === copia.nome
+                    !mesmoId(outro.id, id) &&
+                    outro.nome === copia.nome &&
+                    !outro.excluido_em && !copia.excluido_em
                 )) {
-                    throw this.erroDuplicado('services_nome_unique');
+                    throw this.erroDuplicado(
+                        'services_nome_nao_excluido_unique'
+                    );
                 }
 
                 Object.assign(servico, copia);
                 return { rows: [projetar(servico)] };
+            }
+
+            // Um serviço pelo id (status/exclusão, com futuros).
+            if (consulta.includes('WHERE id = $1')) {
+                const [id] = params;
+                const servico = this.servicos.find(
+                    item => mesmoId(item.id, id) &&
+                        !item.excluido_em
+                );
+                return {
+                    rows: servico ? [projetar(servico)] : []
+                };
             }
 
             // Agendamento: serviço pelo nome exato (ativo, para
@@ -3244,31 +3685,38 @@ class PoolFake {
             // valor — essa consulta não filtra ativo).
             if (consulta.includes('WHERE nome = $1')) {
                 const [nomeBuscado] = params;
-                const exigeAtivo =
-                    consulta.includes('ativo = TRUE');
+                const soVigente = consulta.includes(
+                    'WHERE nome = $1 AND excluido_em IS NULL'
+                );
                 return {
                     rows: this.servicos
                         .filter(servico =>
                             servico.nome === nomeBuscado &&
-                            (!exigeAtivo ||
-                                servico.ativo !== false))
+                            (!soVigente || !servico.excluido_em))
                         .map(projetar)
                 };
             }
 
-            // Vitrine pública: só ativos.
+            // Vitrine pública: só ativos não excluídos.
             if (consulta.includes('WHERE ativo = TRUE')) {
                 return {
                     rows: ordenados(
                         this.servicos.filter(
-                            servico => servico.ativo !== false
+                            servico => servico.ativo !== false &&
+                                !servico.excluido_em
                         )
                     )
                 };
             }
 
-            // Equipe: todos, na mesma ordem.
-            return { rows: ordenados(this.servicos) };
+            // Equipe: todos os não excluídos, na mesma ordem.
+            return {
+                rows: ordenados(
+                    this.servicos.filter(
+                        servico => !servico.excluido_em
+                    )
+                )
+            };
         }
 
         // ---------- administração ----------
@@ -3341,10 +3789,14 @@ class PoolFake {
             consulta.includes('FROM customers') &&
             consulta.includes("role = 'cliente'") &&
             consulta.includes('anonimizado_em IS NULL')) {
-            const [inicio, fim] = params;
+            const [inicio, fim, plano, situacao] = params;
             const total = this.clientes.filter(cliente =>
                 (cliente.role || 'cliente') === 'cliente' &&
                 !cliente.anonimizado_em &&
+                (!plano || plano === 'gratuito') &&
+                (!situacao ||
+                    (situacao === 'ativo') ===
+                        (cliente.ativo !== false)) &&
                 this.noPeriodo(
                     cliente.created_at || new Date(), inicio, fim)
             ).length;
@@ -3352,12 +3804,16 @@ class PoolFake {
         }
 
         if (consulta.includes('total_pets')) {
-            const [inicio, fim] = params;
+            const [inicio, fim, plano, situacao] = params;
             const rows = this.aplicarLimite(
                 this.clientes
                     .filter(cliente =>
                         (cliente.role || 'cliente') === 'cliente' &&
                         !cliente.anonimizado_em &&
+                        (!plano || plano === 'gratuito') &&
+                        (!situacao ||
+                            (situacao === 'ativo') ===
+                                (cliente.ativo !== false)) &&
                         this.noPeriodo(
                             cliente.created_at || new Date(),
                             inicio, fim))
@@ -3378,7 +3834,17 @@ class PoolFake {
                     created_at: cliente.created_at || new Date(),
                     total_pets: this.pets.filter(pet =>
                         mesmoId(pet.customer_id, cliente.id) && pet.ativo
-                    ).length
+                    ).length,
+                    pontos_creditados: this.pontosMovimentos
+                        .filter(movimento =>
+                            mesmoId(
+                                movimento.customer_id, cliente.id
+                            ))
+                        .reduce(
+                            (soma, movimento) =>
+                                soma + Number(movimento.pontos || 0),
+                            0
+                        )
                 }));
             return { rows };
         }

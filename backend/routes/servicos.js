@@ -4,7 +4,15 @@
 // - a vitrine pública (GET /api/servicos) mostra só os serviços
 //   ativos, na ordem de exibição (ordem, depois id);
 // - a equipe (dono e funcionário) vê todos, inclusive os inativos,
-//   em GET /api/admin/servicos;
+//   em GET /api/admin/servicos, com agendamentos_futuros (quantos
+//   agendamentos futuros ativos o serviço ainda tem);
+// - só a dona inativa/reativa (PATCH /api/admin/servicos/:id/status)
+//   e exclui (DELETE /api/admin/servicos/:id, migração 017): a
+//   exclusão é lógica (excluido_em), some de todas as listas e do
+//   agendamento, preserva o histórico (o agendamento guarda o nome
+//   e o valor) e libera o nome para um serviço novo. Com
+//   agendamento futuro ativo, excluir responde 409 com a contagem;
+//   inativar mantém os futuros e devolve a contagem para o aviso.
 // - serviço é do dono: só ele cria e altera (POST/PATCH
 //   /api/admin/servicos). Funcionário recebe 403 e quem não está
 //   logado, 401 — esconder o botão no front não protege nada.
@@ -47,6 +55,20 @@ const COLUNAS_SERVICO = `
     preco_grande_centavos, preco_fixo_centavos, a_partir_de,
     duracao_min, ativo, ordem, imagem_url
 `;
+
+// Agendamentos futuros ativos de um serviço: aguardando
+// confirmação ou confirmados, ainda por acontecer. Casa pelo
+// vínculo servico_id (migração 017) e, nos agendamentos antigos
+// sem vínculo, pelo nome guardado. Concluído/cancelado não conta.
+const CONTAGEM_FUTUROS = `(
+    SELECT COUNT(*)::int FROM appointments
+    WHERE appointments.status IN
+            ('aguardando_confirmacao', 'confirmado')
+      AND appointments.data_hora > NOW()
+      AND (appointments.servico_id = services.id
+           OR (appointments.servico_id IS NULL
+               AND appointments.servico = services.nome))
+) AS agendamentos_futuros`;
 
 const ESPECIES_SERVICO = ['caes', 'gatos', 'caes_e_gatos'];
 const COBRADO_POR_SERVICO = ['atendimento', 'diaria', 'sessao'];
@@ -238,7 +260,7 @@ function criarRotasServicos({ pool }) {
             const resultado = await pool.query(
                 `SELECT ${COLUNAS_SERVICO}
                  FROM services
-                 WHERE ativo = TRUE
+                 WHERE ativo = TRUE AND excluido_em IS NULL
                  ORDER BY (ordem = 0) ASC, ordem ASC, id ASC`
             );
 
@@ -276,7 +298,9 @@ function criarRotasAdminServicos({ pool, exigirAutenticacao }) {
     // único porque identifica o serviço no seed e no agendamento.
     function responderErroBanco(res, erroBanco, acao) {
         if (erroBanco.code === '23505' &&
-            erroBanco.constraint === 'services_nome_unique') {
+            (erroBanco.constraint === 'services_nome_unique' ||
+             erroBanco.constraint ===
+                 'services_nome_nao_excluido_unique')) {
             return res.status(409).json({
                 mensagem: 'Já existe um serviço com esse nome.'
             });
@@ -290,7 +314,8 @@ function criarRotasAdminServicos({ pool, exigirAutenticacao }) {
     }
 
     // LISTAR TODOS (equipe): inclusive os inativos, mesma ordem da
-    // vitrine.
+    // vitrine, com a contagem de agendamentos futuros ativos de
+    // cada um. Excluído (lógico) não aparece nem aqui.
     router.get(
         '/',
         exigirAutenticacao,
@@ -298,8 +323,10 @@ function criarRotasAdminServicos({ pool, exigirAutenticacao }) {
         async (req, res) => {
             try {
                 const resultado = await pool.query(
-                    `SELECT ${COLUNAS_SERVICO}
+                    `SELECT ${COLUNAS_SERVICO},
+                            ${CONTAGEM_FUTUROS}
                      FROM services
+                     WHERE excluido_em IS NULL
                      ORDER BY (ordem = 0) ASC, ordem ASC, id ASC`
                 );
 
@@ -358,7 +385,8 @@ function criarRotasAdminServicos({ pool, exigirAutenticacao }) {
                              $11,
                              COALESCE($12,
                                  (SELECT COALESCE(MAX(ordem), 0) + 1
-                                  FROM services)),
+                                  FROM services
+                                  WHERE excluido_em IS NULL)),
                              $13)
                      RETURNING ${COLUNAS_SERVICO}`,
                     [
@@ -450,7 +478,7 @@ function criarRotasAdminServicos({ pool, exigirAutenticacao }) {
                 const resultado = await pool.query(
                     `UPDATE services
                      SET ${atribuicoes}, updated_at = NOW()
-                     WHERE id = $1
+                     WHERE id = $1 AND excluido_em IS NULL
                      RETURNING ${COLUNAS_SERVICO}`,
                     [id, ...campos.map(campo => dados[campo])]
                 );
@@ -484,6 +512,184 @@ function criarRotasAdminServicos({ pool, exigirAutenticacao }) {
 
             } catch (erroBanco) {
                 return responderErroBanco(res, erroBanco, 'atualizar');
+            }
+        }
+    );
+
+    // Busca um serviço não excluído com a contagem de futuros.
+    async function buscarServicoComFuturos(id) {
+        const resultado = await pool.query(
+            `SELECT ${COLUNAS_SERVICO}, ${CONTAGEM_FUTUROS}
+             FROM services
+             WHERE id = $1 AND excluido_em IS NULL`,
+            [id]
+        );
+        return resultado.rows[0] || null;
+    }
+
+    // INATIVAR/REATIVAR SERVIÇO (só a dona). Inativo some da
+    // vitrine, do Universo, do Clube e do agendamento (o backend
+    // recusa agendar), mas os agendamentos futuros já marcados
+    // continuam valendo — a resposta traz agendamentos_futuros
+    // para a Central avisar quantos são. Reativar volta tudo.
+    // Serviço excluído não reativa por aqui (404).
+    router.patch(
+        '/:id/status',
+        verificarOrigem,
+        exigirAutenticacao,
+        somenteDono,
+        async (req, res) => {
+            const id = idValido(req.params.id);
+
+            if (!id || !corpoValido(req.body) ||
+                typeof req.body.ativo !== 'boolean') {
+                return res.status(id ? 400 : 404).json({
+                    mensagem: id
+                        ? 'Informe se o serviço fica ativo ' +
+                            '(true/false).'
+                        : 'Serviço não encontrado.'
+                });
+            }
+
+            try {
+                const resultado = await pool.query(
+                    `UPDATE services
+                     SET ativo = $2, updated_at = NOW()
+                     WHERE id = $1 AND excluido_em IS NULL
+                     RETURNING ${COLUNAS_SERVICO}`,
+                    [id, req.body.ativo]
+                );
+
+                if (resultado.rows.length === 0) {
+                    return res.status(404).json({
+                        mensagem: 'Serviço não encontrado.'
+                    });
+                }
+
+                const servico = await buscarServicoComFuturos(id);
+
+                await registrarAuditoria(pool, {
+                    ator: req.cliente,
+                    acao: req.body.ativo
+                        ? 'servico_reativado'
+                        : 'servico_desativado',
+                    entidade: 'servico',
+                    entidadeId: id,
+                    detalhes: {
+                        ativo: req.body.ativo,
+                        agendamentos_futuros:
+                            servico.agendamentos_futuros
+                    }
+                });
+
+                return res.status(200).json({
+                    mensagem: req.body.ativo
+                        ? 'Serviço reativado.'
+                        : 'Serviço inativado.',
+                    servico,
+                    agendamentos_futuros:
+                        servico.agendamentos_futuros
+                });
+
+            } catch (erro) {
+                console.error(
+                    'Erro ao alterar status do serviço:', erro.message
+                );
+
+                return res.status(500).json({
+                    mensagem: 'Não foi possível alterar o serviço.'
+                });
+            }
+        }
+    );
+
+    // EXCLUIR SERVIÇO (só a dona, exclusão lógica da migração
+    // 017): some da Central, da vitrine e do agendamento e não
+    // volta pela lista comum; o histórico fica (agendamento
+    // antigo mostra o nome e o valor guardados nele, pontos
+    // intactos) e o nome pode ser reutilizado num serviço novo.
+    // Com agendamento futuro ativo, não exclui: 409 com a
+    // contagem, para a dona remarcar/cancelar antes (ou só
+    // inativar, que mantém os futuros).
+    router.delete(
+        '/:id',
+        verificarOrigem,
+        exigirAutenticacao,
+        somenteDono,
+        async (req, res) => {
+            const id = idValido(req.params.id);
+
+            if (!id) {
+                return res.status(404).json({
+                    mensagem: 'Serviço não encontrado.'
+                });
+            }
+
+            try {
+                const servico = await buscarServicoComFuturos(id);
+
+                if (!servico) {
+                    return res.status(404).json({
+                        mensagem: 'Serviço não encontrado.'
+                    });
+                }
+
+                if (servico.agendamentos_futuros > 0) {
+                    const mensagem =
+                        'Este serviço ainda tem ' +
+                        `${servico.agendamentos_futuros} ` +
+                        'agendamento(s) futuro(s). Cancele ou ' +
+                        'remarque antes de excluir, ou inative o ' +
+                        'serviço para manter os agendamentos.';
+                    return res.status(409).json({
+                        mensagem,
+                        erro: mensagem,
+                        agendamentos_futuros:
+                            servico.agendamentos_futuros
+                    });
+                }
+
+                const resultado = await pool.query(
+                    `UPDATE services
+                     SET excluido_em = NOW(), ativo = FALSE,
+                         updated_at = NOW()
+                     WHERE id = $1 AND excluido_em IS NULL
+                     RETURNING id, nome`,
+                    [id]
+                );
+
+                if (resultado.rows.length === 0) {
+                    return res.status(404).json({
+                        mensagem: 'Serviço não encontrado.'
+                    });
+                }
+
+                await registrarAuditoria(pool, {
+                    ator: req.cliente,
+                    acao: 'servico_excluido',
+                    entidade: 'servico',
+                    entidadeId: id,
+                    detalhes: {}
+                });
+
+                return res.status(200).json({
+                    mensagem: 'Serviço excluído.',
+                    servico: {
+                        id: resultado.rows[0].id,
+                        nome: resultado.rows[0].nome,
+                        excluido: true
+                    },
+                    agendamentos_futuros: 0
+                });
+
+            } catch (erro) {
+                console.error(
+                    'Erro ao excluir serviço:', erro.message
+                );
+
+                return res.status(500).json({
+                    mensagem: 'Não foi possível excluir o serviço.'
+                });
             }
         }
     );
