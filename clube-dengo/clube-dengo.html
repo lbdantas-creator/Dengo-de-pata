@@ -943,6 +943,14 @@
 
                         </div>
 
+                        <label class="checkbox-label" for="consultationWhatsappReminders">
+                            <input
+                                type="checkbox"
+                                id="consultationWhatsappReminders"
+                            >
+                            Quero receber lembretes desta consulta no meu WhatsApp (24 horas e 1 hora antes), com opção de confirmar presença. Sem marcar, nenhum lembrete é enviado.
+                        </label>
+
                         <label class="checkbox-label">
                             <input
                                 type="checkbox"
@@ -972,6 +980,22 @@
                     <h2 id="myConsultationsTitle">Suas consultas</h2>
                     <div class="appointments-list" id="consultationAppointments">
                         <div class="empty-state"><p>Carregando suas consultas…</p></div>
+                    </div>
+                </section>
+
+                <section class="clinico-pet" aria-labelledby="clinicoPetTitle">
+                    <h2 id="clinicoPetTitle">Prontuário, receitas e exames do seu pet</h2>
+                    <p>Depois da consulta, o prontuário (sem as anotações internas do veterinário), a receita para imprimir ou baixar e os arquivos de exame aparecem aqui.</p>
+                    <form id="clinicoPetForm" class="clinico-pet-form">
+                        <label for="clinicoPetSelect">Pet
+                            <select id="clinicoPetSelect">
+                                <option value="">Carregando seus pets…</option>
+                            </select>
+                        </label>
+                        <button type="submit" class="primary-button" id="clinicoPetSubmit">Ver prontuário e receitas</button>
+                    </form>
+                    <div id="clinicoPetResultado" aria-live="polite">
+                        <div class="empty-state"><p>Escolha o pet para ver o prontuário, as receitas e os arquivos dele.</p></div>
                     </div>
                 </section>
 
@@ -2088,6 +2112,7 @@
 
     </div>
 
+    <div id="areaImpressaoClube" aria-hidden="true"></div>
 </body>
 
 </html>

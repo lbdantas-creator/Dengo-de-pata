@@ -378,7 +378,9 @@
             if (papel !== 'cliente') {
                 estadoIdentificacao = 'equipe';
                 caixa.replaceChildren(criar('p', null,
-                    'Você está na conta da equipe (' + papel + '). ' +
+                    'Você está numa conta de ' +
+                    (papel === 'veterinario' ? 'veterinário' : 'equipe') +
+                    ' (' + papel + '). ' +
                     'Para comprar, entre com uma conta de cliente.'));
                 botaoEntrar.textContent = 'Entrar com conta de cliente';
                 botaoEntrar.hidden = false;

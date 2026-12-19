@@ -3416,3 +3416,33 @@ textarea[aria-invalid="true"] {
         width: 100%;
     }
 }
+
+/* Consulta: presença, lembretes, teleconsulta e área clínica */
+.appointment-presence { color: var(--success, #465f4e); font-weight: 700; }
+.appointment-reminders { color: var(--brown-light, #75685d); font-size: .92rem; }
+.appointment-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.appointment-tele-link { text-decoration: none; }
+.appointment-confirm-presence {
+    min-height: 42px; padding: 9px 16px; border: 1px solid var(--border, #d8d2c5);
+    border-radius: 9px; background: transparent; color: var(--brown, #493e35);
+    font: inherit; font-weight: 700; cursor: pointer;
+}
+.appointment-confirm-presence:hover { background: var(--cream-dark, #eeeade); }
+.appointment-confirm-presence:disabled { opacity: .55; cursor: not-allowed; }
+.clinico-pet { margin-top: 28px; min-width: 0; }
+.clinico-pet-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 14px 0; }
+.clinico-pet-form label { display: grid; gap: 6px; font-weight: 700; flex: 1 1 220px; min-width: 0; }
+.clinico-pet-form select {
+    width: 100%; min-width: 0; padding: 10px 12px; font: inherit;
+    border: 1px solid var(--border, #d8d2c5); border-radius: 9px; background: #fff;
+}
+.clinico-card { margin-bottom: 10px; }
+.clinico-detalhe { white-space: pre-wrap; overflow-wrap: anywhere; }
+.clinico-medicamentos { padding-left: 1.2rem; margin: .4rem 0; }
+#areaImpressaoClube { display: none; }
+@media print {
+    body > .clube-container, body > .premium-modal { display: none !important; }
+    #areaImpressaoClube { display: block; color: #000; padding: 24px; font-family: 'DM Sans', Arial, sans-serif; }
+    #areaImpressaoClube h1 { font-family: 'Barlow Condensed', Arial, sans-serif; }
+    #areaImpressaoClube .clinico-detalhe { white-space: pre-wrap; }
+}
