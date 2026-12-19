@@ -1453,9 +1453,28 @@ document.addEventListener('keydown', event => {
 });
 
 
-/* Avaliações reais de clientes entram aqui quando a loja as tiver;
-   nada de depoimento inventado. */
-const avaliacoes = [];
+/* Depoimentos demonstrativos */
+const avaliacoes = [
+    {
+        texto: 'O cuidado e a atenção com cada detalhe fazem toda a diferença. Meu pet merece esse carinho!',
+        nome: 'Marcelo',
+        pet: 'Tutor do Thor',
+        imagem: 'img/galeria-companhia.jpg'
+    },
+    {
+        texto: 'Um ambiente acolhedor, pensado para o bem-estar dos animais. É muito bom saber que eles estão em boas mãos.',
+        nome: 'Camila',
+        pet: 'Tutora da Mel',
+        imagem: 'img/galeria-cuidado.jpg'
+    },
+    {
+        texto: 'Adorei a proposta de cuidado e a atenção com as necessidades de cada pet. Muito carinho envolvido!',
+        nome: 'Rafael',
+        pet: 'Tutor do Bento',
+        imagem: 'img/galeria-brincadeira.jpg'
+    }
+];
+
 
 /* Elementos do carrossel */
 const textoAvaliacao = document.querySelector('#texto-avaliacao');

@@ -7753,213 +7753,18 @@ a:visited {
 .lembretes-whatsapp-agendamento { margin-top: 12px; }
 
 /* =========================================================
-   Refinamento visual aprovado por Ellen (2026-12-19)
-   Somente fundos, títulos, botões, cartões, selos e respiro.
-   Fotos e imagens atuais permanecem exatamente como estão:
-   nenhum arquivo, URL, tamanho, posição ou recorte de imagem
-   é alterado nesta camada.
+   Revisão do refinamento visual pedida por Ellen (2026-12-19)
+   Mantém o formato novo somente em: faixa Salvador/Deslize,
+   seção 01, seção 02, seção 03 de compras e rodapé.
+   Header verde, primeira seção e todo o resto voltam ao
+   visual anterior. Número, h2 e texto de apoio das seções
+   01, 02 e 03 mantêm fonte, tamanho e cores antigos.
+   Fotos e imagens atuais não são alteradas.
    ========================================================= */
 
-body {
-    line-height: 1.55;
-    text-rendering: optimizeLegibility;
-}
-
-::selection {
-    background: var(--color-peach);
-    color: var(--color-brown);
-}
-
-a:focus-visible,
-button:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible,
-summary:focus-visible {
-    outline: 3px solid var(--color-accent-dark);
-    outline-offset: 3px;
-}
-
-.header.scrolled {
-    background-color: rgba(248, 245, 237, .97);
-    border-bottom-color: rgba(70, 95, 78, .14);
-    box-shadow: 0 8px 28px rgba(73, 62, 53, .08);
-}
-
-.texto-logo strong {
-    color: var(--color-dark-green);
-    font-weight: 600;
-    letter-spacing: .01em;
-}
-
-.texto-logo strong span {
-    color: var(--color-accent-dark);
-}
-
-.navegacao a {
-    position: relative;
-    padding: 8px 0;
-    color: var(--color-brown);
-    font-size: 14px;
-    font-weight: 500;
-}
-
-.navegacao a::after {
-    content: "";
-    position: absolute;
-    right: 0;
-    bottom: 2px;
-    left: 0;
-    height: 2px;
-    border-radius: 999px;
-    background: var(--color-accent-dark);
-    transform: scaleX(0);
-    transform-origin: left;
-    transition: transform .25s ease;
-}
-
-.navegacao a:hover {
-    color: var(--color-dark-green);
-}
-
-.navegacao a:hover::after,
-.navegacao a:focus-visible::after {
-    transform: scaleX(1);
-}
-
-.quantidade-carrinho {
-    background: var(--color-accent-dark);
-}
-
-/* Botões: ação principal em terracota escuro legível;
-   ação secundária clara com contorno verde. */
-.botao-principal,
-.botao-secundario {
-    min-height: 52px;
-    padding: 0 26px;
-    border-radius: 999px;
-    font-size: 14px;
-    line-height: 1.2;
-    text-align: center;
-    transition: background-color .2s ease, border-color .2s ease,
-        color .2s ease, transform .2s ease, box-shadow .2s ease;
-}
-
-.botao-principal {
-    border-color: var(--color-accent-dark);
-    background-color: var(--color-accent-dark);
-    color: var(--color-white);
-    box-shadow: 0 8px 22px rgba(154, 101, 71, .22);
-}
-
-.botao-principal:hover {
-    border-color: var(--color-accent-darker);
-    background-color: var(--color-accent-darker);
-    box-shadow: 0 10px 26px rgba(133, 86, 60, .24);
-    transform: translateY(-2px);
-}
-
-.botao-secundario {
-    border: 2px solid var(--color-green);
-    background-color: rgba(255, 255, 255, .88);
-    color: var(--color-dark-green);
-}
-
-.botao-secundario:hover {
-    border-color: var(--color-green);
-    background-color: var(--color-light-green);
-    color: var(--color-dark-green);
-    transform: translateY(-2px);
-}
-
-.botao-principal:disabled,
-.botao-secundario:disabled {
-    border-color: var(--color-border);
-    background-color: var(--color-beige);
-    color: var(--color-support);
-    box-shadow: none;
-    transform: none;
-}
-
-/* Hero: a fotografia atual, seu arquivo, tamanho e posição
-   não mudam. Só a camada de leitura ganha verde-claro e
-   pêssego suaves no lugar do tom azulado. */
-.destaque {
-    background-image:
-        linear-gradient(
-            90deg,
-            rgba(248, 245, 237, .97) 0%,
-            rgba(248, 245, 237, .92) 22%,
-            rgba(220, 232, 220, .68) 38%,
-            rgba(243, 221, 203, .20) 48%,
-            transparent 55%
-        ),
-        radial-gradient(
-            ellipse at 12% 45%,
-            rgba(220, 232, 220, .42) 0%,
-            rgba(243, 221, 203, .18) 42%,
-            transparent 72%
-        ),
-        url("img/hero-pets.png");
-}
-
-.texto-destaque {
-    display: inline-flex;
-    width: fit-content;
-    max-width: 100%;
-    margin-bottom: 28px;
-    padding: 8px 15px;
-    border: 1px solid rgba(70, 95, 78, .16);
-    border-radius: 999px;
-    background: rgba(220, 232, 220, .88);
-    color: var(--color-dark-green);
-    font-size: 13px;
-    font-weight: 700;
-    letter-spacing: .01em;
-    line-height: 1.35;
-}
-
-.texto-destaque::before {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--color-accent-dark);
-}
-
-.destaque h1 {
-    color: var(--color-dark-green);
-    font-weight: 600;
-    line-height: 1.02;
-    letter-spacing: .005em;
-}
-
-.destaque h1 span {
-    color: var(--color-accent-dark);
-}
-
-.descricao-destaque {
-    max-width: 470px;
-    color: var(--color-support);
-    font-size: 17px;
-    line-height: 1.65;
-}
-
-.beneficios-destaque {
-    gap: 10px;
-    color: var(--color-dark-green);
-    font-size: 13px;
-    font-weight: 600;
-}
-
-.beneficios-destaque > span {
-    min-height: 40px;
-    padding: 8px 14px;
-    border: 1px solid rgba(216, 210, 197, .9);
-    border-radius: 999px;
-    background: rgba(255, 255, 255, .88);
-    box-shadow: var(--shadow-card);
-}
-
+/* Faixa abaixo da primeira seção: Salvador, Bahia /
+   Cuidado de verdade. Um carinho em cada detalhe. /
+   Deslize para descobrir. */
 .rodape-destaque {
     padding-top: 20px;
     padding-bottom: 20px;
@@ -7971,122 +7776,43 @@ summary:focus-visible {
     letter-spacing: .02em;
 }
 
-/* Atalhos: faixa bege e cartões brancos como na imagem aprovada. */
-.dengo-atalhos {
-    background: linear-gradient(180deg, var(--color-beige), #f4efe2);
-}
-
-.dengo-atalhos__rotulo {
-    display: inline-flex;
-    width: fit-content;
-    margin-bottom: 16px;
-    padding: 6px 13px;
-    border-radius: 999px;
-    background: var(--color-peach);
-    color: var(--color-brown);
-    font-size: 13px;
-    font-weight: 700;
-    letter-spacing: .01em;
-}
-
-.dengo-atalhos h2 {
-    color: var(--color-dark-green);
+/* Seção 01 no formato novo, com 01, texto acima e h2 antigos. */
+#sobre .section-index {
+    color: var(--color-green);
+    font-size: 10px;
     font-weight: 600;
+    letter-spacing: 2px;
+    border-bottom-color: transparent;
 }
 
-.dengo-atalhos__lista {
-    gap: 18px;
+#sobre .eyebrow {
+    font-size: 9px;
+    font-weight: 500;
+    letter-spacing: .22em;
+    color: var(--color-green);
 }
 
-.dengo-atalhos__card {
-    min-height: 152px;
-    padding: 22px;
-    border-color: rgba(216, 210, 197, .95);
-    border-radius: var(--radius-card);
-    background: var(--color-white);
-    box-shadow: var(--shadow-card);
+#sobre .about-copy h2 {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 57.6px;
+    font-weight: 500;
+    line-height: 1.03;
+    letter-spacing: -.025em;
+    color: inherit;
 }
 
-.dengo-atalhos__numero {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 42px;
-    height: 42px;
-    margin-bottom: 16px;
-    border-radius: 50%;
-    background: var(--color-light-green);
-    color: var(--color-dark-green);
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: .04em;
+#sobre .about-copy h2 em {
+    color: var(--color-green);
+    font-style: normal;
 }
 
-.dengo-atalhos__lista li:nth-child(even) .dengo-atalhos__numero {
-    background: var(--color-peach);
-    color: var(--color-brown);
-}
-
-.dengo-atalhos__card strong {
-    color: var(--color-dark-green);
-    font-size: 28px;
-}
-
-.dengo-atalhos__card > span:not(.dengo-atalhos__numero) {
-    color: var(--color-support);
-    font-size: 14px;
-    line-height: 1.55;
-}
-
-@media (hover: hover) {
-    .dengo-atalhos__card:hover {
-        border-color: rgba(154, 101, 71, .55);
-        background: var(--color-white);
-        box-shadow: var(--shadow-lift);
-        transform: translateY(-3px);
-    }
-}
-
-/* Títulos e textos de apoio das seções. */
-.eyebrow,
-.indice-secao,
-.section-index {
-    color: var(--color-accent-darker);
-    font-size: 13px;
-    font-weight: 700;
-    letter-spacing: .02em;
-}
-
-.section-index {
-    border-bottom-color: rgba(70, 95, 78, .28);
-}
-
-.cabecalho-secao h2,
-.about-copy h2 {
-    color: var(--color-dark-green);
-    font-weight: 600;
-    letter-spacing: .005em;
-}
-
-.cabecalho-secao h2 em,
-.about-copy h2 em {
-    color: var(--color-accent-dark);
-}
-
-.cabecalho-secao p,
-.about-copy p {
+#sobre .about-copy p {
     color: var(--color-support);
     font-size: 15px;
     line-height: 1.7;
 }
 
-.cabecalho-secao small {
-    color: var(--color-support);
-    font-size: 13px;
-    line-height: 1.6;
-}
-
-.values span {
+#sobre .values span {
     width: fit-content;
     max-width: 100%;
     padding: 8px 14px;
@@ -8095,12 +7821,46 @@ summary:focus-visible {
     color: var(--color-dark-green);
 }
 
-.text-link {
+#sobre .text-link {
     color: var(--color-accent-darker);
     font-weight: 700;
 }
 
-/* Serviços: fundo, lista e cartão refinados sem tocar na foto. */
+/* Seção 02 no formato novo, com 02, h2 e texto antigos. */
+#servicos .indice-secao {
+    color: var(--color-green);
+    font-size: 10px;
+    letter-spacing: 2px;
+    font-weight: 600;
+}
+
+#servicos .cabecalho-secao h2 {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: clamp(42px, 4vw, 64px);
+    font-weight: 500;
+    line-height: 1.03;
+    letter-spacing: -.025em;
+    color: inherit;
+}
+
+#servicos .cabecalho-secao h2 em {
+    font-style: normal;
+    color: var(--color-green);
+}
+
+#servicos .cabecalho-secao p {
+    max-width: 340px;
+    font-size: 12px;
+    line-height: 1.8;
+    color: inherit;
+}
+
+#servicos .cabecalho-secao small {
+    margin-top: 16px;
+    font-size: 11px;
+    color: inherit;
+}
+
 .servicos {
     background: linear-gradient(180deg, var(--color-beige), var(--color-cream));
 }
@@ -8169,13 +7929,42 @@ summary:focus-visible {
     font-size: 15px;
 }
 
-.faixa-diferenciais {
-    background: linear-gradient(90deg, var(--color-light-green), var(--color-peach));
-    color: var(--color-dark-green);
+/* Seção 03 de compras no formato novo, com título antigo:
+   Pequenos mimos. Grandes alegrias. */
+#loja .indice-secao {
+    color: var(--color-green);
+    font-size: 10px;
+    letter-spacing: 2px;
+    font-weight: 600;
 }
 
-/* Lojinha: cartões brancos e selos suaves. A área e o
-   enquadramento das fotos dos produtos não são alterados. */
+#loja .cabecalho-secao h2 {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: clamp(42px, 4vw, 64px);
+    font-weight: 500;
+    line-height: 1.03;
+    letter-spacing: -.025em;
+    color: inherit;
+}
+
+#loja .cabecalho-secao h2 em {
+    font-style: normal;
+    color: var(--color-green);
+}
+
+#loja .cabecalho-secao p {
+    max-width: 340px;
+    font-size: 12px;
+    line-height: 1.8;
+    color: inherit;
+}
+
+#loja .cabecalho-secao small {
+    margin-top: 16px;
+    font-size: 11px;
+    color: inherit;
+}
+
 .loja {
     background: var(--color-cream);
 }
@@ -8286,162 +8075,7 @@ summary:focus-visible {
     color: var(--color-brown);
 }
 
-/* Clube na vitrine. */
-.clube-dengo {
-    background: linear-gradient(155deg, var(--color-dark-green), var(--color-green));
-}
-
-.apresentacao-planos .eyebrow {
-    color: var(--color-peach);
-}
-
-.apresentacao-planos h2 em {
-    color: var(--color-peach);
-}
-
-.plano-card {
-    border-radius: var(--radius-feature);
-    box-shadow: 0 16px 38px rgba(41, 58, 47, .18);
-}
-
-.plano-gratis {
-    background: linear-gradient(160deg, var(--color-white) 58%, var(--color-light-green));
-    color: var(--color-dark-green);
-}
-
-.plano-premium {
-    border-color: rgba(243, 221, 203, .38);
-    background: linear-gradient(160deg, #2f4638, var(--color-dark-green));
-}
-
-.plano-gratis .plano-identificacao {
-    color: var(--color-accent-darker);
-}
-
-.plano-premium .plano-identificacao {
-    color: var(--color-peach);
-}
-
-.plano-status {
-    background: var(--color-peach);
-    color: var(--color-brown);
-}
-
-.plano-botao {
-    min-height: 52px;
-    border-radius: 999px;
-    font-size: 14px;
-}
-
-.plano-botao-gratis {
-    background: var(--color-accent-dark);
-    color: var(--color-white);
-}
-
-.plano-botao-gratis:hover {
-    background: var(--color-accent-darker);
-}
-
-.plano-botao-premium {
-    background: var(--color-peach);
-    color: var(--color-brown);
-}
-
-.plano-botao-premium:hover {
-    background: var(--color-cream);
-}
-
-/* Janelas, formulários e estados. */
-.conteudo-checkout,
-.conteudo-agendamento,
-.conteudo-modal-clube,
-.conteudo-confirmacao,
-.painel-carrinho {
-    border-color: rgba(216, 210, 197, .95);
-    box-shadow: 0 18px 44px rgba(73, 62, 53, .16);
-}
-
-.conteudo-checkout,
-.conteudo-agendamento,
-.conteudo-modal-clube,
-.conteudo-confirmacao {
-    border-radius: var(--radius-feature);
-}
-
-.campo-agendamento input,
-.campo-agendamento select,
-.campo-agendamento textarea,
-.campo-modal-clube input,
-.etapa-checkout input,
-.etapa-checkout select,
-.etapa-checkout textarea {
-    border-color: var(--color-border);
-    border-radius: 10px;
-    background: var(--color-white);
-    color: var(--color-brown);
-}
-
-.opcao-checkout,
-.resultado-frete,
-.resumo-checkout,
-.aviso-resumo {
-    border-radius: var(--radius-card);
-}
-
-.resultado-frete,
-.resumo-checkout {
-    background: var(--color-light-green);
-    color: var(--color-dark-green);
-}
-
-.aviso-resumo {
-    padding: 12px 14px;
-    background: var(--color-peach);
-    color: var(--color-brown);
-    font-size: 13px;
-}
-
-.selo-status-pedido {
-    background: var(--color-light-green);
-    color: var(--color-dark-green);
-}
-
-.botao-finalizar,
-.botao-enviar-pedido,
-.botao-salvar-pet,
-.botao-cadastro-clube,
-.botao-revisar-agendamento {
-    min-height: 52px;
-    border-radius: 999px;
-    background-color: var(--color-accent-dark);
-    color: var(--color-white);
-    font-weight: 700;
-}
-
-.botao-finalizar:hover,
-.botao-enviar-pedido:hover,
-.botao-salvar-pet:hover,
-.botao-cadastro-clube:hover,
-.botao-revisar-agendamento:hover {
-    background-color: var(--color-accent-darker);
-}
-
-.botao-secundario-checkout,
-.botao-cancelar-pet {
-    min-height: 48px;
-    border: 2px solid var(--color-green);
-    border-radius: 999px;
-    background: var(--color-white);
-    color: var(--color-dark-green);
-    font-weight: 700;
-}
-
-.botao-secundario-checkout:hover,
-.botao-cancelar-pet:hover {
-    background: var(--color-light-green);
-}
-
-/* Rodapé mantém a estrutura minimalista, com verde mais profundo. */
+/* Rodapé no formato novo. */
 .rodape {
     background: linear-gradient(160deg, var(--color-dark-green), #2c4034);
 }
@@ -8457,50 +8091,7 @@ summary:focus-visible {
     color: var(--color-peach);
 }
 
-.aviso-verificar-email {
-    border-left-color: var(--color-accent-dark);
-    border-radius: var(--radius-card);
-    box-shadow: var(--shadow-lift);
-}
-
-.botao-reenviar-verificacao {
-    background: var(--color-accent-dark);
-    color: var(--color-white);
-}
-
-.botao-reenviar-verificacao:hover {
-    background: var(--color-accent-darker);
-}
-
 @media (max-width: 760px) {
-    .botao-principal,
-    .botao-secundario {
-        min-height: 52px;
-        padding-right: 22px;
-        padding-left: 22px;
-    }
-
-    .texto-destaque {
-        font-size: 12.5px;
-    }
-
-    .descricao-destaque {
-        font-size: 16px;
-    }
-
-    .beneficios-destaque {
-        gap: 8px;
-    }
-
-    .dengo-atalhos__lista {
-        gap: 14px;
-    }
-
-    .dengo-atalhos__card {
-        min-height: 142px;
-        padding: 19px;
-    }
-
     .grade-produtos {
         gap: 16px;
     }
@@ -8511,17 +8102,10 @@ summary:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .botao-principal,
-    .botao-secundario,
-    .dengo-atalhos__card,
-    .produto,
-    .navegacao a::after {
+    .produto {
         transition: none;
     }
 
-    .botao-principal:hover,
-    .botao-secundario:hover,
-    .dengo-atalhos__card:hover,
     .produto:hover {
         transform: none;
     }
