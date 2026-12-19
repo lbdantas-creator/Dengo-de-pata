@@ -182,7 +182,13 @@ test('dona cadastra, edita, desativa e reativa veterinário', async (t) => {
         // Sem modalidade/grade informadas: presencial e grade
         // padrão ({} = segunda a sábado, 08:00-17:00).
         modalidade: 'presencial',
-        horarios: {}
+        horarios: {},
+        // Migração 016: cadastro sem whatsapp/crmv/link e ainda
+        // sem acesso, na visão da dona.
+        crmv: null,
+        whatsapp: null,
+        link_teleconsulta_padrao: null,
+        acesso: null
     });
 
     const carlos = await criarVeterinario(base, cookieDono, {

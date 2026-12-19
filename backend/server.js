@@ -11,6 +11,10 @@ const { configuracaoEmail } = require('./utils/email');
 const {
     validarConfiguracaoProducao
 } = require('./utils/configuracao-producao');
+const {
+    iniciarAgendadorWhatsapp,
+    configuracaoWhatsapp
+} = require('./utils/whatsapp');
 
 // Conferência de configuração (só nomes de variáveis, nunca
 // valores). Em produção é "fail-closed": DATABASE_URL com SSL,
@@ -49,6 +53,26 @@ if (!conferencia.emProducao) {
 
 const app = criarApp({ pool });
 
+// WhatsApp oficial: sem credenciais a loja sobe do mesmo jeito e
+// a outbox registra nao_enviado_configuracao (visível na
+// Central) — nunca fingimos envio. O aviso lista só os nomes
+// das variáveis que faltam.
+const whatsapp = configuracaoWhatsapp();
+if (!whatsapp.configurado) {
+    console.warn(
+        'Aviso: WhatsApp oficial não configurado; faltam as ' +
+        `variáveis ${whatsapp.essenciaisFaltando.join(', ')} ` +
+        '(veja docs/whatsapp-oficial.md). Lembretes e avisos ' +
+        'ficam registrados como não enviados na Central.'
+    );
+}
+
+// Scheduler dos lembretes: catch-up na subida e a cada 60s.
+// No Render gratuito o serviço dorme sem tráfego e o scheduler
+// atrasa junto; o cron externo em POST /api/whatsapp/processar
+// acorda e processa (docs/whatsapp-oficial.md).
+const agendadorWhatsapp = iniciarAgendadorWhatsapp({ pool });
+
 // Migra os CPFs antigos em texto para a forma protegida, se a chave
 // estiver configurada. Roda em segundo plano, sem segurar a subida nem
 // derrubar o servidor em caso de falha (a função registra o erro e a
@@ -80,6 +104,7 @@ function encerrar(sinal) {
     }, 10000);
     limite.unref();
 
+    clearInterval(agendadorWhatsapp);
     servidor.close(async () => {
         try {
             await pool.end();

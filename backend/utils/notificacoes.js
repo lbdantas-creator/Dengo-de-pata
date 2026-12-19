@@ -42,7 +42,12 @@ const TIPOS_NOTIFICACAO = [
     'pedido_pronto_retirada',
     'pedido_saiu_entrega',
     'pedido_concluido',
-    'pedido_cancelado'
+    'pedido_cancelado',
+    // Área clínica (migração 016): prontuário, receita e arquivo
+    // novo na ficha do pet. A mensagem não traz conteúdo clínico.
+    'prontuario_disponivel',
+    'receita_disponivel',
+    'arquivo_clinico_disponivel'
 ];
 
 // Data/hora do agendamento do jeito que o cliente lê: dia da semana,
@@ -368,8 +373,34 @@ async function notificarClienteNaTransacao(
     }
 }
 
+// Documento clínico novo na ficha do pet (prontuário, receita ou
+// arquivo). Só avisa que está disponível no Clube; nenhum dado
+// clínico vai no texto da notificação.
+function notificacaoClinicoDisponivel({ tipo, petNome }) {
+    const textos = {
+        prontuario_disponivel: {
+            titulo: 'Prontuário disponível',
+            mensagem: `O prontuário da consulta de ${petNome} ` +
+                'já está disponível na aba Consultas do Clube.'
+        },
+        receita_disponivel: {
+            titulo: 'Receita disponível',
+            mensagem: `Uma receita nova de ${petNome} já está ` +
+                'disponível na aba Consultas do Clube.'
+        },
+        arquivo_clinico_disponivel: {
+            titulo: 'Arquivo clínico disponível',
+            mensagem: `Um arquivo novo da consulta de ${petNome} ` +
+                'já está disponível na aba Consultas do Clube.'
+        }
+    };
+    const texto = textos[tipo];
+    return texto ? { tipo, ...texto } : null;
+}
+
 module.exports = {
     TIPOS_NOTIFICACAO,
+    notificacaoClinicoDisponivel,
     formatarDataHora,
     formatarReais,
     capitalizarNome,

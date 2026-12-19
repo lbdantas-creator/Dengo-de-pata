@@ -1,7 +1,8 @@
 // Rotas de autenticação: cadastro, login, sessão, logout e recuperação
 // de senha por e-mail.
 //
-// O login é único para os três papéis (cliente, funcionario e dono); quem
+// O login é único para os quatro papéis (cliente, funcionario, dono e
+// veterinario); quem
 // decide para qual área cada um vai é o front, a partir do campo "role"
 // devolvido aqui. O cadastro público sempre cria um cliente: nenhum papel
 // pode ser escolhido pelo site. Funcionário é criado pelo dono e a conta
@@ -308,6 +309,34 @@ function criarRotasAuth({
         return token;
     }
 
+    // Veterinário vinculado à conta (role 'veterinario', migração
+    // 016): é o que o front usa para abrir a área do veterinário.
+    function veterinarioDaConta(conta) {
+        if (!conta || conta.role !== 'veterinario' ||
+            !conta.veterinarian_id) {
+            return null;
+        }
+        return {
+            id: String(conta.veterinarian_id),
+            nome: conta.veterinario_nome ?? null,
+            especialidade: conta.veterinario_especialidade ?? null,
+            modalidade: conta.veterinario_modalidade ?? null,
+            crmv: conta.veterinario_crmv ?? null,
+            whatsapp: conta.veterinario_whatsapp ?? null,
+            link_teleconsulta_padrao:
+                conta.veterinario_link_padrao ?? null
+        };
+    }
+
+    function limparCamposVeterinario(conta) {
+        delete conta.veterinario_nome;
+        delete conta.veterinario_especialidade;
+        delete conta.veterinario_modalidade;
+        delete conta.veterinario_crmv;
+        delete conta.veterinario_whatsapp;
+        delete conta.veterinario_link_padrao;
+    }
+
     // Busca a conta dona da sessão informada no cookie. Devolve null
     // quando não há cookie, a sessão expirou ou a conta foi desativada
     // (funcionário desativado perde o acesso na hora, mesmo que algum
@@ -327,10 +356,21 @@ function criarRotasAuth({
                 customers.whatsapp,
                 customers.role,
                 customers.ativo,
-                customers.email_verificado_em
+                customers.email_verificado_em,
+                customers.veterinarian_id,
+                veterinarians.nome AS veterinario_nome,
+                veterinarians.especialidade
+                    AS veterinario_especialidade,
+                veterinarians.modalidade AS veterinario_modalidade,
+                veterinarians.crmv AS veterinario_crmv,
+                veterinarians.whatsapp AS veterinario_whatsapp,
+                veterinarians.link_teleconsulta_padrao
+                    AS veterinario_link_padrao
              FROM customer_sessions
              INNER JOIN customers
                 ON customers.id = customer_sessions.customer_id
+             LEFT JOIN veterinarians
+                ON veterinarians.id = customers.veterinarian_id
              WHERE customer_sessions.token_hash = $1
                AND customer_sessions.expires_at > NOW()`,
             [gerarHashToken(token)]
@@ -341,6 +381,23 @@ function criarRotasAuth({
         if (!conta || conta.ativo === false) {
             return null;
         }
+
+        // Veterinário sem vínculo não tem área: sessão inválida
+        // (fail-closed; a constraint do banco também impede).
+        if (conta.role === 'veterinario' &&
+            !conta.veterinarian_id) {
+            return null;
+        }
+
+        conta.veterinario_id = conta.veterinarian_id
+            ? String(conta.veterinarian_id)
+            : null;
+        delete conta.veterinarian_id;
+        conta.veterinario = veterinarioDaConta({
+            ...conta,
+            veterinarian_id: conta.veterinario_id
+        });
+        limparCamposVeterinario(conta);
 
         delete conta.ativo;
         // O front só precisa saber se o e-mail está verificado
@@ -590,11 +647,27 @@ function criarRotasAuth({
             const emailLimpo = email.trim().toLowerCase();
 
             const resultado = await pool.query(
-                `SELECT id, full_name, email, whatsapp, role, ativo,
-                        password_hash, email_verificado_em,
-                        anonimizado_em
+                `SELECT customers.id, customers.full_name,
+                        customers.email, customers.whatsapp,
+                        customers.role, customers.ativo,
+                        customers.password_hash,
+                        customers.email_verificado_em,
+                        customers.anonimizado_em,
+                        customers.veterinarian_id,
+                        veterinarians.nome AS veterinario_nome,
+                        veterinarians.especialidade
+                            AS veterinario_especialidade,
+                        veterinarians.modalidade
+                            AS veterinario_modalidade,
+                        veterinarians.crmv AS veterinario_crmv,
+                        veterinarians.whatsapp
+                            AS veterinario_whatsapp,
+                        veterinarians.link_teleconsulta_padrao
+                            AS veterinario_link_padrao
                  FROM customers
-                 WHERE LOWER(email) = $1`,
+                 LEFT JOIN veterinarians
+                    ON veterinarians.id = customers.veterinarian_id
+                 WHERE LOWER(customers.email) = $1`,
                 [emailLimpo]
             );
 
@@ -626,8 +699,23 @@ function criarRotasAuth({
                 });
             }
 
+            if (cliente.role === 'veterinario' &&
+                !cliente.veterinarian_id) {
+                return res.status(403).json({
+                    mensagem: 'Sua conta não está vinculada a ' +
+                        'um veterinário. Fale com a Dengo de Pata.'
+                });
+            }
+
             const token = await criarSessao(cliente.id);
             res.cookie(NOME_COOKIE, token, configuracaoCookie);
+
+            cliente.veterinario_id = cliente.veterinarian_id
+                ? String(cliente.veterinarian_id)
+                : null;
+            cliente.veterinario = veterinarioDaConta(cliente);
+            delete cliente.veterinarian_id;
+            limparCamposVeterinario(cliente);
 
             delete cliente.password_hash;
             delete cliente.ativo;

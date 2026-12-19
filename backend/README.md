@@ -96,6 +96,7 @@ psql "$DATABASE_URL" -f db/migrations/011-preferencias-comunicacao.sql
 psql "$DATABASE_URL" -f db/migrations/013-pontos-clube.sql
 psql "$DATABASE_URL" -f db/migrations/014-pontos-conclusao.sql
 psql "$DATABASE_URL" -f db/migrations/015-seguranca-pacote.sql
+psql "$DATABASE_URL" -f db/migrations/016-veterinario-acesso-whatsapp.sql
 ```
 
 A `012-notificacoes.sql` cria a tabela `notifications`
@@ -117,6 +118,44 @@ de auditoria da equipe (`audit_log`), idempotência de pedido
 serviço no agendamento (`appointments.valor_servico_centavos`) e
 índices das listas da equipe. É idempotente e rodar de novo não
 remarca conta nova como verificada.
+
+A `016-veterinario-acesso-whatsapp.sql` cria o acesso do
+veterinário e o WhatsApp oficial: papel `veterinario` em
+`customers` vinculado a `veterinarians`
+(`customers.veterinarian_id`, único parcial, obrigatório só
+nesse papel), `whatsapp`/`crmv`/`link_teleconsulta_padrao` em
+`veterinarians`, `link_teleconsulta`,
+`presenca_confirmada_em/via` e o consentimento dos lembretes
+(`lembretes_whatsapp_consentidos` + carimbo) em `appointments`,
+prontuários (um por consulta), receitas, arquivos clínicos
+(binário até 5 MiB) e suas revisões, alertas internos
+idempotentes, a outbox do WhatsApp (`whatsapp_mensagens`), os
+eventos do webhook deduplicados (`whatsapp_eventos`) e os tipos
+de notificação clínica. É idempotente.
+
+### Colocando o acesso do veterinário + WhatsApp (016) em produção
+
+Ordem segura, sem derrubar a loja:
+
+1. **Aplique a migração 016 no Neon** (idempotente, não apaga
+   dados) **antes** de publicar o código novo — as colunas e
+   tabelas novas são usadas nas consultas.
+2. **Publique o backend** e confira `GET /health`. Sem as
+   variáveis do WhatsApp ele sobe do mesmo jeito e avisa no log
+   (só nomes): lembretes e avisos ficam registrados como
+   `nao_enviado_configuracao` na Central, sem fingir envio.
+3. **Publique o frontend** com a área do veterinário, o
+   consentimento de lembretes no agendamento, a ficha clínica no
+   Clube e os alertas/status na Central.
+4. **Configure o WhatsApp oficial** seguindo
+   [`../docs/whatsapp-oficial.md`](../docs/whatsapp-oficial.md):
+   app na Meta, seis templates aprovados, webhook apontando para
+   `POST /api/whatsapp/webhook`, variáveis no Render e cron
+   externo em `POST /api/whatsapp/processar` (o Render gratuito
+   dorme e atrasa o scheduler interno).
+5. **Cadastre o WhatsApp de cada veterinário** na Central e crie
+   o acesso dele (só a dona): sem WhatsApp no cadastro, o acesso
+   não é criado e o aviso de presença não sai.
 
 ### Colocando o pacote de segurança (015) em produção
 
@@ -382,6 +421,7 @@ Veja [`.env.example`](.env.example). Resumo:
 | `APP_URL` | Endereço público do site, sem barra no fim, em https; monta os links `APP_URL/?redefinir-senha=<token>`, `?verificar-email=`, `?newsletter-confirmar=` e `?newsletter-descadastrar=` |
 | `CPF_HMAC_KEY` | Chave secreta do HMAC do CPF (longa e aleatória; nunca trocar depois de usada) |
 | `ORIGENS_PERMITIDAS_EXTRA` | Origens https extras permitidas, separadas por vírgula (opcional) |
+| `WHATSAPP_*` | WhatsApp oficial (Cloud API): token, número, segredos, templates, números e cron — nomes completos no [`.env.example`](.env.example) e o guia em [`../docs/whatsapp-oficial.md`](../docs/whatsapp-oficial.md). Sem elas, nenhum WhatsApp sai e a outbox registra `nao_enviado_configuracao` |
 
 Em produção (`NODE_ENV=production`) a subida é *fail-closed*: sem
 `DATABASE_URL` com SSL (o conjunto `DB_*` local não vale, e
@@ -411,15 +451,20 @@ Fora de produção, nada disso bloqueia o desenvolvimento.
 | `POST /api/auth/register` | Cadastro de **cliente** (`nome`, `cpf`, `email`, `whatsapp`, `senha`); já cria a sessão e dispara a verificação de e-mail. Devolve `{ mensagem, cliente, verificacao_email: { status: 'pendente', enviado } }` — `enviado` só é `true` se o Resend aceitou. Duplicidade de CPF **ou** e-mail responde o mesmo `409` genérico com `codigo: 'cadastro_nao_concluido'` (anti-enumeração). Qualquer `role` enviado é ignorado |
 | `POST /api/auth/verificar-email` | Verifica o e-mail com `{ token }` do link `?verificar-email=<token>` (24h, uso único, sem exigir login); inválido/usado/vencido responde `400` genérico |
 | `POST /api/auth/reenviar-verificacao-email` | Logado: reenvia o link de verificação; devolve `{ mensagem, email_verificado, enviado }` honesto sobre o envio. Já verificado não envia nada |
-| `POST /api/auth/login` | Login único de cliente, funcionário e dono, com `email` e `senha`; devolve `cliente` com `role` e `email_verificado`. Conta funciona sem verificar o e-mail |
-| `GET /api/auth/me` | Conta logada: `{ cliente: { id, full_name, email, whatsapp, role, email_verificado } }` |
+| `POST /api/auth/login` | Login único de cliente, funcionário, dono e veterinário, com `email` e `senha`; devolve `cliente` com `role`, `email_verificado`, `veterinario_id` e `veterinario` (`{ id, nome, especialidade, modalidade, crmv, whatsapp, link_teleconsulta_padrao }` no papel veterinário, `null` nos demais). Conta funciona sem verificar o e-mail |
+| `GET /api/auth/me` | Conta logada: `{ cliente: { id, full_name, email, whatsapp, role, email_verificado, veterinario_id, veterinario } }` |
 | `POST /api/auth/logout` | Encerra a sessão |
 | `POST /api/auth/excluir-conta` | Cliente logado exclui a própria conta com `{ senha }`: anonimiza os dados pessoais, cancela pedidos aguardando e agendamentos futuros, derruba sessões e impede novo login; histórico de compras/atendimentos fica sem dado pessoal (ver retenção). Equipe recebe `403` |
 | `POST /api/auth/esqueci-senha` | Pede o link de redefinição por e-mail (`email`); responde **sempre** a mesma mensagem genérica, exista a conta ou não. O link vale por 1 hora, é de uso único e um pedido novo invalida os anteriores |
 | `POST /api/auth/redefinir-senha` | Troca a senha com `{ token, nova_senha }` (mesma regra do cadastro); encerra todas as sessões da conta |
 | `GET /api/produtos` | Vitrine: só produtos publicados com preço (inclui indisponível, para mostrar esgotado). Equipe logada vê todos |
 | `GET /api/servicos` | Vitrine de serviços: `{ servicos: [...] }` só com os ativos, ordenados por `ordem` e `id` |
-| `GET /api/veterinarios` | Veterinários para a consulta: `{ veterinarios: [{ id, nome, especialidade, valor_consulta_centavos, ativo, ordem, modalidade, horarios }] }` só com os ativos, ordenados por `ordem` e `nome`. `modalidade`: `presencial`/`teleconsulta`/`ambos`; `horarios`: grade dia→horas (`{"1":[8,9]}`, 1 = segunda … 6 = sábado; `{}` = grade padrão seg–sáb 08:00–17:00) |
+| `GET /api/veterinarios` | Veterinários para a consulta: `{ veterinarios: [{ id, nome, especialidade, valor_consulta_centavos, ativo, ordem, modalidade, horarios, crmv }] }` só com os ativos, ordenados por `ordem` e `nome`. Nunca expõe `whatsapp` nem `link_teleconsulta_padrao`. `modalidade`: `presencial`/`teleconsulta`/`ambos`; `horarios`: grade dia→horas (`{"1":[8,9]}`, 1 = segunda … 6 = sábado; `{}` = grade padrão seg–sáb 08:00–17:00) |
+| `GET /api/whatsapp/webhook` | Verificação do webhook da Meta (`hub.mode`/`hub.verify_token`/`hub.challenge`) |
+| `POST /api/whatsapp/webhook` | Eventos da Meta sobre o corpo bruto, com assinatura `X-Hub-Signature-256` conferida pelo `WHATSAPP_APP_SECRET` (sem o segredo, `403` sem processar). Deduplica por evento, atualiza o status da outbox e o botão **Confirmar presença** confirma a consulta |
+| `POST /api/whatsapp/processar` | Cron externo: processa lembretes e fila agora. Exige o header `x-dengo-cron-secret` = `WHATSAPP_CRON_SEGREDO` (sem a variável, `503`; segredo errado, `403`) |
+| `POST /api/confirmacao-presenca` | Confirma presença pelo link do site com `{ token }` assinado e expirável (botão URL do lembrete de 24h); idempotente, token inválido `400`, expirado `410` |
+| `GET /api/teleconsulta/:token` | Botão **Entrar na teleconsulta**: redireciona `302` para o link efetivo mais recente; sem link cadastrado responde JSON honesto, token expirado `410` |
 | `GET /api/entregas/config` | Configuração da loja: `{ retirada: { ativa, orientacao }, whatsapp_loja, frete: { base_centavos, por_km_centavos } }` |
 | `POST /api/entregas/cotar` | Simula o frete por quilômetro (`{ cep }`, só Salvador 400–425): `{ atende: true, frete_centavos, prazo_min, distancia_km, frete: { base_centavos, por_km_centavos, distancia_km, valor_distancia_centavos }, origem }`, `{ atende: false, mensagem }` fora da área ou `503` se a cotação estiver indisponível |
 
@@ -433,9 +478,12 @@ Fora de produção, nada disso bloqueia o desenvolvimento.
 | `PATCH /api/pets/:id` | Edita um pet meu, incluindo trocar/remover a foto (`foto_url`: data URL JPEG/PNG/WebP de até ~300 KB, conferida por magic bytes e dimensões — não só pelo prefixo —, ou `null`) e o modelo de avatar por raça (`avatar_modelo` da lista conhecida, ou `null`); foto real tem prioridade na exibição |
 | `DELETE /api/pets/:id` | Arquiva o pet (não apaga o histórico) |
 | `GET /api/agendamentos/disponibilidade?servico=&data=AAAA-MM-DD` | Público: inícios 08:00–17:00 (seg–sáb, America/Bahia) com `ocupado` por serviço; domingo devolve lista vazia com aviso; sem dados de clientes/pets. Na Consulta veterinária, `&veterinario_id=` mostra só a grade daquele veterinário no dia, `ocupado` só pelas consultas dele (dia fora da grade: lista vazia com aviso; inexistente `404`, inativo `409`) |
-| `POST /api/agendamentos` | Agenda (`pet_id`, `servico`, `data_hora` ISO, `observacoes`); nasce `aguardando_confirmacao`, guarda a foto do preço em `valor_servico_centavos` e respeita o teto de **10 agendamentos futuros ativos** por conta (`409`). Consulta veterinária leva `veterinario_id` (obrigatório havendo veterinário ativo) e grava a foto do valor dele em `valor_consulta_centavos`. Horário precisa estar na grade do veterinário (fora da grade, `400`); veterinário `ambos` exige `modalidade_consulta` (`presencial`/`teleconsulta`), fixa pode omitir e incompatível responde `400`; mesmo veterinário no mesmo horário responde `409` |
-| `GET /api/agendamentos` | Meus agendamentos (filtro opcional `?status=`), com `veterinario_id`, `veterinario_nome`, `valor_consulta_centavos`, `valor_servico_centavos` e `modalidade_consulta` |
-| `PATCH /api/agendamentos/:id/cancelar` | Cancela até 2 horas antes |
+| `POST /api/agendamentos` | Agenda (`pet_id`, `servico`, `data_hora` ISO, `observacoes`, `lembretes_whatsapp` opcional); nasce `aguardando_confirmacao`, guarda a foto do preço em `valor_servico_centavos` e respeita o teto de **10 agendamentos futuros ativos** por conta (`409`). Consulta veterinária leva `veterinario_id` (obrigatório havendo veterinário ativo) e grava a foto do valor dele em `valor_consulta_centavos`. Horário precisa estar na grade do veterinário (fora da grade, `400`); veterinário `ambos` exige `modalidade_consulta` (`presencial`/`teleconsulta`), fixa pode omitir e incompatível responde `400`; mesmo veterinário no mesmo horário responde `409`. `lembretes_whatsapp: true` só grava na Consulta veterinária (consentimento dos lembretes 24h/1h, com carimbo; padrão `false`, outro tipo responde `400`) e a resposta traz `link_teleconsulta_efetivo` (só teleconsulta), `presenca_confirmada_em/via` e `lembretes_whatsapp_consentidos` |
+| `GET /api/agendamentos` | Meus agendamentos (filtro opcional `?status=`), com `veterinario_id`, `veterinario_nome`, `valor_consulta_centavos`, `valor_servico_centavos`, `modalidade_consulta`, `link_teleconsulta`, `link_teleconsulta_efetivo`, `presenca_confirmada_em/via` e `lembretes_whatsapp_consentidos` |
+| `PATCH /api/agendamentos/:id/cancelar` | Cancela até 2 horas antes; lembretes de WhatsApp pendentes são cancelados junto |
+| `POST /api/agendamentos/:id/confirmar-presenca` | Confirma presença na consulta (botão do Clube); idempotente, de outra pessoa `404`, consulta encerrada `409`. Gera alertas internos e avisos de WhatsApp uma vez só |
+| `GET /api/clinico/pets/:petId` | Ficha clínica do meu pet: `{ pet, prontuarios, receitas, arquivos }`, prontuário **sem** `observacao_interna`. Só o tutor dono: funcionário/dono/veterinário `403`, pet de outra pessoa `404` |
+| `GET /api/clinico/arquivos/:id/download` | Baixa o arquivo clínico do meu pet (binário, `Content-Disposition: attachment`); de outro tutor `404` |
 | `GET /api/notificacoes` | Minhas notificações (área do coração), mais recentes primeiro, até 50: `{ notificacoes: [{ id, tipo, titulo, mensagem, lida, created_at }], nao_lidas }`. Só cliente: deslogado `401`, equipe `403` |
 | `PATCH /api/notificacoes/:id/lida` | Marca uma notificação minha como lida: `{ ok: true, nao_lidas, notificacao }`; de outra pessoa ou inexistente, `404` |
 | `PATCH /api/notificacoes/marcar-todas-lidas` | Marca todas as minhas como lidas: `{ ok: true, nao_lidas: 0 }` |
@@ -496,14 +544,41 @@ cadastrado.
 pagamento é Pix após a loja confirmar ou pagar na retirada. O pedido
 chega ao WhatsApp da loja (`whatsapp_loja`, padrão `5574981119595`) por
 um **link `wa.me` aberto pelo cliente** depois de enviar o pedido, com
-o resumo da compra — sem API oficial do WhatsApp e sem envio
-automático pelo servidor.
+o resumo da compra. Já os **lembretes de consulta** (24h com botão
+Confirmar presença e 1h de informação) e os **avisos de presença
+confirmada** vão pela API oficial, com consentimento do tutor e
+outbox auditável — ver [`../docs/whatsapp-oficial.md`](../docs/whatsapp-oficial.md).
+Sem credenciais configuradas, nada sai e a fila registra o motivo.
+
+### Veterinário (área própria)
+
+Só o papel `veterinario` vinculado entra; ele só enxerga a própria
+agenda, os próprios pacientes e os próprios documentos. Acesso
+cruzado responde `404`, papel errado `403`, sem login `401`.
+
+| Método e rota | Descrição |
+| --- | --- |
+| `GET /api/veterinario/perfil` | `{ veterinario }` com whatsapp, crmv e link padrão |
+| `PATCH /api/veterinario/perfil` | Edita `{ link_teleconsulta_padrao?, whatsapp? }` (link só https ou `null` para limpar; WhatsApp válido com DDD, sincroniza a conta) |
+| `GET /api/veterinario/agenda?status=&de=&ate=` | Minhas consultas com pet e tutor, `link_teleconsulta_efetivo`, presença e consentimento |
+| `PATCH /api/veterinario/agenda/:id/status` | Muda o status da minha consulta (mesmas transições/pontos/notificação/auditoria da Central; cancelar/concluir cancela lembretes pendentes) |
+| `PATCH /api/veterinario/agenda/:id/link-teleconsulta` | `{ link_teleconsulta }` https ou `null`, só na minha teleconsulta |
+| `GET /api/veterinario/pacientes` | Meus pacientes com tutor, `total_consultas`, `ultima_consulta_em` e `proxima_consulta_em` |
+| `GET /api/veterinario/pacientes/:petId` | `{ paciente, consultas, prontuarios, receitas, arquivos }` (só os meus documentos, com observação interna); pet que nunca consultei responde `404` |
+| `POST /api/veterinario/pacientes/:petId/prontuarios` | Cria o prontuário da consulta (`appointment_id` meu e do pet; um por consulta, duplicado `409`). Notifica o tutor |
+| `PATCH /api/veterinario/prontuarios/:id` | Edita gravando revisão com a foto anterior, `versao` sobe; sem DELETE |
+| `POST /api/veterinario/pacientes/:petId/receitas` | Cria receita (`appointment_id`, `orientacoes_gerais`, `itens` de 1 a 30). Notifica o tutor |
+| `PATCH /api/veterinario/receitas/:id` | Edita com revisão e `versao`; sem DELETE |
+| `POST /api/veterinario/pacientes/:petId/arquivos` | Envia arquivo clínico (`titulo`, `nome_original`, `mime_type`, `conteudo_base64`, `appointment_id?`, `prontuario_id?`): JPEG/PNG/WebP/PDF conferido por magic bytes, até 5 MiB. Notifica o tutor |
+| `GET /api/veterinario/arquivos/:id/download` | Baixa o meu arquivo clínico; de outro veterinário `404` |
+| `GET /api/veterinario/alertas` | Meus alertas internos (`?nao_lidas=true` filtra) |
+| `PATCH /api/veterinario/alertas/:id/lida` | Marca o meu alerta como lido |
 
 ### Equipe — Central do lojista (dono e funcionário)
 
 | Método e rota | Quem | Descrição |
 | --- | --- | --- |
-| `GET /api/admin/agendamentos?status=&data=` | dono e funcionário | Agenda com pet, contato do tutor e veterinário/valor/modalidade da consulta; `data` é um dia `AAAA-MM-DD` em Salvador **ou** período `de`/`ate` (não os dois). Paginada (ver abaixo), padrão 100/página |
+| `GET /api/admin/agendamentos?status=&data=` | dono e funcionário | Agenda com pet, contato do tutor, veterinário/valor/modalidade da consulta, `link_teleconsulta`/`link_teleconsulta_efetivo`, `presenca_confirmada_em/via` e consentimento de lembretes; `data` é um dia `AAAA-MM-DD` em Salvador **ou** período `de`/`ate` (não os dois). Paginada (ver abaixo), padrão 100/página |
 | `PATCH /api/admin/agendamentos/:id/status` | dono e funcionário | Muda o status pelas transições válidas (aguardando → confirmado/cancelado; confirmado → concluído/cancelado; concluído/cancelado são finais, tentativa responde `409`). Concluir qualquer serviço (consulta ou outro) credita os pontos do Clube na mesma transação (migração `014`); antes de concluir, os pontos ficam só pendentes |
 | `POST /api/produtos` | dono e funcionário | Cadastra produto/variação (ver modelo abaixo) |
 | `PATCH /api/produtos/:id` | dono e funcionário | Edita produto/variação |
@@ -518,10 +593,20 @@ automático pelo servidor.
 | `GET /api/admin/servicos` | dono e funcionário | Todos os serviços (inclusive inativos), na ordem da vitrine |
 | `POST /api/admin/servicos` | só dono | Cadastra serviço (`nome` obrigatório e único — repetido responde `409`); ver modelo abaixo |
 | `PATCH /api/admin/servicos/:id` | só dono | Edita serviço (nome, espécie, cobrança, preços, duração, ordem, ativo, foto `imagem_url`); funcionário recebe `403` |
-| `GET /api/admin/veterinarios` | dono e funcionário | Todos os veterinários (inclusive inativos), na ordem da vitrine |
-| `POST /api/admin/veterinarios` | só dono | Cadastra veterinário (`nome`, `especialidade` e `valor_consulta_centavos` inteiro maior que zero obrigatórios; `ativo`/`ordem`/`modalidade`/`horarios` opcionais — padrão presencial e grade padrão `{}`); funcionário recebe `403` |
-| `PATCH /api/admin/veterinarios/:id` | só dono | Edita veterinário (nome, especialidade, valor da consulta, modalidade, grade de horários, ordem, ativo — inclusive reativar); funcionário recebe `403` |
+| `GET /api/admin/veterinarios` | dono e funcionário | Todos os veterinários (inclusive inativos), na ordem da vitrine. Dona vê `whatsapp`/`crmv`/`link_teleconsulta_padrao`/`acesso`; funcionário vê o cadastro operacional com `crmv`, sem whatsapp/link/acesso |
+| `POST /api/admin/veterinarios` | só dono | Cadastra veterinário (`nome`, `especialidade` e `valor_consulta_centavos` inteiro maior que zero obrigatórios; `ativo`/`ordem`/`modalidade`/`horarios`/`whatsapp`/`crmv`/`link_teleconsulta_padrao` opcionais — padrão presencial e grade padrão `{}`); funcionário recebe `403` |
+| `PATCH /api/admin/veterinarios/:id` | só dono | Edita veterinário (nome, especialidade, valor da consulta, modalidade, grade de horários, ordem, ativo, whatsapp, crmv, link padrão — inclusive reativar); funcionário recebe `403` |
 | `DELETE /api/admin/veterinarios/:id` | só dono | Desativa o veterinário (não apaga: preserva o histórico de consultas); funcionário recebe `403` |
+| `POST /api/admin/veterinarios/:id/acesso` | só dono | Cria o acesso do veterinário (`{ email, senha, whatsapp? }`, nome do cadastro, e-mail verificado, WhatsApp obrigatório do corpo ou do cadastro); já havendo acesso ou e-mail, `409` |
+| `PATCH /api/admin/veterinarios/:id/acesso` | só dono | `{ ativo }`; desativar apaga as sessões na hora |
+| `POST /api/admin/veterinarios/:id/acesso/redefinir-senha` | só dono | `{ senha }`; apaga as sessões |
+| `PATCH /api/admin/agendamentos/:id/link-teleconsulta` | só dono | Link da teleconsulta de uma consulta (`https` ou `null`); funcionário `403` |
+| `GET /api/admin/clinico/pets/:petId` | só dono | Ficha clínica completa, **com** observação interna; funcionário `403` |
+| `GET /api/admin/clinico/arquivos/:id/download` | só dono | Baixa arquivo clínico; funcionário `403` |
+| `GET /api/admin/alertas` | dono e funcionário | Alertas internos (funcionário vê os da equipe; dona vê também os dela) |
+| `PATCH /api/admin/alertas/:id/lida` | dono e funcionário | Marca alerta visível como lido |
+| `GET /api/admin/whatsapp/status` | dono e funcionário | `{ configurado, faltando, fila: { pendentes, falhas, nao_enviados, por_status }, ultimas_mensagens }` com números mascarados e nenhum segredo |
+| `GET /api/admin/whatsapp/mensagens` | só dono | Últimas mensagens da outbox, números mascarados |
 | `GET /api/admin/entregas/config` | dono e funcionário | Configuração completa: retirada, WhatsApp e frete (`base_centavos`, `por_km_centavos`, `loja_latitude`, `loja_longitude`) |
 | `PATCH /api/admin/entregas/config` | só dono | Altera parcial: `{ ativa, orientacao, whatsapp_loja, frete_base_centavos, frete_por_km_centavos, loja_latitude, loja_longitude }` (centavos inteiros 0–100000; funcionário recebe `403`) |
 | `PATCH /api/admin/entregas/retirada` | só dono | Endereço antigo da configuração (`{ ativa, orientacao, whatsapp_loja }`); delega para o mesmo tratador de `/config` |
@@ -555,7 +640,8 @@ principal não quebra.
 
 **Papéis e permissões.** O login é único e o front redireciona pelo
 `role`: `cliente` → Clube Dengo, `funcionario` → área do funcionário,
-`dono` → área do dono. Funcionário cuida da agenda e dos produtos, mas
+`dono` → área do dono, `veterinario` → área do veterinário (não é
+equipe da loja: não entra na Central nem no Clube). Funcionário cuida da agenda e dos produtos, mas
 **não altera preço nem publica** — se ele enviar `preco_centavos` ou
 `publicado`, a API responde `403` (nunca ignora em silêncio) e o produto
 fica aguardando o dono precificar. Preço só o dono altera, e publicar
@@ -679,8 +765,9 @@ npm test
 Os testes usam o test runner do próprio Node (`node:test`), sobem a API
 numa porta temporária com um banco falso e não precisam de PostgreSQL nem
 de variáveis de ambiente. As APIs externas do frete (BrasilAPI/OSRM) são
-mockadas via `buscarJson` injetado em `criarApp({ pool, buscarJson })` —
-nenhum teste chama rede de verdade.
+mockadas via `buscarJson` injetado em `criarApp({ pool, buscarJson })` e
+a Meta via `whatsappEnv`/`whatsappFetch` injetados — nenhum teste chama
+rede de verdade.
 
 ## Estrutura
 
@@ -696,7 +783,7 @@ backend/
 ├── db/schema.sql      # estrutura completa, para instalações novas
 ├── db/migrations/     # migrações para o banco que já está no ar
 ├── middleware/origem.js  # confere a origem das escritas
-├── middleware/papel.js   # exige papel (cliente/funcionario/dono)
+├── middleware/papel.js   # exige papel (cliente/funcionario/dono/veterinario)
 ├── utils/validacao.js # e-mail, CPF, WhatsApp e campos de texto
 ├── utils/cpf-protegido.js # HMAC do CPF e forma mascarada (LGPD)
 ├── utils/email.js     # envio pelo Resend (senha, verificação, newsletter)
@@ -714,7 +801,13 @@ backend/
 ├── routes/agendamentos.js
 ├── routes/produtos.js
 ├── routes/servicos.js # serviços com preços por porte (vitrine e dono)
-├── routes/veterinarios.js # veterinários (vitrine e cadastro da dona)
+├── routes/veterinarios.js # veterinários (vitrine, cadastro e acesso)
+├── routes/veterinario.js  # área do veterinário, clínica e alertas
+├── routes/whatsapp.js     # webhook, confirmação, teleconsulta e cron
+├── utils/clinico.js       # link https, arquivo clínico e serializadores
+├── utils/alertas-internos.js # alertas equipe/dona/veterinário
+├── utils/whatsapp.js      # outbox, scheduler, tokens e webhook
+├── utils/agendamento-status.js # status compartilhado Central/veterinário
 ├── routes/pedidos.js  # pedidos do cliente e da equipe, com estoque
 ├── routes/entregas.js # cotação por km, config da loja e áreas legadas
 ├── routes/admin.js    # agenda da equipe, funcionários e resumo
@@ -727,8 +820,9 @@ Seguindo o protótipo "Central do lojista", ainda **não** entraram nesta
 fase e ficam para as próximas, nesta ordem sugerida:
 
 - **Pagamento online**: Pix automático/cobrança no checkout (hoje é
-  Pix após a confirmação ou pagar na retirada) e **WhatsApp
-  automático** pela API oficial (hoje o cliente abre o link `wa.me`).
+  Pix após a confirmação ou pagar na retirada). O WhatsApp oficial
+  dos lembretes/avisos já entrou (migração `016`); o pedido continua
+  pelo link `wa.me` aberto pelo cliente.
 - **Clientes e Clube/planos**: pontos, plano Premium e benefícios.
 - **Configurações da loja**: horários e demais dados da loja (retirada
   e WhatsApp já entraram com os pedidos).

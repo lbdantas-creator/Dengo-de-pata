@@ -59,7 +59,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS newsletter_token_descadastro_unique
 -- - cliente: cadastro público pelo site, sempre com CPF;
 -- - funcionario: criado pelo dono, CPF opcional;
 -- - dono: promovido uma única vez fora do site
---   (scripts/promover-dono.js).
+--   (scripts/promover-dono.js);
+-- - veterinario: criado pela dona e vinculado a um cadastro em
+--   veterinarians (veterinarian_id, migração 016).
 -- Conta inativa (ativo = FALSE) não consegue entrar e perde as sessões;
 -- é assim que um funcionário que sai da equipe perde o acesso.
 CREATE TABLE IF NOT EXISTS customers (
@@ -83,7 +85,19 @@ CREATE TABLE IF NOT EXISTS customers (
     password_hash TEXT NOT NULL,
     whatsapp      VARCHAR(30) NOT NULL,
     role          VARCHAR(20) NOT NULL DEFAULT 'cliente'
-        CHECK (role IN ('cliente', 'funcionario', 'dono')),
+        CONSTRAINT customers_role_veterinario_check
+        CHECK (role IN (
+            'cliente', 'funcionario', 'dono', 'veterinario'
+        )),
+    -- Vínculo do acesso do veterinário (migração 016): obrigatório
+    -- só no papel veterinario, proibido nos demais. A FK entra
+    -- depois da tabela veterinarians, mais abaixo neste arquivo.
+    veterinarian_id BIGINT,
+    CONSTRAINT customers_veterinario_vinculo_check
+        CHECK (
+            (role = 'veterinario' AND veterinarian_id IS NOT NULL)
+            OR (role <> 'veterinario' AND veterinarian_id IS NULL)
+        ),
     ativo         BOOLEAN NOT NULL DEFAULT TRUE,
     -- Preferências de comunicação (ofertas), migração 011.
     -- Padrão LGPD (opt-in): DESLIGADAS por padrão; só ligam quando
@@ -261,6 +275,14 @@ CREATE TABLE IF NOT EXISTS veterinarians (
     -- início, {"1":[8,9,10]} com 1 = segunda e 6 = sábado.
     -- Vazia ({}) é a grade padrão de segunda a sábado, 08:00-17:00.
     horarios                JSONB NOT NULL DEFAULT '{}',
+    -- WhatsApp do veterinário (migração 016): opcional no
+    -- cadastro, obrigatório para criar o acesso e para os avisos
+    -- de presença. Nunca sai na vitrine pública.
+    whatsapp                VARCHAR(30),
+    crmv                    VARCHAR(40),
+    -- Link padrão de teleconsulta (https); a consulta pode ter o
+    -- seu próprio, que prevalece.
+    link_teleconsulta_padrao TEXT,
     created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -268,6 +290,25 @@ CREATE TABLE IF NOT EXISTS veterinarians (
 -- Acelera a vitrine pública (ativos, na ordem de exibição).
 CREATE INDEX IF NOT EXISTS veterinarians_ativo_ordem_idx
     ON veterinarians (ativo, ordem, nome);
+
+-- Vínculo do acesso do veterinário (migração 016): a FK só pode
+-- nascer depois das duas tabelas. Um acesso por veterinário.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'customers_veterinarian_id_fkey'
+    ) THEN
+        ALTER TABLE customers
+            ADD CONSTRAINT customers_veterinarian_id_fkey
+            FOREIGN KEY (veterinarian_id)
+            REFERENCES veterinarians (id) ON DELETE RESTRICT;
+    END IF;
+END $$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS customers_veterinarian_id_unique
+    ON customers (veterinarian_id)
+    WHERE veterinarian_id IS NOT NULL;
 
 -- ==========================================================
 -- Agendamentos
@@ -322,6 +363,22 @@ CREATE TABLE IF NOT EXISTS appointments (
         CONSTRAINT appointments_valor_servico_centavos_check
         CHECK (valor_servico_centavos IS NULL
                OR valor_servico_centavos > 0),
+    -- Teleconsulta, presença e lembretes (migração 016): link
+    -- próprio da consulta (sem ele vale o padrão do veterinário),
+    -- presença confirmada uma única vez e consentimento dos
+    -- lembretes por WhatsApp com carimbo (só consulta grava).
+    link_teleconsulta TEXT,
+    presenca_confirmada_em TIMESTAMPTZ,
+    presenca_confirmada_via VARCHAR(30)
+        CONSTRAINT appointments_presenca_via_check
+        CHECK (
+            presenca_confirmada_via IS NULL
+            OR presenca_confirmada_via IN (
+                'whatsapp_botao', 'link_confirmacao', 'clube'
+            )
+        ),
+    lembretes_whatsapp_consentidos BOOLEAN NOT NULL DEFAULT FALSE,
+    lembretes_whatsapp_consentimento_em TIMESTAMPTZ,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -752,6 +809,7 @@ CREATE TABLE IF NOT EXISTS notifications (
     customer_id BIGINT NOT NULL
         REFERENCES customers (id) ON DELETE CASCADE,
     tipo        VARCHAR(50) NOT NULL
+        CONSTRAINT notifications_tipo_clinico_check
         CHECK (tipo IN (
             'agendamento_criado',
             'agendamento_confirmado',
@@ -764,7 +822,10 @@ CREATE TABLE IF NOT EXISTS notifications (
             'pedido_pronto_retirada',
             'pedido_saiu_entrega',
             'pedido_concluido',
-            'pedido_cancelado'
+            'pedido_cancelado',
+            'prontuario_disponivel',
+            'receita_disponivel',
+            'arquivo_clinico_disponivel'
         )),
     titulo      VARCHAR(120) NOT NULL,
     mensagem    VARCHAR(500) NOT NULL,
@@ -821,3 +882,255 @@ CREATE INDEX IF NOT EXISTS appointments_data_status_idx
 
 CREATE INDEX IF NOT EXISTS pets_created_idx
     ON pets (created_at DESC);
+
+-- ==========================================================
+-- Área clínica e WhatsApp oficial (migração 016)
+-- ==========================================================
+-- Prontuários (um por consulta), receitas, arquivos clínicos
+-- (binário até 5 MiB, download só com permissão), revisões de
+-- cada edição, alertas internos idempotentes e a outbox do
+-- WhatsApp oficial com os eventos do webhook deduplicados.
+CREATE TABLE IF NOT EXISTS prontuarios (
+    id                   BIGSERIAL PRIMARY KEY,
+    pet_id               BIGINT NOT NULL
+        REFERENCES pets (id) ON DELETE CASCADE,
+    -- Um prontuário por consulta.
+    appointment_id       BIGINT NOT NULL
+        CONSTRAINT prontuarios_appointment_unique UNIQUE
+        REFERENCES appointments (id) ON DELETE CASCADE,
+    veterinario_id       BIGINT NOT NULL
+        REFERENCES veterinarians (id) ON DELETE RESTRICT,
+    criado_por           BIGINT
+        REFERENCES customers (id) ON DELETE SET NULL,
+    atualizado_por       BIGINT
+        REFERENCES customers (id) ON DELETE SET NULL,
+    motivo               TEXT NOT NULL,
+    observacoes_exame    TEXT,
+    diagnostico          TEXT,
+    conduta              TEXT,
+    retorno_recomendado  TEXT,
+    -- Nunca sai para o tutor; só veterinário autor e dona.
+    observacao_interna   TEXT,
+    versao               INTEGER NOT NULL DEFAULT 1
+        CHECK (versao > 0),
+    created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS prontuarios_pet_idx
+    ON prontuarios (pet_id, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS prontuarios_veterinario_idx
+    ON prontuarios (veterinario_id, created_at DESC, id DESC);
+
+-- Foto do prontuário antes de cada edição (revisão/auditoria).
+CREATE TABLE IF NOT EXISTS prontuario_revisoes (
+    id             BIGSERIAL PRIMARY KEY,
+    prontuario_id  BIGINT NOT NULL
+        REFERENCES prontuarios (id) ON DELETE CASCADE,
+    versao         INTEGER NOT NULL,
+    snapshot       JSONB NOT NULL,
+    alterado_por   BIGINT
+        REFERENCES customers (id) ON DELETE SET NULL,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS prontuario_revisoes_prontuario_idx
+    ON prontuario_revisoes (prontuario_id, created_at DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS receitas (
+    id                  BIGSERIAL PRIMARY KEY,
+    pet_id              BIGINT NOT NULL
+        REFERENCES pets (id) ON DELETE CASCADE,
+    appointment_id      BIGINT NOT NULL
+        REFERENCES appointments (id) ON DELETE CASCADE,
+    veterinario_id      BIGINT NOT NULL
+        REFERENCES veterinarians (id) ON DELETE RESTRICT,
+    criado_por          BIGINT
+        REFERENCES customers (id) ON DELETE SET NULL,
+    atualizado_por      BIGINT
+        REFERENCES customers (id) ON DELETE SET NULL,
+    orientacoes_gerais  TEXT,
+    -- [{medicamento, dose, frequencia, duracao, orientacoes}],
+    -- de 1 a 30 itens (regra da API).
+    itens               JSONB NOT NULL,
+    versao              INTEGER NOT NULL DEFAULT 1
+        CHECK (versao > 0),
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS receitas_pet_idx
+    ON receitas (pet_id, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS receitas_veterinario_idx
+    ON receitas (veterinario_id, created_at DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS receita_revisoes (
+    id             BIGSERIAL PRIMARY KEY,
+    receita_id     BIGINT NOT NULL
+        REFERENCES receitas (id) ON DELETE CASCADE,
+    versao         INTEGER NOT NULL,
+    snapshot       JSONB NOT NULL,
+    alterado_por   BIGINT
+        REFERENCES customers (id) ON DELETE SET NULL,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS receita_revisoes_receita_idx
+    ON receita_revisoes (receita_id, created_at DESC, id DESC);
+
+-- Arquivo clínico (exame, foto, PDF): o binário mora no banco
+-- (BYTEA, até 5 MiB) e só sai pela rota de download com a
+-- permissão conferida. Tipo conferido pelos magic bytes na API.
+CREATE TABLE IF NOT EXISTS arquivos_clinicos (
+    id              BIGSERIAL PRIMARY KEY,
+    pet_id          BIGINT NOT NULL
+        REFERENCES pets (id) ON DELETE CASCADE,
+    appointment_id  BIGINT
+        REFERENCES appointments (id) ON DELETE SET NULL,
+    prontuario_id   BIGINT
+        REFERENCES prontuarios (id) ON DELETE SET NULL,
+    veterinario_id  BIGINT NOT NULL
+        REFERENCES veterinarians (id) ON DELETE RESTRICT,
+    criado_por      BIGINT
+        REFERENCES customers (id) ON DELETE SET NULL,
+    titulo          VARCHAR(160) NOT NULL,
+    nome_original   VARCHAR(255) NOT NULL,
+    mime_type       VARCHAR(50) NOT NULL
+        CHECK (mime_type IN (
+            'image/jpeg', 'image/png', 'image/webp',
+            'application/pdf'
+        )),
+    tamanho_bytes   INTEGER NOT NULL
+        CHECK (tamanho_bytes > 0
+               AND tamanho_bytes <= 5242880),
+    conteudo        BYTEA NOT NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS arquivos_clinicos_pet_idx
+    ON arquivos_clinicos (pet_id, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS arquivos_clinicos_veterinario_idx
+    ON arquivos_clinicos (veterinario_id, created_at DESC, id DESC);
+
+-- ==========================================================
+-- Alertas internos (equipe, dona, veterinário)
+-- ==========================================================
+CREATE TABLE IF NOT EXISTS alertas_internos (
+    id                   BIGSERIAL PRIMARY KEY,
+    tipo                 VARCHAR(60) NOT NULL,
+    titulo               VARCHAR(160) NOT NULL,
+    mensagem             VARCHAR(1000) NOT NULL,
+    destinatario_tipo    VARCHAR(20) NOT NULL
+        CHECK (destinatario_tipo IN (
+            'equipe', 'dono', 'veterinario'
+        )),
+    veterinario_id       BIGINT
+        REFERENCES veterinarians (id) ON DELETE CASCADE,
+    appointment_id       BIGINT
+        REFERENCES appointments (id) ON DELETE SET NULL,
+    pet_id               BIGINT
+        REFERENCES pets (id) ON DELETE SET NULL,
+    -- Repetir o evento não duplica o alerta.
+    chave_idempotencia   VARCHAR(160) NOT NULL
+        CONSTRAINT alertas_internos_chave_unique UNIQUE,
+    lida                 BOOLEAN NOT NULL DEFAULT FALSE,
+    lida_por             BIGINT
+        REFERENCES customers (id) ON DELETE SET NULL,
+    lida_em              TIMESTAMPTZ,
+    created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CHECK (
+        (destinatario_tipo = 'veterinario'
+            AND veterinario_id IS NOT NULL)
+        OR (destinatario_tipo <> 'veterinario'
+            AND veterinario_id IS NULL)
+    )
+);
+
+CREATE INDEX IF NOT EXISTS alertas_internos_destinatario_idx
+    ON alertas_internos (
+        destinatario_tipo, veterinario_id, lida,
+        created_at DESC, id DESC
+    );
+
+-- ==========================================================
+-- WhatsApp oficial: outbox e eventos do webhook
+-- ==========================================================
+CREATE TABLE IF NOT EXISTS whatsapp_mensagens (
+    id                    BIGSERIAL PRIMARY KEY,
+    -- Ex.: lembrete_24h:123, presenca-confirmada-veterinario:123.
+    chave_idempotencia    VARCHAR(160) NOT NULL
+        CONSTRAINT whatsapp_mensagens_chave_unique UNIQUE,
+    tipo                  VARCHAR(50) NOT NULL
+        CHECK (tipo IN (
+            'lembrete_24h',
+            'lembrete_1h',
+            'presenca_confirmada_veterinario',
+            'presenca_confirmada_proprietario'
+        )),
+    -- Só no lembrete_1h: presencial, teleconsulta_com_link ou
+    -- teleconsulta_sem_link (decide o template).
+    variante              VARCHAR(40),
+    appointment_id        BIGINT
+        REFERENCES appointments (id) ON DELETE SET NULL,
+    destinatario_tipo     VARCHAR(20) NOT NULL
+        CHECK (destinatario_tipo IN (
+            'cliente', 'veterinario', 'proprietario'
+        )),
+    -- Só dígitos com DDI; NULL quando não há número válido.
+    numero_destino        VARCHAR(20),
+    template_nome         VARCHAR(120),
+    idioma                VARCHAR(20) NOT NULL DEFAULT 'pt_BR',
+    parametros            JSONB NOT NULL DEFAULT '[]',
+    botoes                JSONB NOT NULL DEFAULT '[]',
+    status                VARCHAR(50) NOT NULL DEFAULT 'pendente'
+        CHECK (status IN (
+            'pendente',
+            'enviando',
+            'enviado',
+            'entregue',
+            'lido',
+            'falha',
+            'cancelado',
+            'nao_enviado_configuracao',
+            'nao_enviado_sem_consentimento',
+            'nao_enviado_sem_numero',
+            'nao_enviado_mesmo_numero',
+            'nao_enviado_atrasado'
+        )),
+    erro                  TEXT,
+    tentativas            INTEGER NOT NULL DEFAULT 0,
+    proxima_tentativa_em  TIMESTAMPTZ,
+    provider_message_id   VARCHAR(120),
+    provider_status       VARCHAR(30),
+    enviado_em            TIMESTAMPTZ,
+    entregue_em           TIMESTAMPTZ,
+    lido_em               TIMESTAMPTZ,
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS
+    whatsapp_mensagens_provider_id_unique
+    ON whatsapp_mensagens (provider_message_id)
+    WHERE provider_message_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS whatsapp_mensagens_fila_idx
+    ON whatsapp_mensagens (status, proxima_tentativa_em, created_at);
+CREATE INDEX IF NOT EXISTS whatsapp_mensagens_appointment_idx
+    ON whatsapp_mensagens (appointment_id, tipo);
+CREATE INDEX IF NOT EXISTS whatsapp_mensagens_created_idx
+    ON whatsapp_mensagens (created_at DESC, id DESC);
+
+-- Eventos do webhook já processados (a Meta reenvia até receber
+-- 200; o mesmo wamid/status não processa duas vezes). O resumo
+-- guarda só tipo/status e número mascarado, nunca o payload.
+CREATE TABLE IF NOT EXISTS whatsapp_eventos (
+    id          BIGSERIAL PRIMARY KEY,
+    evento_id   VARCHAR(200) NOT NULL
+        CONSTRAINT whatsapp_eventos_evento_unique UNIQUE,
+    tipo        VARCHAR(30) NOT NULL,
+    resumo      JSONB NOT NULL DEFAULT '{}',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+

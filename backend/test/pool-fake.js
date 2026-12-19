@@ -36,6 +36,15 @@ class PoolFake {
         this.servicos = [];
         this.veterinarios = [];
         this.notificacoes = [];
+        // Migração 016: clínica, alertas e WhatsApp.
+        this.prontuarios = [];
+        this.prontuarioRevisoes = [];
+        this.receitas = [];
+        this.receitaRevisoes = [];
+        this.arquivosClinicos = [];
+        this.alertasInternos = [];
+        this.whatsappMensagens = [];
+        this.whatsappEventos = [];
         // Linha única de configurações; null simula banco sem a linha
         // (a API usa o padrão: retirada ativa, WhatsApp da dona e
         // frete R$ 8,00 + R$ 1,50/km do Shopping Barra).
@@ -60,7 +69,15 @@ class PoolFake {
             servicos: 1,
             veterinarios: 1,
             notificacoes: 1,
-            auditoria: 1
+            auditoria: 1,
+            prontuarios: 1,
+            prontuarioRevisoes: 1,
+            receitas: 1,
+            receitaRevisoes: 1,
+            arquivosClinicos: 1,
+            alertasInternos: 1,
+            whatsappMensagens: 1,
+            whatsappEventos: 1
         };
     }
 
@@ -82,6 +99,79 @@ class PoolFake {
         return erro;
     }
 
+    // Projeção do veterinário como a API devolve (migração 016:
+    // whatsapp/crmv/link incluídos; quem filtra por papel é a
+    // rota, como no banco de verdade a consulta traz as colunas).
+    projetarVeterinario(veterinario) {
+        const grade = valor => {
+            if (!valor) return {};
+            return typeof valor === 'string'
+                ? JSON.parse(valor)
+                : valor;
+        };
+        return {
+            id: veterinario.id,
+            nome: veterinario.nome,
+            especialidade: veterinario.especialidade,
+            valor_consulta_centavos:
+                veterinario.valor_consulta_centavos,
+            ativo: veterinario.ativo !== false,
+            ordem: veterinario.ordem ?? 0,
+            modalidade: veterinario.modalidade ?? 'presencial',
+            horarios: grade(veterinario.horarios),
+            whatsapp: veterinario.whatsapp ?? null,
+            crmv: veterinario.crmv ?? null,
+            link_teleconsulta_padrao:
+                veterinario.link_teleconsulta_padrao ?? null
+        };
+    }
+
+    // INSERT genérico das tabelas clínicas: lê as colunas da
+    // consulta e casa com os parâmetros ($n). Um prontuário por
+    // consulta é o único índice que barra com erro (23505).
+    inserirClinico(tabela, consulta, params, padroes) {
+        const casamento = consulta.match(
+            /\(([^)]+)\) VALUES \(([^)]+)\)/
+        );
+        const colunas = casamento[1].split(', ')
+            .map(coluna => coluna.trim());
+        const valores = casamento[2].split(', ')
+            .map(valor => valor.trim());
+
+        const registro = {
+            id: this.novoId(tabela),
+            ...padroes,
+            created_at: new Date(),
+            updated_at: new Date()
+        };
+
+        colunas.forEach((coluna, indice) => {
+            const valor = valores[indice];
+            const parametro = valor.match(/^\$(\d+)/);
+            let dado = parametro
+                ? params[Number(parametro[1]) - 1]
+                : null;
+            if ((coluna === 'itens' || coluna === 'snapshot') &&
+                typeof dado === 'string') {
+                dado = JSON.parse(dado);
+            }
+            registro[coluna] = dado ?? null;
+        });
+
+        if (tabela === 'prontuarios' &&
+            this.prontuarios.some(item =>
+                mesmoId(item.appointment_id,
+                    registro.appointment_id)
+            )) {
+            throw this.erroDuplicado(
+                'prontuarios_appointment_unique'
+            );
+        }
+
+        this[tabela].push(registro);
+        return { rows: [{ ...registro }] };
+    }
+
     // Aplica um UPDATE dinâmico ("campo = $3, outro = $4, updated_at =
     // NOW()") sobre o registro, usando os parâmetros a partir do índice
     // informado.
@@ -90,10 +180,16 @@ class PoolFake {
             .slice(consulta.indexOf(' SET ') + 5, consulta.indexOf(' WHERE '));
 
         for (const atribuicao of trechoSet.split(', ')) {
-            const casamento = atribuicao.match(/^(\w+) = \$(\d+)$/);
+            const casamento = atribuicao.match(
+                /^(\w+) = \$(\d+)(::jsonb)?$/
+            );
 
             if (casamento) {
-                registro[casamento[1]] = params[Number(casamento[2]) - 1];
+                const valor = params[Number(casamento[2]) - 1];
+                registro[casamento[1]] =
+                    casamento[3] && typeof valor === 'string'
+                        ? JSON.parse(valor)
+                        : valor;
             } else if (atribuicao === 'ativo = FALSE') {
                 registro.ativo = false;
             }
@@ -146,6 +242,885 @@ class PoolFake {
             consulta.startsWith('RELEASE SAVEPOINT ') ||
             consulta.startsWith('ROLLBACK TO SAVEPOINT ')) {
             return { rows: [] };
+        }
+
+        // ---------- veterinário + WhatsApp (migração 016) ----------
+        // Consultas novas têm marcadores próprios (aliases) e são
+        // tratadas antes dos ramos genéricos antigos, que casariam
+        // por substring (FROM veterinarians, FROM appointments...).
+
+        // Acesso do veterinário: criar conta vinculada.
+        if (consulta.startsWith('INSERT INTO customers') &&
+            consulta.includes('veterinarian_id')) {
+            const [full_name, email, password_hash, whatsapp,
+                veterinarian_id] = params;
+            if (this.clientes.some(
+                cliente => cliente.email === email
+            )) {
+                throw this.erroDuplicado('customers_email_unique');
+            }
+            if (this.clientes.some(cliente =>
+                mesmoId(cliente.veterinarian_id, veterinarian_id)
+            )) {
+                throw this.erroDuplicado(
+                    'customers_veterinarian_id_unique'
+                );
+            }
+            const conta = {
+                id: this.novoId('clientes'),
+                full_name,
+                cpf: null,
+                cpf_hash: null,
+                cpf_ultimos_digitos: null,
+                email,
+                password_hash,
+                whatsapp,
+                role: 'veterinario',
+                veterinarian_id: String(veterinarian_id),
+                ativo: true,
+                ofertas_email: false,
+                ofertas_whatsapp: false,
+                preferencias_comunicacao_atualizadas_em: null,
+                email_verificado_em: new Date(),
+                anonimizado_em: null,
+                created_at: new Date()
+            };
+            this.clientes.push(conta);
+            return { rows: [{ ...conta }] };
+        }
+
+        // Acesso existente de um veterinário.
+        if (consulta.includes('FROM customers') &&
+            consulta.includes('WHERE veterinarian_id = $1')) {
+            const [veterinarian_id] = params;
+            const conta = this.clientes.find(cliente =>
+                mesmoId(cliente.veterinarian_id, veterinarian_id)
+            );
+            return {
+                rows: conta
+                    ? [{
+                        acesso_customer_id: conta.id,
+                        acesso_email: conta.email,
+                        acesso_ativo: conta.ativo !== false
+                    }]
+                    : []
+            };
+        }
+
+        // Ativar/desativar acesso do veterinário.
+        if (consulta.startsWith('UPDATE customers') &&
+            consulta.includes('veterinarian_id = $2')) {
+            const [id, veterinarian_id, ativo] = params;
+            const conta = this.clientes.find(cliente =>
+                mesmoId(cliente.id, id) &&
+                mesmoId(cliente.veterinarian_id, veterinarian_id)
+            );
+            if (!conta) {
+                return { rows: [] };
+            }
+            conta.ativo = ativo;
+            return {
+                rows: [{
+                    id: conta.id,
+                    email: conta.email,
+                    ativo: conta.ativo
+                }]
+            };
+        }
+
+        // Sincroniza o WhatsApp da conta com o do cadastro.
+        if (consulta.startsWith('UPDATE customers') &&
+            consulta.includes('SET whatsapp = $2')) {
+            const [id, whatsapp] = params;
+            const conta = this.clientes.find(
+                cliente => mesmoId(cliente.id, id)
+            );
+            if (conta) {
+                conta.whatsapp = whatsapp;
+            }
+            return { rows: conta ? [{ id: conta.id }] : [] };
+        }
+
+        // Central: veterinários com o acesso vinculado.
+        if (consulta.includes('FROM veterinarians') &&
+            consulta.includes('acesso_customer_id')) {
+            const rows = [...this.veterinarios]
+                .sort((a, b) =>
+                    (a.ordem ?? 0) - (b.ordem ?? 0) ||
+                    a.nome.localeCompare(b.nome))
+                .map(veterinario => {
+                    const acesso = this.clientes.find(cliente =>
+                        mesmoId(
+                            cliente.veterinarian_id, veterinario.id
+                        )
+                    );
+                    return {
+                        ...this.projetarVeterinario(veterinario),
+                        acesso_customer_id: acesso
+                            ? acesso.id
+                            : null,
+                        acesso_email: acesso ? acesso.email : null,
+                        acesso_ativo: acesso
+                            ? acesso.ativo !== false
+                            : null
+                    };
+                });
+            return { rows };
+        }
+
+        // Consulta completa para WhatsApp/presença/teleconsulta.
+        if (consulta.includes('AS agendamento_id')) {
+            const montar = item => {
+                const pet = this.pets.find(
+                    p => mesmoId(p.id, item.pet_id)
+                );
+                const tutor = this.clientes.find(
+                    cliente => mesmoId(cliente.id, item.customer_id)
+                );
+                const veterinario = this.veterinarios.find(
+                    v => mesmoId(v.id, item.veterinario_id)
+                );
+                return {
+                    agendamento_id: item.id,
+                    customer_id: item.customer_id,
+                    pet_id: item.pet_id,
+                    servico: item.servico,
+                    data_hora: item.data_hora,
+                    status: item.status,
+                    observacoes: item.observacoes ?? null,
+                    veterinario_id: item.veterinario_id ?? null,
+                    valor_consulta_centavos:
+                        item.valor_consulta_centavos ?? null,
+                    modalidade_consulta:
+                        item.modalidade_consulta ?? null,
+                    link_teleconsulta:
+                        item.link_teleconsulta ?? null,
+                    presenca_confirmada_em:
+                        item.presenca_confirmada_em ?? null,
+                    presenca_confirmada_via:
+                        item.presenca_confirmada_via ?? null,
+                    lembretes_whatsapp_consentidos:
+                        item.lembretes_whatsapp_consentidos === true,
+                    pet_nome: pet ? pet.nome : null,
+                    cliente_nome: tutor ? tutor.full_name : null,
+                    cliente_whatsapp: tutor ? tutor.whatsapp : null,
+                    cliente_email: tutor ? tutor.email : null,
+                    veterinario_nome: veterinario
+                        ? veterinario.nome
+                        : null,
+                    veterinario_whatsapp: veterinario
+                        ? veterinario.whatsapp ?? null
+                        : null,
+                    veterinario_link_padrao: veterinario
+                        ? veterinario.link_teleconsulta_padrao ??
+                            null
+                        : null
+                };
+            };
+
+            if (consulta.includes('a.id = $1')) {
+                const [id] = params;
+                const item = this.agendamentos.find(
+                    agendamento => mesmoId(agendamento.id, id)
+                );
+                return { rows: item ? [montar(item)] : [] };
+            }
+
+            const [inicio, fim] = params;
+            const rows = this.agendamentos
+                .filter(item =>
+                    item.servico === 'Consulta veterinária' &&
+                    item.veterinario_id != null &&
+                    ['aguardando_confirmacao', 'confirmado']
+                        .includes(item.status) &&
+                    new Date(item.data_hora) >= new Date(inicio) &&
+                    new Date(item.data_hora) <= new Date(fim))
+                .sort((a, b) =>
+                    new Date(a.data_hora) - new Date(b.data_hora))
+                .map(montar);
+            return { rows };
+        }
+
+        // Agenda do veterinário (e consultas do paciente dele).
+        if (consulta.includes('AS agenda_id')) {
+            const [veterinario_id, pet_id, status, inicio, fim] =
+                params;
+            const rows = this.agendamentos
+                .filter(item =>
+                    mesmoId(item.veterinario_id, veterinario_id) &&
+                    (!pet_id || mesmoId(item.pet_id, pet_id)) &&
+                    (!status || item.status === status) &&
+                    this.noPeriodo(item.data_hora, inicio, fim))
+                .sort((a, b) =>
+                    new Date(a.data_hora) - new Date(b.data_hora) ||
+                    Number(a.id) - Number(b.id))
+                .slice(0, 500)
+                .map(item => {
+                    const pet = this.pets.find(
+                        p => mesmoId(p.id, item.pet_id)
+                    );
+                    const tutor = this.clientes.find(cliente =>
+                        mesmoId(cliente.id, item.customer_id)
+                    );
+                    const veterinario = this.veterinarios.find(
+                        v => mesmoId(v.id, item.veterinario_id)
+                    );
+                    return {
+                        agenda_id: item.id,
+                        servico: item.servico,
+                        data_hora: item.data_hora,
+                        status: item.status,
+                        observacoes: item.observacoes ?? null,
+                        modalidade_consulta:
+                            item.modalidade_consulta ?? null,
+                        valor_consulta_centavos:
+                            item.valor_consulta_centavos ?? null,
+                        link_teleconsulta:
+                            item.link_teleconsulta ?? null,
+                        presenca_confirmada_em:
+                            item.presenca_confirmada_em ?? null,
+                        presenca_confirmada_via:
+                            item.presenca_confirmada_via ?? null,
+                        lembretes_whatsapp_consentidos:
+                            item.lembretes_whatsapp_consentidos ===
+                                true,
+                        pet_id: item.pet_id,
+                        customer_id: item.customer_id,
+                        veterinario_id: item.veterinario_id,
+                        pet_nome: pet.nome,
+                        pet_especie: pet.especie,
+                        pet_raca: pet.raca ?? null,
+                        pet_foto_url: pet.foto_url ?? null,
+                        pet_avatar_modelo:
+                            pet.avatar_modelo ?? null,
+                        cliente_nome: tutor.full_name,
+                        cliente_whatsapp: tutor.whatsapp,
+                        cliente_email: tutor.email,
+                        veterinario_link_padrao: veterinario
+                            ? veterinario
+                                .link_teleconsulta_padrao ?? null
+                            : null
+                    };
+                });
+            return { rows };
+        }
+
+        // Pacientes do veterinário (consultas dele com pet/tutor).
+        if (consulta.includes('AS paciente_consulta_id')) {
+            const [veterinario_id] = params;
+            const rows = this.agendamentos
+                .filter(item =>
+                    mesmoId(item.veterinario_id, veterinario_id))
+                .sort((a, b) =>
+                    new Date(a.data_hora) - new Date(b.data_hora))
+                .map(item => {
+                    const pet = this.pets.find(
+                        p => mesmoId(p.id, item.pet_id)
+                    );
+                    const tutor = this.clientes.find(cliente =>
+                        mesmoId(cliente.id, item.customer_id)
+                    );
+                    return {
+                        paciente_consulta_id: item.id,
+                        pet_id: item.pet_id,
+                        data_hora: item.data_hora,
+                        status: item.status,
+                        pet_nome: pet.nome,
+                        pet_especie: pet.especie,
+                        pet_raca: pet.raca ?? null,
+                        pet_foto_url: pet.foto_url ?? null,
+                        pet_avatar_modelo:
+                            pet.avatar_modelo ?? null,
+                        customer_id: item.customer_id,
+                        tutor_nome: tutor.full_name,
+                        tutor_whatsapp: tutor.whatsapp,
+                        tutor_email: tutor.email
+                    };
+                });
+            return { rows };
+        }
+
+        // Pet com tutor (ficha clínica).
+        if (consulta.includes('AS ficha_pet_id')) {
+            const [id] = params;
+            const pet = this.pets.find(
+                item => mesmoId(item.id, id)
+            );
+            if (!pet) {
+                return { rows: [] };
+            }
+            const tutor = this.clientes.find(cliente =>
+                mesmoId(cliente.id, pet.customer_id)
+            );
+            return {
+                rows: [{
+                    ficha_pet_id: pet.id,
+                    customer_id: pet.customer_id,
+                    nome: pet.nome,
+                    especie: pet.especie,
+                    raca: pet.raca ?? null,
+                    sexo: pet.sexo ?? null,
+                    data_nascimento: pet.data_nascimento ?? null,
+                    peso_kg: pet.peso_kg ?? null,
+                    informacoes_saude:
+                        pet.informacoes_saude ?? null,
+                    foto_url: pet.foto_url ?? null,
+                    avatar_modelo: pet.avatar_modelo ?? null,
+                    ativo: pet.ativo !== false,
+                    tutor_nome: tutor ? tutor.full_name : null,
+                    tutor_whatsapp: tutor ? tutor.whatsapp : null,
+                    tutor_email: tutor ? tutor.email : null
+                }]
+            };
+        }
+
+        // Vínculo paciente-veterinário.
+        if (consulta.includes('AS paciente_vinculo_id')) {
+            const [veterinario_id, pet_id] = params;
+            const item = this.agendamentos.find(agendamento =>
+                mesmoId(agendamento.veterinario_id, veterinario_id) &&
+                mesmoId(agendamento.pet_id, pet_id)
+            );
+            return {
+                rows: item
+                    ? [{ paciente_vinculo_id: item.id }]
+                    : []
+            };
+        }
+
+        // Consulta de um veterinário (com pet opcional) ou pelo id.
+        if (consulta.includes('AS consulta_vinculo_id')) {
+            const [id, veterinario_id, pet_id] = params;
+            const item = this.agendamentos.find(agendamento =>
+                mesmoId(agendamento.id, id) &&
+                (veterinario_id === undefined ||
+                    veterinario_id === null ||
+                    mesmoId(
+                        agendamento.veterinario_id, veterinario_id
+                    )) &&
+                (pet_id === undefined || pet_id === null ||
+                    mesmoId(agendamento.pet_id, pet_id))
+            );
+            return {
+                rows: item
+                    ? [{
+                        consulta_vinculo_id: item.id,
+                        id: item.id,
+                        customer_id: item.customer_id,
+                        pet_id: item.pet_id,
+                        veterinario_id:
+                            item.veterinario_id ?? null,
+                        status: item.status,
+                        data_hora: item.data_hora,
+                        servico: item.servico,
+                        modalidade_consulta:
+                            item.modalidade_consulta ?? null,
+                        link_teleconsulta:
+                            item.link_teleconsulta ?? null
+                    }]
+                    : []
+            };
+        }
+
+        // Confirmar presença (uma vez só).
+        if (consulta.startsWith('UPDATE appointments') &&
+            consulta.includes('presenca_confirmada_em = $2')) {
+            const [id, presenca_confirmada_em,
+                presenca_confirmada_via] = params;
+            const item = this.agendamentos.find(agendamento =>
+                mesmoId(agendamento.id, id) &&
+                !agendamento.presenca_confirmada_em
+            );
+            if (!item) {
+                return { rows: [] };
+            }
+            item.presenca_confirmada_em = presenca_confirmada_em;
+            item.presenca_confirmada_via = presenca_confirmada_via;
+            item.updated_at = new Date();
+            return { rows: [{ ...item }] };
+        }
+
+        // Link da teleconsulta da consulta.
+        if (consulta.startsWith('UPDATE appointments') &&
+            consulta.includes('SET link_teleconsulta = $2')) {
+            const [id, link_teleconsulta, veterinario_id] = params;
+            const item = this.agendamentos.find(agendamento =>
+                mesmoId(agendamento.id, id) &&
+                (veterinario_id === undefined ||
+                    mesmoId(
+                        agendamento.veterinario_id, veterinario_id
+                    ))
+            );
+            if (!item) {
+                return { rows: [] };
+            }
+            item.link_teleconsulta = link_teleconsulta;
+            item.updated_at = new Date();
+            return { rows: [{ ...item }] };
+        }
+
+        // ---------- prontuários, receitas, arquivos ----------
+        if (consulta.includes('AS prontuario_vinculo_id')) {
+            const [id, veterinario_id, pet_id] = params;
+            const item = this.prontuarios.find(prontuario =>
+                mesmoId(prontuario.id, id) &&
+                mesmoId(prontuario.veterinario_id, veterinario_id) &&
+                mesmoId(prontuario.pet_id, pet_id)
+            );
+            return {
+                rows: item
+                    ? [{ prontuario_vinculo_id: item.id }]
+                    : []
+            };
+        }
+
+        if (consulta.startsWith('INSERT INTO prontuarios')) {
+            return this.inserirClinico(
+                'prontuarios', consulta, params,
+                { versao: 1 }
+            );
+        }
+
+        if (consulta.startsWith('INSERT INTO prontuario_revisoes')) {
+            return this.inserirClinico(
+                'prontuarioRevisoes', consulta, params, {}
+            );
+        }
+
+        if (consulta.startsWith('INSERT INTO receitas')) {
+            return this.inserirClinico(
+                'receitas', consulta, params,
+                { versao: 1 }
+            );
+        }
+
+        if (consulta.startsWith('INSERT INTO receita_revisoes')) {
+            return this.inserirClinico(
+                'receitaRevisoes', consulta, params, {}
+            );
+        }
+
+        if (consulta.startsWith('INSERT INTO arquivos_clinicos')) {
+            return this.inserirClinico(
+                'arquivosClinicos', consulta, params, {}
+            );
+        }
+
+        if (consulta.startsWith('UPDATE prontuarios') ||
+            consulta.startsWith('UPDATE receitas')) {
+            const tabela = consulta.startsWith('UPDATE prontuarios')
+                ? this.prontuarios
+                : this.receitas;
+            const [id] = params;
+            const item = tabela.find(
+                registro => mesmoId(registro.id, id)
+            );
+            if (!item) {
+                return { rows: [] };
+            }
+            this.aplicarUpdate(item, consulta, params, 2);
+            if (consulta.includes('versao = versao + 1')) {
+                item.versao = (Number(item.versao) || 1) + 1;
+            }
+            return { rows: [{ ...item }] };
+        }
+
+        if (consulta.includes('FROM prontuarios') ||
+            consulta.includes('FROM receitas') ||
+            consulta.includes('FROM arquivos_clinicos')) {
+            const nomeTabela = consulta.includes('FROM prontuarios')
+                ? 'prontuarios'
+                : consulta.includes('FROM receitas')
+                    ? 'receitas'
+                    : 'arquivosClinicos';
+            const tabela = this[nomeTabela];
+
+            // Download do arquivo (com o tutor do pet).
+            if (consulta.includes('ar.conteudo')) {
+                const [id] = params;
+                const arquivo = tabela.find(
+                    item => mesmoId(item.id, id)
+                );
+                if (!arquivo) {
+                    return { rows: [] };
+                }
+                const pet = this.pets.find(
+                    item => mesmoId(item.id, arquivo.pet_id)
+                );
+                return {
+                    rows: [{
+                        ...arquivo,
+                        tutor_id: pet ? pet.customer_id : null
+                    }]
+                };
+            }
+
+            const comVeterinario = item => {
+                const veterinario = this.veterinarios.find(
+                    v => mesmoId(v.id, item.veterinario_id)
+                );
+                return {
+                    ...item,
+                    veterinario_nome: veterinario
+                        ? veterinario.nome
+                        : null
+                };
+            };
+
+            // Um documento pelo id e veterinário (edição).
+            if (consulta.includes('.id = $1')) {
+                const [id, veterinario_id] = params;
+                const item = tabela.find(registro =>
+                    mesmoId(registro.id, id) &&
+                    mesmoId(
+                        registro.veterinario_id, veterinario_id
+                    )
+                );
+                return {
+                    rows: item ? [comVeterinario(item)] : []
+                };
+            }
+
+            // Lista da ficha: por pet, veterinário opcional.
+            const [pet_id, veterinario_id] = params;
+            const rows = tabela
+                .filter(item =>
+                    mesmoId(item.pet_id, pet_id) &&
+                    (!veterinario_id ||
+                        mesmoId(
+                            item.veterinario_id, veterinario_id
+                        )))
+                .sort((a, b) =>
+                    new Date(b.created_at) -
+                        new Date(a.created_at) ||
+                    Number(b.id) - Number(a.id))
+                .map(item => {
+                    const linha = comVeterinario(item);
+                    delete linha.conteudo;
+                    return linha;
+                });
+            return { rows };
+        }
+
+        // ---------- alertas internos ----------
+        if (consulta.startsWith('INSERT INTO alertas_internos')) {
+            const [tipo, titulo, mensagem, destinatario_tipo,
+                veterinario_id, appointment_id, pet_id,
+                chave_idempotencia] = params;
+            if (this.alertasInternos.some(alerta =>
+                alerta.chave_idempotencia === chave_idempotencia
+            )) {
+                return { rows: [] };
+            }
+            const alerta = {
+                id: this.novoId('alertasInternos'),
+                tipo,
+                titulo,
+                mensagem,
+                destinatario_tipo,
+                veterinario_id: veterinario_id ?? null,
+                appointment_id: appointment_id ?? null,
+                pet_id: pet_id ?? null,
+                chave_idempotencia,
+                lida: false,
+                lida_por: null,
+                lida_em: null,
+                created_at: new Date()
+            };
+            this.alertasInternos.push(alerta);
+            return { rows: [{ id: alerta.id }] };
+        }
+
+        if (consulta.includes('FROM alertas_internos')) {
+            const [destinatarios, veterinario_id, somenteNaoLidas] =
+                params;
+            const rows = this.alertasInternos
+                .filter(alerta =>
+                    destinatarios.includes(
+                        alerta.destinatario_tipo
+                    ) &&
+                    (!veterinario_id ||
+                        mesmoId(
+                            alerta.veterinario_id, veterinario_id
+                        )) &&
+                    (!somenteNaoLidas || !alerta.lida))
+                .sort((a, b) =>
+                    new Date(b.created_at) -
+                        new Date(a.created_at) ||
+                    Number(b.id) - Number(a.id))
+                .slice(0, 100)
+                .map(alerta => ({ ...alerta }));
+            return { rows };
+        }
+
+        if (consulta.startsWith('UPDATE alertas_internos')) {
+            const [id, destinatarios, veterinario_id, lida_por] =
+                params;
+            const alerta = this.alertasInternos.find(item =>
+                mesmoId(item.id, id) &&
+                destinatarios.includes(item.destinatario_tipo) &&
+                (!veterinario_id ||
+                    mesmoId(item.veterinario_id, veterinario_id))
+            );
+            if (!alerta) {
+                return { rows: [] };
+            }
+            alerta.lida = true;
+            alerta.lida_por = lida_por;
+            alerta.lida_em = new Date();
+            return { rows: [{ ...alerta }] };
+        }
+
+        // ---------- WhatsApp: outbox e eventos ----------
+        if (consulta.startsWith('INSERT INTO whatsapp_mensagens')) {
+            const [chave_idempotencia, tipo, variante,
+                appointment_id, destinatario_tipo, numero_destino,
+                template_nome, idioma, parametros, botoes, status,
+                erro] = params;
+            if (this.whatsappMensagens.some(mensagem =>
+                mensagem.chave_idempotencia === chave_idempotencia
+            )) {
+                return { rows: [] };
+            }
+            const mensagem = {
+                id: this.novoId('whatsappMensagens'),
+                chave_idempotencia,
+                tipo,
+                variante: variante ?? null,
+                appointment_id: appointment_id ?? null,
+                destinatario_tipo,
+                numero_destino: numero_destino ?? null,
+                template_nome: template_nome ?? null,
+                idioma: idioma || 'pt_BR',
+                parametros: typeof parametros === 'string'
+                    ? JSON.parse(parametros)
+                    : parametros,
+                botoes: typeof botoes === 'string'
+                    ? JSON.parse(botoes)
+                    : botoes,
+                status: status || 'pendente',
+                erro: erro ?? null,
+                tentativas: 0,
+                proxima_tentativa_em: null,
+                provider_message_id: null,
+                provider_status: null,
+                enviado_em: null,
+                entregue_em: null,
+                lido_em: null,
+                created_at: new Date(),
+                updated_at: new Date()
+            };
+            this.whatsappMensagens.push(mensagem);
+            return { rows: [{ id: mensagem.id }] };
+        }
+
+        if (consulta.startsWith('INSERT INTO whatsapp_eventos')) {
+            const [evento_id, tipo, resumo] = params;
+            if (this.whatsappEventos.some(evento =>
+                evento.evento_id === evento_id
+            )) {
+                return { rows: [] };
+            }
+            const evento = {
+                id: this.novoId('whatsappEventos'),
+                evento_id,
+                tipo,
+                resumo: typeof resumo === 'string'
+                    ? JSON.parse(resumo)
+                    : resumo,
+                created_at: new Date()
+            };
+            this.whatsappEventos.push(evento);
+            return { rows: [{ id: evento.id }] };
+        }
+
+        // Destrava linha presa em 'enviando'.
+        if (consulta.startsWith('UPDATE whatsapp_mensagens') &&
+            consulta.includes("status = 'pendente'") &&
+            consulta.includes("status = 'enviando'")) {
+            const [limite] = params;
+            for (const mensagem of this.whatsappMensagens) {
+                if (mensagem.status === 'enviando' &&
+                    new Date(mensagem.updated_at) <
+                        new Date(limite)) {
+                    mensagem.status = 'pendente';
+                    mensagem.updated_at = new Date();
+                }
+            }
+            return { rows: [] };
+        }
+
+        // Cancela lembretes pendentes da consulta.
+        if (consulta.startsWith('UPDATE whatsapp_mensagens') &&
+            consulta.includes("status = 'cancelado'")) {
+            const [appointment_id] = params;
+            for (const mensagem of this.whatsappMensagens) {
+                if (mesmoId(mensagem.appointment_id, appointment_id) &&
+                    ['lembrete_24h', 'lembrete_1h']
+                        .includes(mensagem.tipo) &&
+                    ['pendente', 'nao_enviado_configuracao']
+                        .includes(mensagem.status)) {
+                    mensagem.status = 'cancelado';
+                    mensagem.updated_at = new Date();
+                }
+            }
+            return { rows: [] };
+        }
+
+        // Reserva a linha para envio (claim).
+        if (consulta.startsWith('UPDATE whatsapp_mensagens') &&
+            consulta.includes("status = 'enviando'")) {
+            const [id] = params;
+            const mensagem = this.whatsappMensagens.find(item =>
+                mesmoId(item.id, id) &&
+                ['pendente', 'nao_enviado_configuracao', 'falha']
+                    .includes(item.status)
+            );
+            if (!mensagem) {
+                return { rows: [] };
+            }
+            mensagem.status = 'enviando';
+            mensagem.tentativas =
+                (Number(mensagem.tentativas) || 0) + 1;
+            mensagem.updated_at = new Date();
+            return {
+                rows: [{
+                    id: mensagem.id,
+                    tentativas: mensagem.tentativas
+                }]
+            };
+        }
+
+        // Resultado do envio / atualização da linha.
+        if (consulta.startsWith('UPDATE whatsapp_mensagens') &&
+            consulta.includes('provider_message_id =')) {
+            const [id, status, erro, proxima_tentativa_em,
+                provider_message_id, template_nome, parametros,
+                botoes, variante, enviado_em] = params;
+            const mensagem = this.whatsappMensagens.find(item =>
+                mesmoId(item.id, id)
+            );
+            if (!mensagem) {
+                return { rows: [] };
+            }
+            mensagem.status = status;
+            mensagem.erro = erro ?? null;
+            mensagem.proxima_tentativa_em =
+                proxima_tentativa_em ?? null;
+            if (provider_message_id) {
+                mensagem.provider_message_id = provider_message_id;
+            }
+            if (template_nome) {
+                mensagem.template_nome = template_nome;
+            }
+            if (parametros !== null && parametros !== undefined) {
+                mensagem.parametros =
+                    typeof parametros === 'string'
+                        ? JSON.parse(parametros)
+                        : parametros;
+            }
+            if (botoes !== null && botoes !== undefined) {
+                mensagem.botoes = typeof botoes === 'string'
+                    ? JSON.parse(botoes)
+                    : botoes;
+            }
+            if (variante) {
+                mensagem.variante = variante;
+            }
+            if (enviado_em) {
+                mensagem.enviado_em = enviado_em;
+            }
+            mensagem.updated_at = new Date();
+            return { rows: [{ id: mensagem.id }] };
+        }
+
+        // Status do provedor (webhook).
+        if (consulta.startsWith('UPDATE whatsapp_mensagens') &&
+            consulta.includes('provider_status = $3')) {
+            const [id, status, provider_status, erro, entregue_em,
+                lido_em] = params;
+            const mensagem = this.whatsappMensagens.find(item =>
+                mesmoId(item.id, id)
+            );
+            if (!mensagem) {
+                return { rows: [] };
+            }
+            mensagem.status = status;
+            mensagem.provider_status = provider_status;
+            if (erro) {
+                mensagem.erro = erro;
+            }
+            if (entregue_em) {
+                mensagem.entregue_em = entregue_em;
+            }
+            if (lido_em) {
+                mensagem.lido_em = lido_em;
+            }
+            mensagem.updated_at = new Date();
+            return { rows: [{ id: mensagem.id }] };
+        }
+
+        if (consulta.includes('FROM whatsapp_mensagens') &&
+            consulta.includes('provider_message_id = $1')) {
+            const [provider_message_id] = params;
+            const mensagem = this.whatsappMensagens.find(item =>
+                item.provider_message_id === provider_message_id
+            );
+            return {
+                rows: mensagem
+                    ? [{
+                        id: mensagem.id,
+                        status: mensagem.status
+                    }]
+                    : []
+            };
+        }
+
+        if (consulta.includes('FROM whatsapp_mensagens') &&
+            consulta.includes('GROUP BY status')) {
+            const contagem = {};
+            for (const mensagem of this.whatsappMensagens) {
+                contagem[mensagem.status] =
+                    (contagem[mensagem.status] || 0) + 1;
+            }
+            return {
+                rows: Object.entries(contagem).map(
+                    ([status, total]) => ({ status, total })
+                )
+            };
+        }
+
+        // Fila para envio.
+        if (consulta.includes('FROM whatsapp_mensagens') &&
+            consulta.includes('proxima_tentativa_em <= $1')) {
+            const [agora] = params;
+            const rows = this.whatsappMensagens
+                .filter(mensagem =>
+                    ['pendente', 'nao_enviado_configuracao',
+                        'falha'].includes(mensagem.status) &&
+                    (!mensagem.proxima_tentativa_em ||
+                        new Date(mensagem.proxima_tentativa_em) <=
+                            new Date(agora)))
+                .sort((a, b) =>
+                    new Date(a.created_at) -
+                        new Date(b.created_at) ||
+                    Number(a.id) - Number(b.id))
+                .slice(0, 100)
+                .map(mensagem => ({ ...mensagem }));
+            return { rows };
+        }
+
+        // Últimas mensagens (Central).
+        if (consulta.includes('FROM whatsapp_mensagens')) {
+            const [limite] = params;
+            const rows = [...this.whatsappMensagens]
+                .sort((a, b) =>
+                    new Date(b.created_at) -
+                        new Date(a.created_at) ||
+                    Number(b.id) - Number(a.id))
+                .slice(0, limite || 20)
+                .map(mensagem => ({ ...mensagem }));
+            return { rows };
         }
 
         // ---------- auditoria (migração 015) ----------
@@ -837,6 +1812,9 @@ class PoolFake {
                 return { rows: [] };
             }
 
+            const veterinario = this.veterinarios.find(item =>
+                mesmoId(item.id, cliente.veterinarian_id)
+            );
             return {
                 rows: [{
                     id: cliente.id,
@@ -846,7 +1824,28 @@ class PoolFake {
                     role: cliente.role || 'cliente',
                     ativo: cliente.ativo !== false,
                     email_verificado_em:
-                        cliente.email_verificado_em ?? null
+                        cliente.email_verificado_em ?? null,
+                    veterinarian_id:
+                        cliente.veterinarian_id ?? null,
+                    veterinario_nome: veterinario
+                        ? veterinario.nome
+                        : null,
+                    veterinario_especialidade: veterinario
+                        ? veterinario.especialidade
+                        : null,
+                    veterinario_modalidade: veterinario
+                        ? veterinario.modalidade ?? 'presencial'
+                        : null,
+                    veterinario_crmv: veterinario
+                        ? veterinario.crmv ?? null
+                        : null,
+                    veterinario_whatsapp: veterinario
+                        ? veterinario.whatsapp ?? null
+                        : null,
+                    veterinario_link_padrao: veterinario
+                        ? veterinario.link_teleconsulta_padrao ??
+                            null
+                        : null
                 }]
             };
         }
@@ -921,7 +1920,7 @@ class PoolFake {
 
         // Login: busca a conta pelo e-mail, com o hash da senha.
         if (consulta.includes('password_hash') &&
-            consulta.includes('LOWER(email)')) {
+            consulta.includes('LOWER(')) {
             const [email] = params;
             const cliente = this.clientes.find(
                 item => item.email.toLowerCase() === email
@@ -931,11 +1930,36 @@ class PoolFake {
                 return { rows: [] };
             }
 
+            const veterinarioLogin = this.veterinarios.find(item =>
+                mesmoId(item.id, cliente.veterinarian_id)
+            );
             return {
                 rows: [{
                     ...cliente,
                     role: cliente.role || 'cliente',
-                    ativo: cliente.ativo !== false
+                    ativo: cliente.ativo !== false,
+                    veterinarian_id:
+                        cliente.veterinarian_id ?? null,
+                    veterinario_nome: veterinarioLogin
+                        ? veterinarioLogin.nome
+                        : null,
+                    veterinario_especialidade: veterinarioLogin
+                        ? veterinarioLogin.especialidade
+                        : null,
+                    veterinario_modalidade: veterinarioLogin
+                        ? veterinarioLogin.modalidade ??
+                            'presencial'
+                        : null,
+                    veterinario_crmv: veterinarioLogin
+                        ? veterinarioLogin.crmv ?? null
+                        : null,
+                    veterinario_whatsapp: veterinarioLogin
+                        ? veterinarioLogin.whatsapp ?? null
+                        : null,
+                    veterinario_link_padrao: veterinarioLogin
+                        ? veterinarioLogin
+                            .link_teleconsulta_padrao ?? null
+                        : null
                 }]
             };
         }
@@ -1161,7 +2185,9 @@ class PoolFake {
         if (consulta.startsWith('INSERT INTO appointments')) {
             const [customer_id, pet_id, servico, data_hora, observacoes,
                 veterinario_id, valor_consulta_centavos,
-                modalidade_consulta, valor_servico_centavos] = params;
+                modalidade_consulta, valor_servico_centavos,
+                lembretes_whatsapp_consentidos,
+                lembretes_whatsapp_consentimento_em] = params;
 
             // Índices únicos parciais: com veterinário, único por
             // veterinário+horário; sem, por serviço+horário.
@@ -1197,6 +2223,13 @@ class PoolFake {
                 modalidade_consulta: modalidade_consulta ?? null,
                 valor_servico_centavos:
                     valor_servico_centavos ?? null,
+                link_teleconsulta: null,
+                presenca_confirmada_em: null,
+                presenca_confirmada_via: null,
+                lembretes_whatsapp_consentidos:
+                    lembretes_whatsapp_consentidos === true,
+                lembretes_whatsapp_consentimento_em:
+                    lembretes_whatsapp_consentimento_em ?? null,
                 created_at: new Date(),
                 updated_at: new Date()
             };
@@ -1256,6 +2289,19 @@ class PoolFake {
                             item.valor_servico_centavos ?? null,
                         modalidade_consulta:
                             item.modalidade_consulta ?? null,
+                        link_teleconsulta:
+                            item.link_teleconsulta ?? null,
+                        presenca_confirmada_em:
+                            item.presenca_confirmada_em ?? null,
+                        presenca_confirmada_via:
+                            item.presenca_confirmada_via ?? null,
+                        lembretes_whatsapp_consentidos:
+                            item.lembretes_whatsapp_consentidos ===
+                                true,
+                        veterinario_link_padrao: veterinario
+                            ? veterinario
+                                .link_teleconsulta_padrao ?? null
+                            : null,
                         pet_id: pet.id,
                         pet_nome: pet.nome,
                         pet_especie: pet.especie,
@@ -1295,6 +2341,10 @@ class PoolFake {
                             item.valor_consulta_centavos ?? null,
                         modalidade_consulta:
                             item.modalidade_consulta ?? null,
+                        veterinario_link_padrao: veterinario
+                            ? veterinario
+                                .link_teleconsulta_padrao ?? null
+                            : null,
                         pet_nome: pet.nome,
                         pet_especie: pet.especie,
                         pet_foto_url: pet.foto_url ?? null,
@@ -1314,11 +2364,17 @@ class PoolFake {
             return { rows: item ? [{ ...item }] : [] };
         }
 
-        // Status atual (antes de a equipe mudar).
+        // Status atual (antes de a equipe ou o veterinário mudar;
+        // com veterinario_id, só a consulta dele é encontrada).
         if (consulta.startsWith('SELECT id, status FROM appointments')) {
-            const [id] = params;
+            const [id, veterinario_id] = params;
             const item = this.agendamentos.find(
-                agendamento => mesmoId(agendamento.id, id)
+                agendamento => mesmoId(agendamento.id, id) &&
+                    (veterinario_id === undefined ||
+                        mesmoId(
+                            agendamento.veterinario_id,
+                            veterinario_id
+                        ))
             );
             return { rows: item ? [{ ...item }] : [] };
         }
@@ -2000,17 +3056,8 @@ class PoolFake {
                     ? JSON.parse(valor)
                     : valor;
             };
-            const projetar = veterinario => ({
-                id: veterinario.id,
-                nome: veterinario.nome,
-                especialidade: veterinario.especialidade,
-                valor_consulta_centavos:
-                    veterinario.valor_consulta_centavos,
-                ativo: veterinario.ativo !== false,
-                ordem: veterinario.ordem ?? 0,
-                modalidade: veterinario.modalidade ?? 'presencial',
-                horarios: grade(veterinario.horarios)
-            });
+            const projetar = veterinario =>
+                this.projetarVeterinario(veterinario);
             const ordenados = lista => [...lista]
                 .sort((a, b) =>
                     (a.ordem ?? 0) - (b.ordem ?? 0) ||
@@ -2019,7 +3066,8 @@ class PoolFake {
 
             if (consulta.startsWith('INSERT INTO veterinarians')) {
                 const [nome, especialidade, valor_consulta_centavos,
-                    ativo, ordem, modalidade, horarios] = params;
+                    ativo, ordem, modalidade, horarios, whatsapp,
+                    crmv, link_teleconsulta_padrao] = params;
 
                 const veterinario = {
                     id: this.novoId('veterinarios'),
@@ -2030,6 +3078,10 @@ class PoolFake {
                     ordem,
                     modalidade: modalidade ?? 'presencial',
                     horarios: grade(horarios),
+                    whatsapp: whatsapp ?? null,
+                    crmv: crmv ?? null,
+                    link_teleconsulta_padrao:
+                        link_teleconsulta_padrao ?? null,
                     created_at: new Date(),
                     updated_at: new Date()
                 };

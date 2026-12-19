@@ -39,6 +39,15 @@ const {
 const {
     criarRotasNotificacoes
 } = require('./routes/notificacoes');
+const {
+    criarRotasVeterinario,
+    criarRotasClinico,
+    criarRotasAdminClinico
+} = require('./routes/veterinario');
+const {
+    criarRotasWhatsappWebhook,
+    criarRotasWhatsappPublico
+} = require('./routes/whatsapp');
 const { criarCotadorFrete } = require('./utils/frete-km');
 
 // buscarJson é injetável para os testes mockarem as APIs externas do
@@ -50,7 +59,13 @@ function criarApp({
     enviarEmailVerificacao,
     enviarEmailNewsletter,
     enviarEmailNewsletterJaInscrito,
-    buscarJson
+    buscarJson,
+    // WhatsApp oficial injetável nos testes (ambiente e fetch da
+    // Meta falsos); em produção valem process.env e o fetch
+    // global. Sem credenciais, nada é enviado de verdade e a
+    // outbox registra nao_enviado_configuracao.
+    whatsappEnv = process.env,
+    whatsappFetch = globalThis.fetch
 }) {
     // Cria a aplicação
     const app = express();
@@ -76,14 +91,29 @@ function criarApp({
     // do serviço do mesmo jeito (ambas validadas e limitadas na
     // rota), então só /api/pets e /api/admin/servicos têm teto
     // maior; o resto da API continua em 10kb.
+    // Webhook do WhatsApp antes do parser JSON: a assinatura da
+    // Meta é conferida sobre o corpo bruto, byte a byte.
+    app.use(
+        '/api/whatsapp/webhook',
+        express.raw({ type: '*/*', limit: '256kb' }),
+        criarRotasWhatsappWebhook({ pool, whatsappEnv })
+    );
+
     const jsonPadrao = express.json({ limit: '10kb' });
     const jsonComFoto = express.json({ limit: '600kb' });
+    // Arquivo clínico: até 5 MiB binários em base64 (~6,7 MiB).
+    const jsonComArquivo = express.json({ limit: '8mb' });
     const rotaComFoto = caminho =>
         caminho === '/api/pets' || caminho.startsWith('/api/pets/') ||
         caminho === '/api/admin/servicos' ||
         caminho.startsWith('/api/admin/servicos/');
+    const rotaComArquivo = caminho =>
+        /^\/api\/veterinario\/pacientes\/\d+\/arquivos$/
+            .test(caminho);
     app.use((req, res, next) => {
-        const parser = rotaComFoto(req.path) ? jsonComFoto : jsonPadrao;
+        const parser = rotaComArquivo(req.path)
+            ? jsonComArquivo
+            : rotaComFoto(req.path) ? jsonComFoto : jsonPadrao;
         return parser(req, res, next);
     });
 
@@ -156,8 +186,25 @@ function criarApp({
     }));
     app.use(
         '/api/agendamentos',
-        criarRotasAgendamentos({ pool, exigirAutenticacao })
+        criarRotasAgendamentos({
+            pool, exigirAutenticacao, whatsappEnv
+        })
     );
+
+    // Área do veterinário, ficha clínica do tutor e rotas
+    // públicas do WhatsApp (confirmação pelo link, teleconsulta
+    // e cron de processamento).
+    app.use(
+        '/api/veterinario',
+        criarRotasVeterinario({ pool, exigirAutenticacao })
+    );
+    app.use(
+        '/api/clinico',
+        criarRotasClinico({ pool, exigirAutenticacao })
+    );
+    app.use('/api', criarRotasWhatsappPublico({
+        pool, whatsappEnv, whatsappFetch
+    }));
 
     // Notificações do cliente (área do coração): só lê e marca como
     // lida; quem gera são os eventos de agendamento e pedido.
@@ -206,6 +253,12 @@ function criarApp({
     app.use(
         '/api/admin/veterinarios',
         criarRotasAdminVeterinarios({ pool, exigirAutenticacao })
+    );
+    app.use(
+        '/api/admin',
+        criarRotasAdminClinico({
+            pool, exigirAutenticacao, whatsappEnv
+        })
     );
     app.use('/api/admin', criarRotasAdmin({ pool, exigirAutenticacao }));
 
