@@ -186,3 +186,140 @@ textarea { resize: vertical; }
 .mensagem-texto { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .mensagem-fechar { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid var(--color-border, #d8d2c5); border-radius: 50%; background: #fff; color: var(--color-green); cursor: pointer; }
 .mensagem-fechar .icone-svg { width: 18px; height: 18px; }
+
+/* Prontuário em linha do tempo agrupada por atendimento,
+   formulários clínicos fechados por padrão e abas da
+   receita (estruturada ou arquivo). */
+.titulo-prontuario { margin-top: 22px; }
+.titulo-prontuario h3 { margin-top: 0; }
+.acoes-clinicas {
+    display: flex; flex-wrap: wrap; gap: .5rem; margin: 12px 0 4px;
+}
+.linha-tempo { display: grid; gap: 14px; margin-top: 14px; min-width: 0; }
+.dia-linha-tempo {
+    margin: 10px 0 0; padding-bottom: 6px;
+    border-bottom: 2px solid var(--color-beige);
+}
+.grupo-linha-tempo {
+    border: 1px solid var(--color-border); border-radius: var(--radius);
+    background: #fff; padding: 14px 16px; min-width: 0;
+    overflow-wrap: anywhere;
+}
+.cabecalho-grupo-linha-tempo h4 { margin-bottom: .15rem; }
+.cabecalho-grupo-linha-tempo p { margin: .15rem 0; }
+.lista-grupo-linha-tempo { margin-top: 10px; }
+.cabecalho-linha-tempo {
+    display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;
+}
+.selo-tipo {
+    display: inline-block; padding: 2px 10px; border-radius: 999px;
+    background: var(--color-beige); color: var(--color-dark-green);
+    font-size: .78rem; font-weight: 700;
+}
+.selo-tipo-receita, .selo-tipo-receita_arquivo {
+    background: #e5eddf;
+}
+.selo-tipo-atendimento, .selo-tipo-prontuario {
+    background: var(--color-green); color: var(--color-cream);
+}
+.selo-interno { background: #f5e6df; color: var(--color-danger); }
+.observacao-interna {
+    border-left: 4px solid var(--color-accent);
+    background: #fbf3ec; padding: 10px 12px; border-radius: 8px;
+    white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.acoes-grupo-linha-tempo {
+    display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 12px;
+}
+.abas-receita {
+    display: flex; flex-wrap: wrap; gap: 8px;
+}
+.abas-receita [role="tab"] {
+    min-height: 42px; padding: 9px 16px; font: inherit; font-weight: 700;
+    border: 1px solid var(--color-border); border-radius: 999px;
+    background: transparent; color: var(--color-dark-green); cursor: pointer;
+}
+.abas-receita [role="tab"][aria-selected="true"] {
+    background: var(--color-dark-green); color: var(--color-cream);
+    border-color: var(--color-dark-green);
+}
+.abas-receita [role="tab"]:disabled { opacity: .5; cursor: not-allowed; }
+.grade-form-interna { margin-top: 0; }
+@media (max-width: 640px) {
+    .acoes-clinicas .botao,
+    .acoes-grupo-linha-tempo .botao,
+    .abas-receita [role="tab"] { flex: 1 1 150px; }
+    .grupo-linha-tempo { padding: 12px; }
+}
+
+/* Assinatura em Meu perfil */
+.previa-assinatura {
+    border: 1px dashed var(--color-border); border-radius: var(--radius);
+    background: #fff; padding: 14px; display: grid; gap: 8px;
+    justify-items: start; min-width: 0;
+}
+.imagem-assinatura-previa {
+    max-width: min(320px, 100%); max-height: 120px; object-fit: contain;
+}
+.bloco-assinatura { margin-top: 28px; max-width: 340px; }
+.imagem-assinatura {
+    display: block; max-width: 280px; max-height: 90px;
+    object-fit: contain; margin-bottom: 4px;
+}
+.linha-assinatura {
+    border-bottom: 1.5px solid var(--color-brown);
+    height: 44px; margin-bottom: 6px;
+}
+.identificacao-assinatura { margin: 0; font-size: .92rem; }
+
+/* Receita impressa no padrão Dengo */
+@page { size: A4; margin: 12mm; }
+@media print {
+    body > .area-veterinario { display: none !important; }
+    #area-impressao {
+        display: block; padding: 0; color: #493e35;
+        font-family: "DM Sans", Arial, sans-serif;
+        -webkit-print-color-adjust: exact; print-color-adjust: exact;
+    }
+    .receita-impressa {
+        border: 1.5px solid #465f4e; border-radius: 14px;
+        padding: 26px 30px; background: #fffdf8;
+    }
+    .receita-cabecalho {
+        display: flex; align-items: center; gap: 16px;
+        border-bottom: 3px solid #b77d5b; padding-bottom: 16px;
+    }
+    .receita-logo { width: 64px; height: 64px; object-fit: contain; }
+    .receita-loja {
+        margin: 0; color: #465f4e; font-weight: 700;
+        letter-spacing: .04em;
+    }
+    .receita-cabecalho h1 {
+        margin: 0; font-family: "Barlow Condensed", Arial, sans-serif;
+        font-size: 2.2rem; color: #354d3e; line-height: 1.05;
+    }
+    .receita-meta {
+        display: grid; grid-template-columns: repeat(3, 1fr);
+        gap: 12px 18px; margin: 20px 0 6px;
+        background: #f8f5ed; border-radius: 10px; padding: 14px 16px;
+    }
+    .receita-meta dt {
+        font-size: .78rem; font-weight: 700; color: #b77d5b;
+        letter-spacing: .05em;
+    }
+    .receita-meta dd { margin: 2px 0 0; font-weight: 700; color: #354d3e; }
+    .receita-secao {
+        font-family: "Barlow Condensed", Arial, sans-serif;
+        font-size: 1.5rem; color: #354d3e; margin: 22px 0 8px;
+    }
+    .receita-medicamentos { margin: 0; padding-left: 1.4rem; }
+    .receita-medicamento { margin-bottom: 12px; line-height: 1.45; }
+    .receita-medicamento strong { display: block; color: #354d3e; }
+    .receita-orientacoes { white-space: pre-wrap; line-height: 1.55; }
+    .receita-impressa .bloco-assinatura { margin-top: 36px; }
+    .receita-rodape {
+        margin-top: 30px; border-top: 1px solid #d8d2c5;
+        padding-top: 12px; text-align: center;
+        color: #465f4e; font-size: .88rem; font-weight: 700;
+    }
+}
