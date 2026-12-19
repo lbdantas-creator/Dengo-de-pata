@@ -373,18 +373,6 @@ a { color: var(--color-green); font-weight: 700; }
     gap: 10px;
 }
 
-.dica {
-    margin-top: 18px;
-    padding: 17px 19px;
-    border-radius: var(--radius);
-    background: var(--color-dark-green);
-    color: var(--color-cream);
-}
-.dica strong {
-    font-family: "Barlow Condensed", Arial, sans-serif;
-    font-size: 1.35rem;
-}
-.dica p { color: var(--color-beige); margin: 5px 0 0; font-size: .92rem; }
 
 .nota {
     margin-top: 14px;
