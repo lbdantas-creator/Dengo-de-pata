@@ -10,6 +10,16 @@
     --color-brown: #493e35;
     --color-white: #ffffff;
     --color-border: #d8d2c5;
+    --color-accent: #b77d5b;
+    --color-accent-dark: #9a6547;
+    --color-accent-darker: #85563c;
+    --color-light-green: #dce8dc;
+    --color-peach: #f3ddcb;
+    --color-support: #6b5d4f;
+    --shadow-card: 0 4px 14px rgba(73, 62, 53, .08);
+    --shadow-lift: 0 10px 30px rgba(73, 62, 53, .10);
+    --radius-card: 18px;
+    --radius-feature: 26px;
 }
 
 /* Configurações gerais */
@@ -7741,3 +7751,362 @@ a:visited {
 
 /* Lembretes de WhatsApp da consulta (consentimento no agendamento) */
 .lembretes-whatsapp-agendamento { margin-top: 12px; }
+
+/* =========================================================
+   Revisão do refinamento visual pedida por Ellen (2026-12-19)
+   Mantém o formato novo somente em: faixa Salvador/Deslize,
+   seção 01, seção 02, seção 03 de compras e rodapé.
+   Header verde, primeira seção e todo o resto voltam ao
+   visual anterior. Número, h2 e texto de apoio das seções
+   01, 02 e 03 mantêm fonte, tamanho e cores antigos.
+   Fotos e imagens atuais não são alteradas.
+   ========================================================= */
+
+/* Faixa abaixo da primeira seção: Salvador, Bahia /
+   Cuidado de verdade. Um carinho em cada detalhe. /
+   Deslize para descobrir. */
+.rodape-destaque {
+    padding-top: 20px;
+    padding-bottom: 20px;
+    border-top-color: rgba(70, 95, 78, .14);
+    background: linear-gradient(90deg, var(--color-cream), var(--color-light-green) 58%, var(--color-peach));
+    color: var(--color-dark-green);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .02em;
+}
+
+/* Seção 01 no formato novo, com 01, texto acima e h2 antigos. */
+#sobre .section-index {
+    color: var(--color-green);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 2px;
+    border-bottom-color: transparent;
+}
+
+#sobre .eyebrow {
+    font-size: 9px;
+    font-weight: 500;
+    letter-spacing: .22em;
+    color: var(--color-green);
+}
+
+#sobre .about-copy h2 {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 57.6px;
+    font-weight: 500;
+    line-height: 1.03;
+    letter-spacing: -.025em;
+    color: inherit;
+}
+
+#sobre .about-copy h2 em {
+    color: var(--color-green);
+    font-style: normal;
+}
+
+#sobre .about-copy p {
+    color: var(--color-support);
+    font-size: 15px;
+    line-height: 1.7;
+}
+
+#sobre .values span {
+    width: fit-content;
+    max-width: 100%;
+    padding: 8px 14px;
+    border-radius: 999px;
+    background: var(--color-light-green);
+    color: var(--color-dark-green);
+}
+
+#sobre .text-link {
+    color: var(--color-accent-darker);
+    font-weight: 700;
+}
+
+/* Seção 02 no formato novo, com 02, h2 e texto antigos. */
+#servicos .indice-secao {
+    color: var(--color-green);
+    font-size: 10px;
+    letter-spacing: 2px;
+    font-weight: 600;
+}
+
+#servicos .cabecalho-secao h2 {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: clamp(42px, 4vw, 64px);
+    font-weight: 500;
+    line-height: 1.03;
+    letter-spacing: -.025em;
+    color: inherit;
+}
+
+#servicos .cabecalho-secao h2 em {
+    font-style: normal;
+    color: var(--color-green);
+}
+
+#servicos .cabecalho-secao p {
+    max-width: 340px;
+    font-size: 12px;
+    line-height: 1.8;
+    color: inherit;
+}
+
+#servicos .cabecalho-secao small {
+    margin-top: 16px;
+    font-size: 11px;
+    color: inherit;
+}
+
+.servicos {
+    background: linear-gradient(180deg, var(--color-beige), var(--color-cream));
+}
+
+.lista-servicos {
+    gap: 6px;
+}
+
+.lista-servicos button {
+    padding: 17px 16px;
+    border: 1px solid transparent;
+    border-bottom-color: rgba(188, 183, 168, .75);
+    border-radius: 14px;
+    color: var(--color-brown);
+    transition: background-color .2s ease, border-color .2s ease, color .2s ease;
+}
+
+.lista-servicos button:hover {
+    border-color: rgba(70, 95, 78, .18);
+    background: rgba(255, 255, 255, .72);
+    color: var(--color-dark-green);
+}
+
+.lista-servicos button.ativo {
+    border-color: rgba(70, 95, 78, .22);
+    background: var(--color-light-green);
+    color: var(--color-dark-green);
+    font-weight: 700;
+}
+
+.numero-item {
+    color: var(--color-accent-darker);
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.destaque-servico {
+    padding: 18px;
+    border-color: rgba(216, 210, 197, .95);
+    border-radius: var(--radius-card);
+    background: var(--color-white);
+    box-shadow: var(--shadow-lift);
+}
+
+.destaque-servico h3 {
+    color: var(--color-dark-green);
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 30px;
+    font-weight: 600;
+    line-height: 1.12;
+}
+
+.destaque-servico p {
+    color: var(--color-support);
+    font-size: 15px;
+    line-height: 1.65;
+}
+
+.destaque-servico footer {
+    color: var(--color-dark-green);
+    font-size: 14px;
+}
+
+.destaque-servico footer strong {
+    color: var(--color-dark-green);
+    font-size: 15px;
+}
+
+/* Seção 03 de compras no formato novo, com título antigo:
+   Pequenos mimos. Grandes alegrias. */
+#loja .indice-secao {
+    color: var(--color-green);
+    font-size: 10px;
+    letter-spacing: 2px;
+    font-weight: 600;
+}
+
+#loja .cabecalho-secao h2 {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: clamp(42px, 4vw, 64px);
+    font-weight: 500;
+    line-height: 1.03;
+    letter-spacing: -.025em;
+    color: inherit;
+}
+
+#loja .cabecalho-secao h2 em {
+    font-style: normal;
+    color: var(--color-green);
+}
+
+#loja .cabecalho-secao p {
+    max-width: 340px;
+    font-size: 12px;
+    line-height: 1.8;
+    color: inherit;
+}
+
+#loja .cabecalho-secao small {
+    margin-top: 16px;
+    font-size: 11px;
+    color: inherit;
+}
+
+.loja {
+    background: var(--color-cream);
+}
+
+.filtro {
+    min-height: 44px;
+    padding: 10px 19px;
+    border-color: var(--color-border);
+    background: var(--color-white);
+    color: var(--color-brown);
+    font-size: 14px;
+    font-weight: 600;
+    box-shadow: var(--shadow-card);
+}
+
+.filtro:hover {
+    border-color: var(--color-green);
+    background: var(--color-light-green);
+    color: var(--color-dark-green);
+}
+
+.filtro.ativo {
+    border-color: var(--color-accent-dark);
+    background: var(--color-accent-dark);
+    color: var(--color-white);
+}
+
+.campo-busca {
+    min-height: 48px;
+    padding: 8px 16px;
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    background: var(--color-white);
+    box-shadow: var(--shadow-card);
+}
+
+.campo-busca input {
+    font-size: 14px;
+}
+
+.campo-busca input::placeholder {
+    color: var(--color-support);
+}
+
+.grade-produtos {
+    gap: 22px;
+}
+
+.produto {
+    padding: 14px;
+    border: 1px solid rgba(216, 210, 197, .95);
+    border-radius: var(--radius-card);
+    background: var(--color-white);
+    box-shadow: var(--shadow-card);
+    transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease;
+}
+
+.produto:hover {
+    border-color: rgba(154, 101, 71, .45);
+    box-shadow: var(--shadow-lift);
+    transform: translateY(-3px);
+}
+
+.imagem-produto {
+    background: linear-gradient(160deg, var(--color-cream), var(--color-beige));
+}
+
+.categoria-produto {
+    display: inline-flex;
+    width: fit-content;
+    margin-top: 16px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--color-light-green);
+    color: var(--color-dark-green);
+    font-size: 11px;
+    letter-spacing: .02em;
+}
+
+.produto h3 {
+    color: var(--color-brown);
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.4;
+}
+
+.preco-produto {
+    color: var(--color-dark-green);
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 1.1;
+}
+
+.botao-adicionar {
+    width: 44px;
+    height: 44px;
+    background: var(--color-accent-dark);
+    box-shadow: 0 6px 16px rgba(154, 101, 71, .22);
+}
+
+.botao-adicionar:hover {
+    background: var(--color-accent-darker);
+}
+
+.selo-esgotado {
+    background: var(--color-peach);
+    color: var(--color-brown);
+}
+
+/* Rodapé no formato novo. */
+.rodape {
+    background: linear-gradient(160deg, var(--color-dark-green), #2c4034);
+}
+
+.titulo-coluna-rodape,
+.informacoes-rodape strong {
+    color: var(--color-peach);
+}
+
+.navegacao-rodape a:hover,
+.navegacao-rodape button:hover,
+.informacoes-rodape a:hover {
+    color: var(--color-peach);
+}
+
+@media (max-width: 760px) {
+    .grade-produtos {
+        gap: 16px;
+    }
+
+    .produto {
+        padding: 11px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .produto {
+        transition: none;
+    }
+
+    .produto:hover {
+        transform: none;
+    }
+}
