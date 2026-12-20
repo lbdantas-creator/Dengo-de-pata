@@ -3,19 +3,19 @@
 
 /* Cores do site */
 :root {
-    --color-cream: #f8f5ed;
-    --color-beige: #eeeade;
-    --color-green: #465f4e;
-    --color-dark-green: #354d3e;
-    --color-brown: #493e35;
+    --color-cream: #fff8ee;
+    --color-beige: #f6f4e9;
+    --color-green: #174f35;
+    --color-dark-green: #103c2a;
+    --color-brown: #2b3e30;
     --color-white: #ffffff;
-    --color-border: #d8d2c5;
-    --color-accent: #b77d5b;
-    --color-accent-dark: #9a6547;
-    --color-accent-darker: #85563c;
-    --color-light-green: #dce8dc;
-    --color-peach: #f3ddcb;
-    --color-support: #6b5d4f;
+    --color-border: #dbe4cf;
+    --color-accent: #31653a;
+    --color-accent-dark: #174f35;
+    --color-accent-darker: #103c2a;
+    --color-light-green: #e6edd9;
+    --color-peach: #fff3e2;
+    --color-support: #53604d;
     --shadow-card: 0 4px 14px rgba(73, 62, 53, .08);
     --shadow-lift: 0 10px 30px rgba(73, 62, 53, .10);
     --radius-card: 18px;
@@ -71,9 +71,9 @@ a {
 
 /* Cabeçalho após a rolagem da página */
 .header.scrolled {
-    background-color: rgba(248, 245, 237, 0.96);
-    border-bottom-color: rgba(70, 95, 78, 0.12);
-    box-shadow: 0 3px 15px rgba(53, 77, 62, 0.05);
+    background-color: rgba(255, 248, 238, 0.96);
+    border-bottom-color: rgba(23, 79, 53, 0.12);
+    box-shadow: 0 3px 15px rgba(16, 60, 42, 0.05);
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
 }
@@ -108,7 +108,7 @@ a {
 }
 
 .texto-logo strong span {
-    color: #b77d5b;
+    color: #31653a;
 }
 
 .texto-logo small {
@@ -831,7 +831,7 @@ a {
     /* Camada clara para melhorar a leitura */
     linear-gradient(
         90deg,
-        rgba(248, 245, 237, 0.96) 0%,
+        rgba(255, 248, 238, 0.96) 0%,
         rgba(248, 245, 237, 0.90) 22%,
         rgba(248, 245, 237, 0.65) 38%,
         rgba(248, 245, 237, 0.20) 48%,
@@ -1807,7 +1807,7 @@ a {
 }
 
 .estrelas {
-    color: #b77d5b;
+    color: #31653a;
     font-size: 18px;
     letter-spacing: 4px;
 }
@@ -2261,7 +2261,7 @@ a {
 
 .clube-dengo {
     background: #45604e;
-    color: #f9f6ef;
+    color: #fff8ee;
     padding: 75px max(35px, calc((100% - 1100px) / 2));
 }
 
@@ -2338,7 +2338,7 @@ a {
 
 /* Cartão gratuito */
 .plano-gratis {
-    background: #f9f6ef;
+    background: #fff8ee;
     color: #344b39;
     border: 1px solid rgba(71, 59, 50, 0.12);
 }
@@ -2346,7 +2346,7 @@ a {
 /* Cartão Premium */
 .plano-premium {
     background: #344a35;
-    color: #f9f6ef;
+    color: #fff8ee;
     border: 1px solid rgba(249, 246, 239, 0.08);
 }
 
@@ -2455,7 +2455,7 @@ a {
 
 .plano-botao-gratis {
     background: #40583b;
-    color: #f9f6ef;
+    color: #fff8ee;
 }
 
 .plano-botao-gratis:hover {
@@ -2463,7 +2463,7 @@ a {
 }
 
 .plano-botao-premium {
-    background: #f9f6ef;
+    background: #fff8ee;
     color: #344a35;
 }
 
@@ -2513,7 +2513,7 @@ a {
     max-height: 90vh;
     overflow-y: auto;
     padding: 38px;
-    background: var(--cream, #f9f6ef);
+    background: var(--cream, #fff8ee);
     border: 1px solid rgba(165, 104, 81, 0.25);
     border-radius: 24px;
     box-shadow: 0 24px 80px rgba(0, 0, 0, 0.25);
@@ -2613,7 +2613,7 @@ a {
 }
 
 .premium-modal-price strong {
-    color: var(--sage, #485e4d);
+    color: var(--sage, #174f35);
     font-family: Georgia, serif;
     font-size: 36px;
 }
@@ -2704,7 +2704,7 @@ a {
     margin-top: 8px;
     padding-top: 13px;
     border-top: 1px solid #d8cdbb;
-    color: var(--sage, #485e4d);
+    color: var(--sage, #174f35);
     font-size: 15px;
 }
 
@@ -2731,7 +2731,7 @@ a {
     padding: 16px 20px;
     border: none;
     border-radius: 30px;
-    background: var(--sage, #485e4d);
+    background: var(--sage, #174f35);
     color: #fff;
     font-size: 14px;
     font-weight: 700;
@@ -4273,7 +4273,7 @@ h2 {
 /* Destaque para o valor do transporte. */
 #resultado-taxi #valor-taxi {
     margin-top: 4px;
-    color: var(--color-dark-green, #354d3e);
+    color: var(--color-dark-green, #103c2a);
     font-family: 'Barlow Condensed', sans-serif;
     font-size: 26px;
     font-weight: 700;
@@ -4481,7 +4481,7 @@ h2 {
     color: var(--color-dark-green);
 }
 
-.etapa-checkout legend span { color: #b77d5b; margin-right: 6px; }
+.etapa-checkout legend span { color: #31653a; margin-right: 6px; }
 
 .opcao-checkout {
     display: flex;
@@ -4701,7 +4701,7 @@ h2 {
 .cartao-meu-pedido p { margin: 7px 0; font-size: 13px; line-height: 1.55; }
 
 .fundo-checkout :focus-visible {
-    outline: 3px solid #b77d5b;
+    outline: 3px solid #31653a;
     outline-offset: 2px;
 }
 
@@ -4986,7 +4986,7 @@ h2 {
 .botao-perfil-header:focus-visible,
 .menu-perfil-header a:focus-visible,
 .menu-perfil-header button:focus-visible {
-    outline: 3px solid #b77d5b;
+    outline: 3px solid #31653a;
     outline-offset: 2px;
 }
 
@@ -5045,7 +5045,7 @@ h2 {
 }
 
 .menu-perfil-cabecalho small {
-    color: #b77d5b;
+    color: #31653a;
     font-size: 11px;
     font-weight: 700;
     letter-spacing: .08em;
@@ -5387,7 +5387,7 @@ main section[id],
 
 .whatsapp-flutuante:focus-visible,
 .botao-menu-movel:focus-visible {
-    outline: 3px solid #b77d5b;
+    outline: 3px solid #31653a;
     outline-offset: 2px;
 }
 
@@ -5426,7 +5426,7 @@ main section[id],
     /* Com o menu aberto, o cabeçalho ganha fundo mesmo no topo. */
     .header.menu-aberto {
         background-color: rgba(248, 245, 237, 0.98);
-        border-bottom-color: rgba(70, 95, 78, 0.12);
+        border-bottom-color: rgba(23, 79, 53, 0.12);
         box-shadow: 0 3px 15px rgba(53, 77, 62, 0.08);
     }
 
@@ -6713,7 +6713,7 @@ main section[id],
     padding: 26px;
     border: 1px solid var(--color-border, #d8d2c5);
     border-radius: 18px;
-    background: var(--color-cream, #f8f5ed);
+    background: var(--color-cream, #fff8ee);
     color: var(--color-brown, #493e35);
     font-family: 'DM Sans', sans-serif;
 }
@@ -6727,7 +6727,7 @@ main section[id],
     font-family: 'Barlow Condensed', sans-serif;
     font-size: 26px;
     font-weight: 600;
-    color: var(--color-dark-green, #354d3e);
+    color: var(--color-dark-green, #103c2a);
 }
 
 .dialogo-cookies p {
@@ -6737,7 +6737,7 @@ main section[id],
 }
 
 .dialogo-cookies a {
-    color: var(--color-green, #465f4e);
+    color: var(--color-green, #174f35);
 }
 
 .dialogo-cookies .botao-principal {
@@ -6863,7 +6863,7 @@ main section[id],
     background: none;
     border: none;
     padding: 4px 2px;
-    color: var(--verde, #465f4e);
+    color: var(--verde, #174f35);
     font: inherit;
     font-weight: 700;
     text-decoration: underline;
@@ -7211,7 +7211,7 @@ body.modal-clube-aberto .whatsapp-flutuante { opacity: 0; visibility: hidden; po
 /* 3) Modais longos contidos: dvh, rolagem interna, ações fixas. */
 .premium-modal { padding: 12px; }
 .premium-modal-content { max-height: calc(100dvh - 24px); overscroll-behavior: contain; padding-bottom: 20px; }
-.premium-modal-actions { position: sticky; bottom: -20px; background: var(--cream, #f9f6ef); padding: 14px 0 4px; margin-top: 18px; }
+.premium-modal-actions { position: sticky; bottom: -20px; background: var(--cream, #fff8ee); padding: 14px 0 4px; margin-top: 18px; }
 .janela-agendamento { padding: 12px; overflow: hidden; }
 .conteudo-agendamento { max-height: calc(100dvh - 24px); overscroll-behavior: contain; }
 @media (max-width: 768px) {
