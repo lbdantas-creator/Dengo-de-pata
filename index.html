@@ -7,8 +7,6 @@
     <title>Dengo de Pata | Cuidado que abraça</title>
     <link rel="icon" type="image/png" href="img/favicon.png">
     <link rel="stylesheet" href="style.css">
-    <link rel="stylesheet" href="inicio.css">
-    <link rel="stylesheet" href="acabamento.css">
     <!-- Estilos do Leaflet, mapa do OpenStreetMap sem chave de API. -->
     <link
         href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -16,11 +14,9 @@
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
         crossorigin="anonymous"
     />
-    <link rel="stylesheet" href="tipografia.css">
 </head>
 
-<body class="pagina-inicial">
-    <a class="pular-conteudo" href="#conteudo-principal">Pular para o conteúdo</a>
+<body>
     <header class="header">
         <a href="#" class="logo" aria-label="Dengo de Pata - Página inicial">
             <img src="img/logo.png" alt="Logo Dengo de Pata" class="imagem-logo" data-loja-logo>
@@ -431,10 +427,12 @@
 
             <div class="cabecalho-agendamento">
                 <div>
-                    <span class="eyebrow">Dengo de Pata · Agendamento</span>
-                    <h2 id="titulo-agendamento">Um momento só para o seu dengo.</h2>
+                    <span class="eyebrow">Um cuidado especial</span>
+                    <h2 id="titulo-agendamento">Agende um momento de cuidado</h2>
                     <p>
-                        Escolha o cuidado e o melhor horário. A gente prepara o carinho.
+                        Escolha o serviço, seu pet, o dia e um horário livre.
+                        Horário ocupado já aparece marcado. A loja confirma
+                        sua solicitação depois do envio.
                     </p>
                 </div>
 
@@ -444,10 +442,6 @@
             </div>
 
             <form id="formulario-agendamento">
-                <p class="agendamento-nota">Você revisa tudo antes de enviar. A loja confirma a disponibilidade após a solicitação.</p>
-                <section class="agendamento-bloco" aria-labelledby="agendamento-bloco-01">
-                    <div class="agendamento-bloco__titulo"><div><h3 id="agendamento-bloco-01">Qual cuidado vamos preparar?</h3><p>Encontre o serviço ideal para o seu pet.</p></div></div>
-
 
                 <div class="campo-agendamento">
                     <label for="servico-agendamento">Serviço</label>
@@ -597,10 +591,9 @@
                 </div>
 
 
-                </section>
-                <section class="agendamento-bloco" aria-labelledby="agendamento-bloco-02">
-                    <div class="agendamento-bloco__titulo"><div><h3 id="agendamento-bloco-02">Vamos conhecer seu pet</h3><p>Selecione um pet da sua conta ou cadastre um novo.</p></div></div>
-
+                <div class="divisao-agendamento">
+                    <span>Seu pet</span>
+                </div>
 
                 <div class="campo-agendamento">
                     <label for="pet-agendamento">Pet que será atendido</label>
@@ -640,7 +633,7 @@
                     <div class="acoes-foto-pet">
                         <p class="titulo-foto-pet">Foto do pet (opcional)</p>
                         <p class="ajuda-peso-pet" id="ajuda-foto-pet">
-                            Envie uma foto do seu pet ou escolha um retrato ilustrativo pela raça.
+                            Carregue uma foto ou escolha um modelo pela raça.
                             A foto real aparece no lugar do modelo.
                         </p>
                         <div class="botoes-foto-pet">
@@ -654,8 +647,7 @@
                 </div>
 
                 <div class="campo-agendamento">
-                    <span class="rotulo-modelos-pet" id="rotulo-modelos-pet">Escolha um retrato por raça</span>
-                    <p class="ajuda-peso-pet retratos-pet-aviso">Retratos ilustrativos gerados por IA. A foto do seu pet sempre tem prioridade.</p>
+                    <span class="rotulo-modelos-pet" id="rotulo-modelos-pet">Modelos por raça</span>
                     <div class="grade-modelos-pet" id="grade-modelos-pet" role="listbox" aria-labelledby="rotulo-modelos-pet"></div>
                 </div>
 
@@ -677,10 +669,9 @@
                     </div>
                 </div>
 
-                </section>
-                <section class="agendamento-bloco" aria-labelledby="agendamento-bloco-03">
-                    <div class="agendamento-bloco__titulo"><div><h3 id="agendamento-bloco-03">Quando vai ser esse dengo?</h3><p>Escolha a data e um dos horários disponíveis.</p></div></div>
-
+                <div class="divisao-agendamento">
+                    <span>Data e horário</span>
+                </div>
 
                 <div class="grade-agendamento">
                     <div class="campo-agendamento">
@@ -702,7 +693,6 @@
                     <textarea id="observacoes-agendamento" rows="3" placeholder="Conte algo importante sobre seu pet..."></textarea>
                 </div>
 
-                </section>
                 <label class="autorizacao-agendamento">
                     <input type="checkbox" id="autorizacao-agendamento" required>
                     <span>
@@ -746,7 +736,7 @@
         </div>
     </div>
     <!-- Primeiro container -->
-    <main id="conteudo-principal">
+    <main>
         <section class="destaque">
             <div class="conteudo-destaque">
                 <p class="texto-destaque">
@@ -754,8 +744,8 @@
                 </p>
 
                 <h1>
-                    Cuidado de verdade,
-                    <span>do jeitinho deles.</span>
+                    Para quem é <br>família.
+                    <span>Para quem é dengo.</span>
                 </h1>
 
                 <p class="descricao-destaque">
@@ -764,28 +754,22 @@
                 </p>
 
                 <div class="botoes-destaque">
-                    <a href="#agendamento" class="botao-principal"><svg class="inicio-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 11h18m-13 4h2m4 0h2m-8 3h2"/></svg>
+                    <a href="#agendamento" class="botao-principal">
                         Agendar um cuidado
                         <img src="img/seta-off.png" alt="">
                     </a>
 
-                    <a href="#loja" class="botao-secundario"><svg class="inicio-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10h18l-2-6H5l-2 6Zm1 0v11h16V10M9 21v-7h6v7M3 10c0 3 4 3 4 0 0 3 5 3 5 0 0 3 5 3 5 0 0 3 4 3 4 0"/></svg>
-                        Ver lojinha
+                    <a href="#servicos" class="botao-secundario">
+                        Conheça nossos serviços
                     </a>
                 </div>
 
-                <button type="button" class="abrir-guia" data-abrir-guia>Primeira visita? Conheça a Dengo em 3 passos <span aria-hidden="true">→</span></button>
                 <div class="beneficios-destaque">
-                    <span><span class="icone-coracao"><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20.5C7 16.5 3.5 13.3 3.5 9.6 3.5 7 5.5 5 8 5c1.6 0 3.1.8 4 2.1C12.9 5.8 14.4 5 16 5c2.5 0 4.5 2 4.5 4.6 0 3.7-3.5 6.9-8.5 10.9z"/></svg></span> Cuidado com afeto</span>
-                    <span><svg class="inicio-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6l-8-3Z"/><path d="m8 12 3 3 5-6"/></svg> Cuidado responsável</span>
+                    <span><div class="icone-coracao"><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20.5C7 16.5 3.5 13.3 3.5 9.6 3.5 7 5.5 5 8 5c1.6 0 3.1.8 4 2.1C12.9 5.8 14.4 5 16 5c2.5 0 4.5 2 4.5 4.6 0 3.7-3.5 6.9-8.5 10.9z"/></svg></div> Cuidado com afeto</span>
+                    <span><img src="img/folha.png" alt=""> Bem-estar em primeiro lugar</span>
                 </div>
             </div>
             
-            <div class="foto-destaque">
-                <img src="img/hero-pets.png" alt="Cachorro golden retriever e gato descansando juntos em um ambiente acolhedor" width="1672" height="941" fetchpriority="high">
-            </div>
-
-            <svg class="inicio-onda" viewBox="0 0 1440 120" preserveAspectRatio="none" aria-hidden="true"><path fill="#92bb72" d="M0 18C80 90 140 62 270 105L0 120ZM1090 120C1280 110 1320 10 1440 6V120Z"/><path fill="#154e37" d="M0 39C70 105 130 97 200 120H0ZM1150 120C1320 114 1345 32 1440 28V120Z"/></svg>
         </section>
         <!-- Informações na parte inferior do destaque -->
             <div class="rodape-destaque">
@@ -807,94 +791,110 @@
             <ul class="dengo-atalhos__lista" role="list">
                 <li>
                     <a href="#servicos" class="dengo-atalhos__card">
-                        <div class="dengo-atalhos__midia dengo-atalhos__midia--banho-tosa" aria-hidden="true">
-                            <img src="img/inicio-banho-tosa.png" alt="" loading="lazy" width="1672" height="941">
-                        </div>
-                        <div class="dengo-atalhos__conteudo">
+                        <span class="dengo-atalhos__numero" aria-hidden="true">01</span>
                         <strong>Banho e tosa</strong>
                         <span>Do banho à hidratação.</span>
                         <img src="img/seta.png" alt="">
-
-                        </div>
                     </a>
                 </li>
                 <li>
                     <a href="#loja" class="dengo-atalhos__card">
-                        <div class="dengo-atalhos__midia dengo-atalhos__midia--alimentacao" aria-hidden="true">
-                            <img src="img/inicio-alimentacao.png" alt="" loading="lazy" width="1670" height="941">
-                        </div>
-                        <div class="dengo-atalhos__conteudo">
+                        <span class="dengo-atalhos__numero" aria-hidden="true">02</span>
                         <strong>Alimentação</strong>
                         <span>Rações e petiscos para a rotina.</span>
                         <img src="img/seta.png" alt="">
-
-                        </div>
                     </a>
                 </li>
                 <li>
-                    <a href="#servicos" class="dengo-atalhos__card">
-                        <div class="dengo-atalhos__midia dengo-atalhos__midia--hospedagem" aria-hidden="true">
-                            <img src="img/inicio-hospedagem.png" alt="" loading="lazy" width="1671" height="941">
-                        </div>
-                        <div class="dengo-atalhos__conteudo">
+                    <a href="#hospedagem" class="dengo-atalhos__card">
+                        <span class="dengo-atalhos__numero" aria-hidden="true">03</span>
                         <strong>Hospedagem</strong>
                         <span>Hospedagem e creche para quando você precisar.</span>
                         <img src="img/seta.png" alt="">
-
-                        </div>
                     </a>
                 </li>
                 <li>
                     <a href="#precos" class="dengo-atalhos__card">
-                        <div class="dengo-atalhos__midia dengo-atalhos__midia--saude" aria-hidden="true">
-                            <img src="img/inicio-saude.png" alt="" loading="lazy" width="1671" height="941">
-                        </div>
-                        <div class="dengo-atalhos__conteudo">
+                        <span class="dengo-atalhos__numero" aria-hidden="true">04</span>
                         <strong>Saúde</strong>
                         <span>Conheça as opções de consulta e vacinação.</span>
                         <img src="img/seta.png" alt="">
-
-                        </div>
                     </a>
                 </li>
             </ul>
         </section>
-        <section id="sobre" class="section about" aria-labelledby="titulo-sobre">
-            <svg class="about-onda about-onda--topo" viewBox="0 0 1440 100" preserveAspectRatio="none" aria-hidden="true"><path fill="#dce0b8" d="M1010 0h430v95C1300 0 1230 90 1010 0Z"/><path fill="#2b603b" d="M1060 0h380v60C1310 0 1240 83 1060 0Z"/></svg>
+        <section id="sobre" class="section about">
+            <div class="section-index">
+                01 / Nossa essência
+            </div>
             <div class="about-grid">
                 <div class="about-image">
-                    <img src="img/carinho-dengo.png" alt="Profissional cuidando com carinho de um cachorro Shih Tzu" width="1402" height="1122" loading="lazy">
-                    <span class="about-image__coracao" aria-hidden="true">♡</span>
-                    <span class="about-image__selo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="5" cy="7" rx="2" ry="3" transform="rotate(-20 5 7)"/><ellipse cx="10" cy="4" rx="2" ry="3"/><ellipse cx="16" cy="5" rx="2" ry="3" transform="rotate(20 16 5)"/><ellipse cx="21" cy="10" rx="2" ry="3" transform="rotate(25 21 10)"/><path d="M5 17c0-3 4-8 7-8s8 6 8 9c0 5-5 3-8 3s-7 2-7-4Z"/></svg></span>
+                    <img
+                        src="img/carinho-dengo.png"
+                        alt="Profissional cuidando delicadamente de um cão"
+                        width="996"
+                        height="1152"
+                        loading="lazy"
+                    >
                 </div>
+
                 <div class="about-copy">
-                    <span class="eyebrow about-rotulo">Sobre nós <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="5" cy="7" rx="2" ry="3" transform="rotate(-20 5 7)"/><ellipse cx="10" cy="4" rx="2" ry="3"/><ellipse cx="16" cy="5" rx="2" ry="3" transform="rotate(20 16 5)"/><ellipse cx="21" cy="10" rx="2" ry="3" transform="rotate(25 21 10)"/><path d="M5 17c0-3 4-8 7-8s8 6 8 9c0 5-5 3-8 3s-7 2-7-4Z"/></svg></span>
-                    <h2 id="titulo-sobre">O carinho tem casa.<br><span>E tem <em>nome.</em></span></h2>
-                    <p>A <strong>Dengo de Pata</strong> nasceu de uma ideia simples: cuidar de um pet é também cuidar de quem o ama. Inspirada no acolhimento baiano, nossa loja une técnica, carinho e dedicação em cada atendimento.</p>
-                    <p>Nosso propósito é transformar a rotina de cuidados em momentos de confiança. Sem pressa. Sem fórmulas prontas. Com respeito ao jeitinho de cada animal.</p>
-                    <ul class="about-valores" role="list">
-                        <li><span class="about-valores__icone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21 3.8 13C-2 7 6 1 12 7c6-6 14 0 8.2 6L12 21Z"/></svg></span><span>Muito mais que um serviço, cuidado de verdade.</span></li>
-                        <li><span class="about-valores__icone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3Z"/><path d="m8 12 3 3 5-6"/></svg></span><span>Ambiente seguro e acolhedor.</span></li>
-                        <li><span class="about-valores__icone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="6" r="3"/><path d="M6 22v-6a6 6 0 0 1 12 0v6M9 16v6m6-6v6M4 7a3 3 0 0 0 0 6m16-6a3 3 0 0 1 0 6M2 22v-4a4 4 0 0 1 3-4m17 8v-4a4 4 0 0 0-3-4"/></svg></span><span>Equipe apaixonada por animais.</span></li>
-                        <li><span class="about-valores__icone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="5" cy="7" rx="2" ry="3" transform="rotate(-20 5 7)"/><ellipse cx="10" cy="4" rx="2" ry="3"/><ellipse cx="16" cy="5" rx="2" ry="3" transform="rotate(20 16 5)"/><ellipse cx="21" cy="10" rx="2" ry="3" transform="rotate(25 21 10)"/><path d="M5 17c0-3 4-8 7-8s8 6 8 9c0 5-5 3-8 3s-7 2-7-4Z"/></svg></span><span>Bem-estar em cada etapa da experiência.</span></li>
-                    </ul>
-                    <a class="text-link about-botao" href="#servicos">Descubra o que podemos fazer pelo seu pet <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
+                    <span class="eyebrow">
+                        Tem um pouquinho de Bahia em cada cuidado.
+                    </span>
+
+                    <h2>
+                        O carinho tem casa.<br>
+                        E tem <em>nome.</em>
+                    </h2>
+
+                    <p>
+                        A Dengo de Pata nasceu de uma ideia simples:
+                        cuidar de um pet é também cuidar de quem o ama.
+                        Inspirada no acolhimento baiano, nossa loja une
+                        técnica, carinho e dedicação em cada atendimento.
+                    </p>
+                    <br>
+                    <p>
+                        Nosso propósito é transformar a rotina de cuidados
+                        em momentos de confiança. Sem pressa. Sem fórmulas
+                        prontas. Com respeito ao jeitinho de cada animal.
+                    </p>
+
+                    <div class="values">
+                            <span><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20.5C7 16.5 3.5 13.3 3.5 9.6 3.5 7 5.5 5 8 5c1.6 0 3.1.8 4 2.1C12.9 5.8 14.4 5 16 5c2.5 0 4.5 2 4.5 4.6 0 3.7-3.5 6.9-8.5 10.9z"/></svg> Afeto que acolhe</span>
+                            <span><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20.5C7 16.5 3.5 13.3 3.5 9.6 3.5 7 5.5 5 8 5c1.6 0 3.1.8 4 2.1C12.9 5.8 14.4 5 16 5c2.5 0 4.5 2 4.5 4.6 0 3.7-3.5 6.9-8.5 10.9z"/></svg> Cuidado responsável</span>
+                            <span><svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20.5C7 16.5 3.5 13.3 3.5 9.6 3.5 7 5.5 5 8 5c1.6 0 3.1.8 4 2.1C12.9 5.8 14.4 5 16 5c2.5 0 4.5 2 4.5 4.6 0 3.7-3.5 6.9-8.5 10.9z"/></svg> Respeito à natureza</span>
+                        </div>
+
+                        <a class="text-link" href="#servicos">
+                            Descubra o que podemos fazer por vocês <svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12h15"/><path d="M13 6l6 6-6 6"/></svg>
+                        </a>
                 </div>
             </div>
-            <svg class="about-onda about-onda--base" viewBox="0 0 1440 130" preserveAspectRatio="none" aria-hidden="true"><path fill="#dce0b8" d="M560 130C850-10 940 165 1170 45S1380 30 1440 45V130Z"/><path fill="#2b603b" d="M750 130C950 45 1010 160 1240 64S1390 54 1440 65V130Z"/></svg>
-        </section>
+        </section> 
         <!-- Seção de serviços -->
         <section id="servicos" class="secao servicos">
+            <div class="indice-secao">
+                02 / Um universo de cuidados
+            </div>
 
             <div class="cabecalho-secao">
-                <span class="servicos-rotulo">Nossos serviços</span>
 
                 <h2>
                     Cada necessidade.<br>
                     <em>Um cuidado especial.</em>
                 </h2>
 
-                <p>Soluções para a saúde, higiene, bem-estar e comodidade do seu pet, em um só lugar.</p><small class="servicos-nota">Valores por porte. Na consulta, vale o valor do veterinário escolhido no agendamento.</small>
+                <p>
+                    Do banho à brincadeira, da prevenção ao descanso.<br>
+                    Tudo pensado para o bem-estar do seu pet.
+                    <br>
+                    <small>
+                        Valores por porte; na consulta veterinária, vale
+                        o valor do veterinário escolhido no agendamento.
+                    </small>
+                </p>
 
             </div>
 
@@ -909,36 +909,87 @@
                 </div>
 
             </div>
-            <svg class="servicos-onda" viewBox="0 0 1440 100" preserveAspectRatio="none" aria-hidden="true"><path fill="#dbe4b8" d="M0 40C180 10 250 100 400 100H0ZM1100 100c150-100 230-85 340-70v70Z"/><path fill="#235736" d="M0 58C150 25 210 100 330 100H0ZM1180 100c120-70 190-60 260-48v48Z"/></svg>
+
         </section>
 
+
+        <!-- Faixa de diferenciais -->
+        <section class="faixa-diferenciais">
+
+            <span class="texto-superior">
+                O que faz a gente ser diferente
+            </span>
+
+            <div class="lista-diferenciais">
+
+                <span>
+                    <img src="img/icone1.png" alt="" width="20px">
+                    Olhar individual
+                </span>
+
+                <span>
+                    <img src="img/icone2.png" alt="" width="20px">
+                    Segurança e higiene
+                </span>
+
+                <span>
+                    <img src="img/icone3.png" alt="" width="25px">
+                    Equipe qualificada
+                </span>
+
+                <span>
+                    <img src="img/icone-cora.png" alt="" width="23px">
+                    Ambiente acolhedor
+                </span>
+
+                <span>
+                    <img src="img/folha.png" alt="" width="17px">
+                    Respeito ao bem-estar
+                </span>
+            </div>
+        </section>  
         <!-- Seção da loja -->
         <section id="loja" class="secao loja">
+            <div class="indice-secao">
+                03 / Curadoria com carinho
+            </div>
 
             <div class="cabecalho-secao">
-                <span class="loja-rotulo">Nossas categorias</span>
                 <h2>
                     Pequenos mimos.<br>
                     <em>Grandes alegrias.</em>
                 </h2>
 
-                <p>Tudo o que o seu pet precisa em um só lugar. Explore nossas categorias e encontre os melhores mimos para ele.</p>
+                <p>
+                    Escolhidos com o mesmo cuidado que a gente dedica ao seu pet.
+                    <br>
+                    <small>Catálogo de compras</small>
+                </p>
             </div>
 
-            <div class="loja-foto"><img src="img/lojinha-pets.png" alt="Filhote de golden retriever e gatinho descansando juntos, com ração e brinquedos" width="1643" height="957" loading="lazy"></div>
             <!-- Ferramentas de pesquisa e filtragem -->
             <div class="ferramentas-loja">
 
                 <div class="filtros-loja">
-                    <button class="filtro ativo" data-categoria="todos"><img class="icone-categoria-recortado" src="img/categorias/todos.png" alt="" width="1024" height="1024" loading="lazy"><span>Todos</span></button>
+                    <button class="filtro ativo" data-categoria="todos">
+                        Todos
+                    </button>
 
-                    <button class="filtro" data-categoria="Alimentação"><img class="icone-categoria-recortado" src="img/categorias/alimentacao.png" alt="" width="1024" height="1024" loading="lazy"><span>Alimentação</span></button>
+                    <button class="filtro" data-categoria="Alimentação">
+                        Alimentação
+                    </button>
 
-                    <button class="filtro" data-categoria="Brinquedos"><img class="icone-categoria-recortado" src="img/categorias/brinquedos.png" alt="" width="1024" height="1024" loading="lazy"><span>Brinquedos</span></button>
+                    <button class="filtro" data-categoria="Brinquedos">
+                        Brinquedos
+                    </button>
 
-                    <button class="filtro" data-categoria="Acessórios"><img class="icone-categoria-recortado" src="img/categorias/acessorios.png" alt="" width="1024" height="1024" loading="lazy"><span>Acessórios</span></button>
+                    <button class="filtro" data-categoria="Acessórios">
+                        Acessórios
+                    </button>
 
-                    <button class="filtro" data-categoria="Higiene"><img class="icone-categoria-recortado" src="img/categorias/higiene.png" alt="" width="1024" height="1024" loading="lazy"><span>Higiene</span></button>
+                    <button class="filtro" data-categoria="Higiene">
+                        Higiene
+                    </button>
                 </div>
 
                 <label class="campo-busca">
@@ -946,14 +997,13 @@
                     <input
                         type="search"
                         id="busca-produtos"
-                        placeholder="Busque um produto, marca ou categoria..."
+                        placeholder="Encontre um mimo..."
                         aria-label="Buscar produtos"
                     >
                 </label>
 
             </div>
 
-            <ul class="loja-beneficios" role="list"><li><img src="img/beneficios/retirada.png" alt="" width="543" height="543" loading="lazy"><span>Retirada na loja</span></li><li><img src="img/beneficios/pagamento.png" alt="" width="543" height="543" loading="lazy"><span>Pagamento após confirmação</span></li><li><img src="img/beneficios/mimos.png" alt="" width="543" height="543" loading="lazy"><span>Mimos para a rotina</span></li><li><img src="img/beneficios/cuidado.png" alt="" width="543" height="543" loading="lazy"><span>Cuidado nos detalhes</span></li></ul>
             <p class="estado-produtos" id="estado-produtos" aria-live="polite">
                 Carregando produtos da loja…
             </p>
@@ -969,15 +1019,20 @@
             </p>
 
             <p class="mensagem-carrinho" id="mensagem-carrinho" aria-live="polite"></p>
-            <svg class="loja-onda" viewBox="0 0 1440 90" preserveAspectRatio="none" aria-hidden="true"><path fill="#dce3b7" d="M0 5c190-25 200 100 460 85H0Zm1110 85c150-70 260-10 330-80v80Z"/><path fill="#124f30" d="M0 25c130-20 230 70 360 65H0Zm1190 90c130-70 180-10 250-85v85Z"/></svg>
+
         </section>
+
 
         <!-- Clube Dengo -->
         <section id="clube-dengo" class="secao clube-dengo">
 
+            <div class="indice-secao">
+                04 / Um carinho que volta
+            </div>
+
             <div class="apresentacao-planos">
 
-                <span class="eyebrow">Nosso clube de benefícios</span>
+                <span class="eyebrow">Um clube feito de carinho</span>
 
                 <h2>
                     Mais cuidado,<br>
@@ -995,7 +1050,6 @@
 
             </div>
 
-            <div class="clube-visual" aria-hidden="true"><img src="img/lojinha-pets.png" alt="" width="1643" height="957" loading="lazy"></div>
             <div class="planos-clube">
 
                 <!-- Plano gratuito -->
@@ -1035,7 +1089,6 @@
 
                 <!-- Plano Premium -->
                 <article class="plano-card plano-premium">
-                    <span class="clube-selo-premium" aria-hidden="true"><svg viewBox="0 0 64 76" fill="none"><path d="m17 45-6 28 19-8 15 8-2-28" fill="#d9a83c" stroke="#f6d77c" stroke-width="2"/><circle cx="32" cy="30" r="26" fill="#edc55c" stroke="#fff1b4" stroke-width="4"/><circle cx="32" cy="30" r="19" stroke="#ab7d21" stroke-width="2"/><path d="m19 26 6 6 7-15 7 15 6-6-3 16H22l-3-16Z" fill="#235936" stroke="#235936" stroke-linejoin="round"/></svg></span>
 
                     <div class="plano-conteudo">
 
@@ -1080,8 +1133,7 @@
                 pontos. O crédito Premium de banho e tosa não acumula e
                 expira ao final do mês.
             </p>
-            <svg class="clube-onda clube-onda--topo" viewBox="0 0 1440 100" preserveAspectRatio="none" aria-hidden="true"><path fill="#dce2b8" d="M1080 0h360v100c-150-100-240-30-360-100Z"/><path fill="#154d2d" d="M1120 0h320v60c-140-70-230 10-320-60Z"/></svg>
-            <svg class="clube-onda clube-onda--base" viewBox="0 0 1440 110" preserveAspectRatio="none" aria-hidden="true"><path fill="#dce2b8" d="M0 0c120 80 150 60 290 110H0Zm1100 110c180-100 250-110 340-85v85Z"/><path fill="#154d2d" d="M0 30c110 80 140 50 220 80H0Zm1190 80c150-70 210-70 250-55v55Z"/></svg>
+
         </section>
         <!-- Janela de apresentação do Clube Dengo Premium -->
             <div
@@ -1365,7 +1417,7 @@
         <section id="precos" class="secao precos">
 
             <div class="indice-secao">
-                Cuidado sem surpresas
+                05 / Cuidado sem surpresas
             </div>
 
             <div class="cabecalho-secao">
@@ -1375,59 +1427,95 @@
                 </h2>
 
                 <p>
-                    Veja exemplos de valores por porte e conheça as formas de cobrança de cada cuidado.
+                    Preços por porte, direto da loja.
+                    <small>Pequeno até 10 kg · médio até 25 kg · grande acima de 25 kg.</small>
                 </p>
             </div>
 
-            <div class="portes-guia" aria-label="Referência de porte"><span><strong>Pequeno</strong> Até 10 kg</span><span><strong>Médio</strong> Acima de 10 até 25 kg</span><span><strong>Grande</strong> Acima de 25 kg</span></div>
-            <p class="aviso-precos-demo"><strong>Tabela demonstrativa</strong> Valores fictícios para apresentação. Os preços oficiais devem ser confirmados com a loja.</p>
             <div class="tabela-precos">
                 <table>
-                    <caption class="somente-leitor">Valores fictícios dos serviços por porte do pet</caption>
                     <thead>
                         <tr>
-                            <th scope="col">Serviço</th>
-                            <th scope="col">Pequeno</th>
-                            <th scope="col">Médio</th>
-                            <th scope="col">Grande</th>
+                            <th>Serviço</th>
+                            <th>Pequeno</th>
+                            <th>Médio</th>
+                            <th>Grande</th>
                         </tr>
                     </thead>
 
-                    <tbody id="lista-precos" data-demonstracao="true">
-                        <tr><th scope="row">Banho<small>por atendimento</small></th><td>R$ 45,00</td><td>R$ 60,00</td><td>R$ 80,00</td></tr>
-                        <tr><th scope="row">Banho e tosa<small>por atendimento</small></th><td>R$ 85,00</td><td>R$ 110,00</td><td>R$ 145,00</td></tr>
-                        <tr><th scope="row">Tosa higiênica<small>por atendimento</small></th><td>R$ 30,00</td><td>R$ 40,00</td><td>R$ 55,00</td></tr>
-                        <tr><th scope="row">Hidratação e estética<small>por atendimento</small></th><td>R$ 40,00</td><td>R$ 55,00</td><td>R$ 75,00</td></tr>
-                        <tr><th scope="row">Consulta veterinária<small>por consulta</small></th><td colspan="3">A partir de R$ 150,00</td></tr>
-                        <tr><th scope="row">Vacinação<small>por aplicação</small></th><td colspan="3">A partir de R$ 80,00</td></tr>
-                        <tr><th scope="row">Hospedagem<small>por diária</small></th><td>R$ 100,00</td><td>R$ 130,00</td><td>R$ 160,00</td></tr>
-                        <tr><th scope="row">Creche / Day Care<small>por diária</small></th><td>R$ 60,00</td><td>R$ 80,00</td><td>R$ 100,00</td></tr>
-                        <tr><th scope="row">Adestramento<small>por sessão</small></th><td colspan="3">R$ 120,00</td></tr>
-                        <tr><th scope="row">Táxi pet<small>por trajeto</small></th><td colspan="3">A partir de R$ 25,00</td></tr>
+                    <tbody id="lista-precos">
+                        <!-- Linhas inseridas pelo JavaScript a partir de GET /api/servicos -->
+                        <tr><td colspan="4">Carregando preços…</td></tr>
                     </tbody>
                 </table>
             </div>
 
-            <details class="explicacao-precos"><summary>Como interpretar os valores e confirmar o atendimento <span aria-hidden="true">+</span></summary><p class="observacao-precos">
+            <p class="observacao-precos">
                 Cobrança por diária ou sessão e &ldquo;a partir de&rdquo; aparecem junto ao valor.
                 Na consulta veterinária, o valor é o do veterinário
                 escolhido no agendamento; quando aparece &ldquo;a partir
                 de&rdquo;, é o menor valor entre os veterinários ativos.
                 O preço do seu pet é confirmado pela loja no agendamento.
-            </p></details>
-            <div class="precos-proximo"><p><strong>Encontrou o cuidado para o seu pet?</strong><br>Escolha o serviço e revise os dados antes de enviar. A loja confirma sua solicitação.</p><a class="botao-principal" href="#agendamento">Agendar um cuidado <span aria-hidden="true">→</span></a></div>
+            </p>
 
         </section>
 
 
+        <!-- Seção de hospedagem -->
+        <section id="hospedagem" class="secao hospedagem">
 
+            <div class="conteudo-hospedagem">
+
+                <span class="indice-secao">
+                    06 / Uma segunda casa
+                </span>
+
+                <h2>
+                    Você segue seu caminho.<br>
+                    A gente cuida do <em>dengo.</em>
+                </h2>
+
+                <p>
+                    Hospedagem com cantinhos de descanso. Creche com brincadeiras
+                    supervisionadas. Uma rotina respeitosa, no tempo de cada pet.
+                </p>
+
+                <ul>
+                    <li>Adaptação individual e rotina personalizada</li>
+                    <li>Espaços de descanso e atividades supervisionadas</li>
+                    <li>Vacinação atualizada como requisito</li>
+                </ul>
+
+                <button class="botao-principal" id="consultar-hospedagem" type="button">
+                    Agendar hospedagem
+                    <img src="img/seta-off.png" alt="" width="10px">
+                </button>
+
+                <small>
+                    Você escolhe a data no agendamento e a loja confirma
+                    a disponibilidade depois do envio. Para a creche,
+                    escolha &ldquo;Creche / Day care&rdquo; no mesmo agendamento.
+                </small>
+
+
+            </div>
+
+            <div class="imagem-hospedagem">
+                <img
+                    src="img/hospedagem.png"
+                    alt="Espaço ilustrativo da creche com cães brincando"
+                    loading="lazy"
+                >
+            </div>
+
+        </section>
 
 
         <!-- Seção da galeria -->
         <section id="galeria" class="secao galeria">
 
             <div class="indice-secao">
-                Retratos de um cuidado
+                07 / Retratos de um cuidado
             </div>
 
             <div class="cabecalho-secao">
@@ -1437,7 +1525,7 @@
                 </h2>
 
                 <p>
-                    Afeto na companhia, atenção no cuidado e alegria na rotina.
+                    Um olhar sobre o universo Dengo.
                     <br>
                     <small>Fotografias ilustrativas.</small>
                 </p>
@@ -1452,7 +1540,7 @@
                     <img src="img/galeria-companhia.jpg"
                         alt="Homem abraçando um cachorro" loading="lazy">
 
-                    <span>Companhia <svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg></span>
+                    <span>01 / Companhia <svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg></span>
                 </button>
 
                 <button class="item-galeria" type="button"
@@ -1462,7 +1550,7 @@
                     <img src="img/galeria-cuidado.jpg"
                         alt="Cuidado e banho" loading="lazy">
 
-                    <span>Cuidado <svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg></span>
+                    <span>02 / Cuidado <svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg></span>
                 </button>
 
                 <button class="item-galeria" type="button"
@@ -1472,7 +1560,7 @@
                     <img src="img/galeria-produtos.jpg"
                         alt="Curadoria de produtos" loading="lazy">
 
-                    <span>Pequenos mimos <svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg></span>
+                    <span>03 / Pequenos mimos <svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg></span>
                 </button>
 
                 <button class="item-galeria" type="button"
@@ -1482,7 +1570,7 @@
                     <img src="img/galeria-brincadeira.jpg"
                         alt="Cães brincando" loading="lazy">
 
-                    <span>Brincadeira <svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg></span>
+                    <span>04 / Brincadeira <svg class="icone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg></span>
                 </button>
 
             </div>
@@ -1510,12 +1598,12 @@
 
 
         <!-- Seção de avaliações -->
-        <section class="secao avaliacoes" id="historias">
+        <section class="secao avaliacoes">
 
             <div class="conteudo-avaliacoes">
 
                 <span class="indice-secao">
-                    Histórias de afeto
+                    08 / Histórias de afeto
                 </span>
 
                 <h2>
@@ -1540,7 +1628,6 @@
                 <blockquote id="texto-avaliacao">
                     <!-- Depoimento inserido pelo JavaScript -->
                 </blockquote>
-                <a class="historia-convite" href="#contato">Quero compartilhar minha experiência <span aria-hidden="true">→</span></a>
 
                 <div class="pessoa-avaliacao">
 
@@ -1576,7 +1663,7 @@
         <section id="faq" class="secao faq">
 
             <div class="indice-secao">
-                Tire suas dúvidas
+                09 / Tire suas dúvidas
             </div>
 
             <div class="organizacao-faq">
@@ -1625,7 +1712,7 @@
                         </summary>
                         <p>
                             Atendemos cães e gatos, com cuidados individualizados.
-                            Para outros animais, consulte a equipe antes de solicitar o atendimento.
+                            Outros animais exigiriam avaliação prévia de uma equipe especializada.
                         </p>
                     </details>
 
@@ -1676,21 +1763,18 @@
                         </p>
                     </details>
 
-                <details><summary>Como funciona a compra na lojinha?<span>+</span></summary><p>Escolha os produtos, adicione à sacola e confira o pedido. Você paga depois que a loja confirmar. Há retirada no Shopping Barra, em Salvador, e a disponibilidade de entrega e o frete são informados no fechamento do pedido.</p></details>
-                    <details><summary>Preciso ter uma conta para conhecer o site?<span>+</span></summary><p>Você pode explorar os serviços, consultar preços e comparar os planos sem criar conta. Para gerenciar seus pets e acompanhar pedidos e solicitações, entre na sua conta ou faça o cadastro gratuito.</p></details>
-                    <details><summary>O que informar antes do atendimento?<span>+</span></summary><p>Conte o porte, a idade e as necessidades do pet. Informe alergias, uso de medicamentos, sensibilidades ou mudanças de comportamento no campo de observações. A equipe confirma os detalhes do cuidado com você.</p></details>
                 </div>
 
             </div>
 
         </section>
         <!-- Seção de newsletter -->
-        <section class="secao newsletter" id="novidades">
+        <section class="secao newsletter">
 
             <div class="conteudo-newsletter">
 
                 <span class="eyebrow">
-                    Um dengo na sua caixa de entrada
+                    10 / Um dengo na sua caixa de entrada
                 </span>
 
                 <h2>
@@ -1699,7 +1783,7 @@
                 </h2>
 
                 <p>
-                    Receba dicas de cuidados e novidades da Dengo de Pata. Escolha os assuntos que combinam com a rotina do seu pet.
+                    Cadastre suas preferências de conteúdo da Dengo de Pata.
                 </p>
 
             </div>
@@ -1760,7 +1844,7 @@
 
                 <label class="opcao-newsletter">
                     <input type="checkbox" id="autorizacao-newsletter" required>
-                    Autorizo o uso dos meus dados para receber os conteúdos escolhidos, conforme a Política de Privacidade.
+                    Autorizo o armazenamento privado destes dados para cadastro de conteúdo.
                 </label>
 
                 <button type="submit" class="botao-principal">
@@ -1777,7 +1861,7 @@
         <section id="contato" class="secao contato">
 
             <div class="indice-secao">
-                Vamos conversar?
+                11 / Vamos conversar?
             </div>
 
             <div class="grade-contato">
@@ -1790,7 +1874,6 @@
                         para mais um <em>dengo.</em>
                     </h2>
 
-                    <p class="contato-introducao">Tire dúvidas sobre serviços, combine os detalhes do atendimento ou acompanhe seu pedido com a equipe.</p>
                     <div class="dados-contato">
 
                         <div class="item-contato">
@@ -1830,7 +1913,7 @@
                     </a>
 
                     <small class="observacao-contato">
-                        Este mapa indica o ponto de retirada de pedidos. Para atendimento, horários e disponibilidade, confirme os detalhes com a equipe.
+                        Retirada de pedidos no Shopping Barra, em Salvador.
                     </small>
 
                 </div>
@@ -1866,7 +1949,7 @@
                     </span>
                 </a>
 
-                <p>Cuidado, serviços e mimos para cães e gatos em Salvador. Cada etapa pensada para a rotina de quem ama seu pet.</p>
+                <p>De patas dadas com o bem-estar.</p>
 
             </div>
 
@@ -1883,10 +1966,7 @@
 
                 <div class="coluna-rodape">
                     <strong class="titulo-coluna-rodape">Ajuda e termos</strong>
-                    <a href="#precos">Valores dos serviços</a>
-                    <a href="#faq">Perguntas frequentes</a>
                     <a href="#contato">Contato</a>
-                    <button type="button" data-abrir-guia>Como conhecer a Dengo</button>
                     <a href="privacidade.html">Política de privacidade</a>
                     <a href="termos.html">Termos de uso</a>
                     <button type="button" id="preferencias-cookies">
@@ -1919,22 +1999,10 @@
         <div class="rodape-inferior">
 
             © 2026 <span data-loja-nome>Dengo de Pata</span>.
-            Imagens ilustrativas geradas por IA.
+            Fotografias geradas por IA.
 
         </div>
     </footer>
-
-    <dialog id="guia-dengo" class="guia-dengo" aria-labelledby="guia-titulo" aria-describedby="guia-descricao">
-        <button type="button" class="guia-fechar" data-fechar-guia aria-label="Fechar apresentação">×</button>
-        <span class="guia-rotulo">Bem-vindo à Dengo de Pata</span>
-        <div class="guia-progresso" role="progressbar" aria-label="Progresso da apresentação" aria-valuemin="1" aria-valuemax="3" aria-valuenow="1"><span></span></div>
-        <span class="guia-passo"></span>
-        <h2 id="guia-titulo" tabindex="-1"></h2>
-        <p id="guia-descricao"></p>
-        <a class="guia-explorar" href="#servicos">Explorar serviços →</a>
-        <div class="guia-acoes"><button type="button" data-guia-voltar>Voltar</button><button type="button" data-guia-avancar>Próximo →</button></div>
-        <button type="button" class="guia-pular" data-fechar-guia>Prefiro explorar por conta própria</button>
-    </dialog>
 
     <!-- Cookies do site: só o cookie essencial de sessão do
          login, sem rastreamento e sem preferência para ajustar. -->
@@ -1967,7 +2035,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
             <path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.2 14.2c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.4-.7-2.9-1.2-4.7-4.1-4.9-4.3-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.4.5c-.1.1-.3.3-.1.6.2.3.8 1.4 1.8 2.2 1.2 1.1 2.3 1.5 2.6 1.6.3.1.5.1.7-.1l1-1.2c.2-.3.4-.2.7-.1l2.1 1c.3.2.5.3.6.4 0 .1 0 .7-.2 1.3Z"/>
         </svg>
-    <span class="whatsapp-tooltip">Fale com a equipe</span></a>
+    </a>
 
         <!-- Leaflet: mapa interativo do OpenStreetMap, sem chave. -->
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
@@ -1979,6 +2047,5 @@
     <script src="loja/identidade.js"></script>
     <script src="script.js"></script>
     <script src="loja/pedidos.js"></script>
-    <script src="experiencia.js"></script>
 </body>
 </html>
